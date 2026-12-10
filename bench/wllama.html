@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>wllama Qwen3.5-0.8B prefill</title>
+<script type="module">
+// Prefill ~1100 tokens on wllama (llama.cpp WebGPU backend) and report llama.cpp timings.
+import { Wllama } from '/node_modules/@wllama/wllama/esm/index.js';
+const params = new URLSearchParams(location.search);
+const file = params.get('file') || 'Qwen3.5-0.8B-Q8_0.gguf';
+const result = { file };
+try {
+  const wllama = new Wllama({ default: '/node_modules/@wllama/wllama/esm/wasm/wllama.wasm' });
+  const t0 = performance.now();
+  await wllama.loadModelFromHF({ repo: 'ggml-org/Qwen3.5-0.8B-GGUF', file }, { n_ctx: 4096, n_batch: 2048, n_ubatch: 2048 });
+  result.loadMs = performance.now() - t0;
+  const words = 'click the blue submit button on the settings page then open the file menu and scroll down '.repeat(70);
+  const runs = [];
+  for (let r = 0; r < 4; r++) {
+    const t = performance.now();
+    const reply = await wllama.createCompletion({ prompt: r + words, max_tokens: 1, temperature: 0, cache_prompt: false });
+    runs.push({ ms: Math.round(performance.now() - t), timings: reply.timings });
+  }
+  result.runs = runs.map(x => ({ ms: x.ms, prompt_n: x.timings?.prompt_n, prompt_ms: x.timings?.prompt_ms, prompt_tps: x.timings?.prompt_per_second }));
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

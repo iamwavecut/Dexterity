@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>NaN hunt</title>
+<script type="module">
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DexterModel, textRopeTables } from '/runtime/src/model.js';
+const result = { steps: [] };
+const SEG = { FOVEA: 2, FRAME: 5 };
+try {
+  const gpu = await createDevice();
+  const [weights, golden] = await Promise.all([Bundle.fetch('/.cache/model/dexter-f16.bin'), Bundle.fetch('/.cache/golden/fire_0.f32.bin')]);
+  const model = await DexterModel.load(gpu, weights);
+  const meta = golden.meta, segment = golden.get('segment'), L = meta.seq_len;
+  const imageRows = [], scatter = [];
+  for (let i = 0; i < L; i++) (segment[i] === SEG.FRAME || segment[i] === SEG.FOVEA ? imageRows : scatter).push(i);
+  const plan = model.plan({ L, frameGrid: meta.frame_grid, foveaGrid: meta.fovea_grid, frameRow: segment.indexOf(SEG.FRAME), foveaRow: segment.indexOf(SEG.FOVEA), promptLength: meta.prompt_length, imageRows: Uint32Array.from(imageRows), imagePositions: new Float32Array(imageRows.length * 2), scatterRows: scatter.length });
+  const f16 = a => { const h = new Float16Array(a.length); h.set(a); return new Uint16Array(h.buffer); };
+  const rope = textRopeTables(model.text, golden.get('positions'), L);
+  plan.write({ patches: [f16(golden.get('frame_patches')), f16(golden.get('fovea_patches'))], rows: new Float32Array(scatter.length * 1024), rowIndex: Uint32Array.from(scatter), cos: rope.cos, sin: rope.sin });
+  const prog = plan.programs.vision[0];
+  const bufs = { h: [plan.v.h, 'f32'], x: [plan.v.x, 'f16'], qkv: [plan.v.qkv, 'f16'], S: [plan.v.S, 'f32'], P: [plan.v.P, 'f16'], O: [plan.v.O, 'f16'], mlp: [plan.v.mlp, 'f16'], patches: [plan.v.patches[0], 'f16'] };
+  const stat = async ([buf, type]) => {
+    const raw = await gpu.read(buf);
+    const a = type === 'f32' ? new Float32Array(raw) : new Float16Array(raw);
+    let nan = 0, maxAbs = 0; for (let i = 0; i < a.length; i++) { const v = a[i]; if (!Number.isFinite(v)) nan++; else maxAbs = Math.max(maxAbs, Math.abs(v)); }
+    return { nan, maxAbs: +maxAbs.toPrecision(4) };
+  };
+  result.before = { patches: await stat(bufs.patches) };
+  for (let i = 0; i < Math.min(prog.steps.length, 14); i++) {
+    const enc = gpu.device.createCommandEncoder();
+    prog.encode(enc, i, i + 1);
+    gpu.device.queue.submit([enc.finish()]);
+    const row = { i, label: prog.steps[i].label };
+    for (const k of ['h', 'x', 'qkv', 'S', 'P', 'O', 'mlp']) row[k] = await stat(bufs[k]);
+    result.steps.push(row);
+  }
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>probe</title>
+<script type="module">
+const out = {};
+try {
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  out.info = adapter.info ? { vendor: adapter.info.vendor, architecture: adapter.info.architecture, description: adapter.info.description, subgroupMinSize: adapter.info.subgroupMinSize, subgroupMaxSize: adapter.info.subgroupMaxSize } : null;
+  out.features = [...adapter.features].sort();
+  const lim = {};
+  for (const k in adapter.limits) lim[k] = adapter.limits[k];
+  out.limits = lim;
+  out.wgslFeatures = navigator.gpu.wgslLanguageFeatures ? [...navigator.gpu.wgslLanguageFeatures].sort() : null;
+} catch (e) { out.error = String(e); }
+out.ua = navigator.userAgent;
+out.webnn = 'ml' in navigator;
+out.crossOriginIsolated = self.crossOriginIsolated;
+document.title = 'done'; window.__probe = out;
+</script>

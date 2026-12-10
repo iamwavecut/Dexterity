@@ -1,0 +1,238 @@
+{
+ "features": [
+  "shader-f16",
+  "subgroups",
+  "timestamp-query",
+  "chromium-experimental-subgroup-matrix"
+ ],
+ "runs": [
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":16,\"TM\":4,\"TN\":4}",
+   "M": 1114,
+   "K": 1024,
+   "N": 3584,
+   "ms": 1.367,
+   "tflops": 5.98
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":32,\"TM\":4,\"TN\":4}",
+   "M": 1114,
+   "K": 1024,
+   "N": 3584,
+   "ms": 1.472,
+   "tflops": 5.55
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":64,\"BK\":16,\"TM\":8,\"TN\":4}",
+   "M": 1114,
+   "K": 1024,
+   "N": 3584,
+   "ms": 1.706,
+   "tflops": 4.79
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":128,\"BK\":16,\"TM\":4,\"TN\":8}",
+   "M": 1114,
+   "K": 1024,
+   "N": 3584,
+   "ms": 1.59,
+   "tflops": 5.14
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":128,\"BK\":16,\"TM\":8,\"TN\":8}",
+   "M": 1114,
+   "K": 1024,
+   "N": 3584,
+   "ms": 27.313,
+   "tflops": 0.3
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":16}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":16,\"TM\":4,\"TN\":4}",
+   "M": 1114,
+   "K": 3584,
+   "N": 1024,
+   "ms": 1.437,
+   "tflops": 5.69
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":32,\"TM\":4,\"TN\":4}",
+   "M": 1114,
+   "K": 3584,
+   "N": 1024,
+   "ms": 1.558,
+   "tflops": 5.25
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":64,\"BK\":16,\"TM\":8,\"TN\":4}",
+   "M": 1114,
+   "K": 3584,
+   "N": 1024,
+   "ms": 1.891,
+   "tflops": 4.32
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":128,\"BK\":16,\"TM\":4,\"TN\":8}",
+   "M": 1114,
+   "K": 3584,
+   "N": 1024,
+   "ms": 1.736,
+   "tflops": 4.71
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":128,\"BK\":16,\"TM\":8,\"TN\":8}",
+   "M": 1114,
+   "K": 3584,
+   "N": 1024,
+   "ms": 19.176,
+   "tflops": 0.43
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":16}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":16,\"TM\":4,\"TN\":4}",
+   "M": 1904,
+   "K": 768,
+   "N": 3072,
+   "ms": 1.452,
+   "tflops": 6.19
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":32,\"TM\":4,\"TN\":4}",
+   "M": 1904,
+   "K": 768,
+   "N": 3072,
+   "ms": 1.542,
+   "tflops": 5.83
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":64,\"BK\":16,\"TM\":8,\"TN\":4}",
+   "M": 1904,
+   "K": 768,
+   "N": 3072,
+   "ms": 1.803,
+   "tflops": 4.98
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":128,\"BK\":16,\"TM\":4,\"TN\":8}",
+   "M": 1904,
+   "K": 768,
+   "N": 3072,
+   "ms": 1.698,
+   "tflops": 5.29
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":128,\"BK\":16,\"TM\":8,\"TN\":8}",
+   "M": 1904,
+   "K": 768,
+   "N": 3072,
+   "ms": 29.828,
+   "tflops": 0.3
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":16}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":16,\"TM\":4,\"TN\":4}",
+   "M": 1114,
+   "K": 1024,
+   "N": 8224,
+   "ms": 3,
+   "tflops": 6.25
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":64,\"BK\":32,\"TM\":4,\"TN\":4}",
+   "M": 1114,
+   "K": 1024,
+   "N": 8224,
+   "ms": 3.248,
+   "tflops": 5.78
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":64,\"BK\":16,\"TM\":8,\"TN\":4}",
+   "M": 1114,
+   "K": 1024,
+   "N": 8224,
+   "ms": 3.796,
+   "tflops": 4.94
+  },
+  {
+   "name": "tiled {\"BM\":64,\"BN\":128,\"BK\":16,\"TM\":4,\"TN\":8}",
+   "M": 1114,
+   "K": 1024,
+   "N": 8224,
+   "ms": 3.62,
+   "tflops": 5.18
+  },
+  {
+   "name": "tiled {\"BM\":128,\"BN\":128,\"BK\":16,\"TM\":8,\"TN\":8}",
+   "M": 1114,
+   "K": 1024,
+   "N": 8224,
+   "ms": 65.288,
+   "tflops": 0.29
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":2,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":2,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":32}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  },
+  {
+   "name": "sm {\"SM\":4,\"SN\":4,\"SGX\":2,\"SGY\":2,\"BK\":16}",
+   "error": "An error occurred while generating MSL:\nerror: Mixed precision subgroup matrix multiply is not supported by the device\n - While initializing [ComputePipeline (unlabeled)]\n - While calling [Device].CreateComputePipeline([ComputePipelineDescriptor]).\n"
+  }
+ ],
+ "subgroupMatrixConfigs": [
+  "{}",
+  "{}"
+ ]
+}

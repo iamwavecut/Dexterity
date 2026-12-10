@@ -1,0 +1,53 @@
+== vision=q4f16&decoder=fp16&build=webgpu
+{
+ "build": "webgpu",
+ "visionDtype": "q4f16",
+ "decoderDtype": "fp16",
+ "L": 1114,
+ "ortVersion": {
+  "common": "1.33.0-dev.20261112-74f861c52",
+  "web": "1.33.0-dev.20261112-74f861c52"
+ },
+ "visionLoadMs": 500.304999999702,
+ "visionFirstMs": 763.1349999979138,
+ "visionMedianMs": 536.8849999979138,
+ "decoderLoadMs": 1786.640000000596,
+ "decoderFirstMs": 543.1999999955297,
+ "decoderMedianMs": 373.1449999958277,
+ "decoderAllMs": [
+  543.1999999955297,
+  373.60999999940395,
+  374.054999999702,
+  373.1449999958277,
+  372.61500000208616,
+  371.179999999702
+ ],
+ "stepMedianMs": 910.0299999937415
+}
+== vision=fp16&decoder=q4f16&build=jspi
+{
+ "build": "jspi",
+ "visionDtype": "fp16",
+ "decoderDtype": "q4f16",
+ "L": 1114,
+ "ortVersion": {
+  "common": "1.33.0-dev.20261112-74f861c52",
+  "web": "1.33.0-dev.20261112-74f861c52"
+ },
+ "visionLoadMs": 564.765000000596,
+ "visionFirstMs": 582.6499999985099,
+ "visionMedianMs": 500.054999999702,
+ "decoderLoadMs": 642.6050000041723,
+ "decoderFirstMs": 448.4100000038743,
+ "decoderMedianMs": 422.3999999985099,
+ "decoderAllMs": [
+  448.4100000038743,
+  422.570000000298,
+  422.820000000298,
+  421.10999999940395,
+  422.3999999985099,
+  421.375
+ ],
+ "stepMedianMs": 922.4549999982119
+}
+DONE rc=0

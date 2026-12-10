@@ -1,0 +1,23 @@
+[project]
+name = "dexterity-tools"
+version = "0.1.0"
+description = "Reference harness, export, and quantization experiments for running Dexter-1 in the browser"
+requires-python = ">=3.13,<3.14"
+license = "Apache-2.0"
+dependencies = [
+    "dexter-server",
+    "dexter-interfaces",
+    "onnx>=1.19",
+    "numpy>=2.0,<2.3",
+    "safetensors",
+    "torch",
+    "mlx>=0.32.5 ; sys_platform == 'darwin'",
+    "pillow",
+]
+
+[tool.uv.sources]
+dexter-server = { git = "https://github.com/Steelman-Labs/dexter", rev = "92e4d53", subdirectory = "server" }
+dexter-interfaces = { git = "https://github.com/Steelman-Labs/dexter", rev = "92e4d53", subdirectory = "interfaces" }
+
+[tool.uv]
+package = false

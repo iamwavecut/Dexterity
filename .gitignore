@@ -1,0 +1,10 @@
+.cache/
+node_modules/
+tools/.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.onnx
+*.onnx_data
+*.safetensors
+dist/

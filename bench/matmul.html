@@ -1,0 +1,181 @@
+<!doctype html><meta charset="utf-8"><title>WGSL f16 matmul microbenchmark</title>
+<script type="module">
+// Measure Y[M,N] = X[M,K] * W[N,K]^T in f16 storage with f32 accumulation, the shape of every
+// Linear in the Dexter backbone. Several register-tiled variants, plus subgroup-matrix when the
+// adapter exposes chromium-experimental-subgroup-matrix.
+const params = new URLSearchParams(location.search);
+const shapes = [[1114, 1024, 3584], [1114, 3584, 1024], [1904, 768, 3072], [1114, 1024, 8224]];
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+const want = ['shader-f16', 'subgroups', 'timestamp-query', 'chromium-experimental-subgroup-matrix'].filter(f => adapter.features.has(f));
+const device = await adapter.requestDevice({ requiredFeatures: want, requiredLimits: { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxComputeWorkgroupStorageSize: adapter.limits.maxComputeWorkgroupStorageSize, maxComputeInvocationsPerWorkgroup: adapter.limits.maxComputeInvocationsPerWorkgroup } });
+const result = { features: want, runs: [] };
+const smConfigs = adapter.info.subgroupMatrixConfigs ? [...adapter.info.subgroupMatrixConfigs].map(c => ({ ...c })) : null;
+result.subgroupMatrixConfigs = smConfigs ? smConfigs.map(c => JSON.stringify({ componentType: c.componentType, resultComponentType: c.resultComponentType, M: c.M, N: c.N, K: c.K })) : null;
+
+// Register-tiled kernel: workgroup computes BM x BN, each thread TM x TN, K stepped by BK through
+// workgroup memory. X is row-major [M,K], W is row-major [N,K] (PyTorch Linear layout).
+function tiledKernel({ BM, BN, BK, TM, TN, vecW }) {
+  const threads = (BM / TM) * (BN / TN);
+  return /* wgsl */`
+enable f16;
+@group(0) @binding(0) var<storage, read> X: array<vec4<f16>>;
+@group(0) @binding(1) var<storage, read> W: array<vec4<f16>>;
+@group(0) @binding(2) var<storage, read_write> Y: array<f16>;
+struct Dims { M: u32, N: u32, K: u32, pad: u32 };
+@group(0) @binding(3) var<uniform> d: Dims;
+var<workgroup> As: array<f16, ${BM * BK}>;
+var<workgroup> Bs: array<f16, ${BN * BK}>;
+@compute @workgroup_size(${threads})
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let row0 = wg.y * ${BM}u; let col0 = wg.x * ${BN}u;
+  let tr = (li / ${BN / TN}u) * ${TM}u; let tc = (li % ${BN / TN}u) * ${TN}u;
+  var acc: array<array<f32, ${TN}>, ${TM}>;
+  let K4 = d.K / 4u;
+  for (var k0 = 0u; k0 < d.K; k0 += ${BK}u) {
+    // load A tile BM x BK as vec4 (BK/4 vec4 per row)
+    for (var i = li; i < ${BM * BK / 4}u; i += ${threads}u) {
+      let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
+      let gr = min(row0 + r, d.M - 1u);
+      let v = X[gr * K4 + k0 / 4u + c4];
+      let base = r * ${BK}u + c4 * 4u;
+      As[base] = v.x; As[base + 1u] = v.y; As[base + 2u] = v.z; As[base + 3u] = v.w;
+    }
+    for (var i = li; i < ${BN * BK / 4}u; i += ${threads}u) {
+      let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
+      let gr = min(col0 + r, d.N - 1u);
+      let v = W[gr * K4 + k0 / 4u + c4];
+      // store transposed: Bs[k][n]
+      let kk = c4 * 4u;
+      Bs[kk * ${BN}u + r] = v.x; Bs[(kk + 1u) * ${BN}u + r] = v.y; Bs[(kk + 2u) * ${BN}u + r] = v.z; Bs[(kk + 3u) * ${BN}u + r] = v.w;
+    }
+    workgroupBarrier();
+    for (var k = 0u; k < ${BK}u; k++) {
+      var a: array<f32, ${TM}>; var b: array<f32, ${TN}>;
+      for (var i = 0u; i < ${TM}u; i++) { a[i] = f32(As[(tr + i) * ${BK}u + k]); }
+      for (var j = 0u; j < ${TN}u; j++) { b[j] = f32(Bs[k * ${BN}u + tc + j]); }
+      for (var i = 0u; i < ${TM}u; i++) { for (var j = 0u; j < ${TN}u; j++) { acc[i][j] = fma(a[i], b[j], acc[i][j]); } }
+    }
+    workgroupBarrier();
+  }
+  for (var i = 0u; i < ${TM}u; i++) {
+    let r = row0 + tr + i; if (r >= d.M) { continue; }
+    for (var j = 0u; j < ${TN}u; j++) { let c = col0 + tc + j; if (c < d.N) { Y[r * d.N + c] = f16(acc[i][j]); } }
+  }
+}`;
+}
+
+// Subgroup-matrix kernel: each subgroup computes a (8*SM) x (8*SN) block with 8x8x8 f16->f32 MMA,
+// operands streamed through workgroup memory.
+function smKernel({ SM, SN, SGX, SGY, BK }) {
+  const BM = 8 * SM * SGY, BN = 8 * SN * SGX, threads = 32 * SGX * SGY;
+  return /* wgsl */`
+enable f16;
+enable chromium_experimental_subgroup_matrix;
+@group(0) @binding(0) var<storage, read> X: array<vec4<f16>>;
+@group(0) @binding(1) var<storage, read> W: array<vec4<f16>>;
+@group(0) @binding(2) var<storage, read_write> Y: array<f32>;
+struct Dims { M: u32, N: u32, K: u32, pad: u32 };
+@group(0) @binding(3) var<uniform> d: Dims;
+var<workgroup> As: array<f16, ${BM * BK}>;
+var<workgroup> Bs: array<f16, ${BN * BK}>;
+@compute @workgroup_size(${threads})
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32, @builtin(subgroup_id) sg: u32) {
+  let row0 = wg.y * ${BM}u; let col0 = wg.x * ${BN}u;
+  let sgr = (sg / ${SGX}u) * ${8 * SM}u; let sgc = (sg % ${SGX}u) * ${8 * SN}u;
+  var acc: array<array<subgroup_matrix_result<f32, 8, 8>, ${SN}>, ${SM}>;
+  let K4 = d.K / 4u;
+  for (var k0 = 0u; k0 < d.K; k0 += ${BK}u) {
+    for (var i = li; i < ${BM * BK / 4}u; i += ${threads}u) {
+      let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
+      let v = X[min(row0 + r, d.M - 1u) * K4 + k0 / 4u + c4];
+      let base = r * ${BK}u + c4 * 4u;
+      As[base] = v.x; As[base + 1u] = v.y; As[base + 2u] = v.z; As[base + 3u] = v.w;
+    }
+    for (var i = li; i < ${BN * BK / 4}u; i += ${threads}u) {
+      let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
+      let v = W[min(col0 + r, d.N - 1u) * K4 + k0 / 4u + c4];
+      let base = r * ${BK}u + c4 * 4u;
+      Bs[base] = v.x; Bs[base + 1u] = v.y; Bs[base + 2u] = v.z; Bs[base + 3u] = v.w;
+    }
+    workgroupBarrier();
+    for (var k = 0u; k < ${BK}u; k += 8u) {
+      var a: array<subgroup_matrix_left<f16, 8, 8>, ${SM}>;
+      for (var i = 0u; i < ${SM}u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * ${BK}u + k, false, ${BK}u); }
+      for (var j = 0u; j < ${SN}u; j++) {
+        // B tile stored [n][k]; load as column-major right operand (K x N)
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * ${BK}u + k, true, ${BK}u);
+        for (var i = 0u; i < ${SM}u; i++) { acc[i][j] = subgroupMatrixMultiplyAccumulate(a[i], b, acc[i][j]); }
+      }
+    }
+    workgroupBarrier();
+  }
+  for (var i = 0u; i < ${SM}u; i++) { for (var j = 0u; j < ${SN}u; j++) {
+    let r = row0 + sgr + i * 8u; let c = col0 + sgc + j * 8u;
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+  } }
+}`;
+}
+
+function randHalf(n) { const a = new Float16Array(n); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * 0.1; return a; }
+function buffer(data, usage) { const b = device.createBuffer({ size: Math.ceil(data.byteLength / 16) * 16, usage, mappedAtCreation: true }); new Uint8Array(b.getMappedRange()).set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)); b.unmap(); return b; }
+
+async function bench(name, code, cfg, M, K, N, outBytes, wgCount) {
+  device.pushErrorScope('validation');
+  const module = device.createShaderModule({ code });
+  const info = await module.getCompilationInfo();
+  const errs = info.messages.filter(m => m.type === 'error');
+  if (errs.length) { await device.popErrorScope(); return { name, error: errs.map(e => e.message).join('; ').slice(0, 400) }; }
+  const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+  const X = buffer(randHalf(M * K), GPUBufferUsage.STORAGE);
+  const W = buffer(randHalf(N * K), GPUBufferUsage.STORAGE);
+  const Y = device.createBuffer({ size: M * N * outBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const U = buffer(new Uint32Array([M, N, K, 0]), GPUBufferUsage.UNIFORM);
+  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [X, W, Y, U].map((b, i) => ({ binding: i, resource: { buffer: b } })) });
+  const err = await device.popErrorScope();
+  if (err) return { name, error: err.message.slice(0, 400) };
+  const reps = 20;
+  const qs = device.createQuerySet({ type: 'timestamp', count: 2 });
+  const qb = device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+  const rb = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const times = [];
+  for (let trial = 0; trial < 4; trial++) {
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass({ timestampWrites: { querySet: qs, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
+    pass.setPipeline(pipeline); pass.setBindGroup(0, bind);
+    for (let r = 0; r < reps; r++) pass.dispatchWorkgroups(...wgCount);
+    pass.end();
+    enc.resolveQuerySet(qs, 0, 2, qb, 0); enc.copyBufferToBuffer(qb, 0, rb, 0, 16);
+    device.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); const t = new BigUint64Array(rb.getMappedRange()); times.push(Number(t[1] - t[0]) / 1e6 / reps); rb.unmap();
+  }
+  const ms = Math.min(...times.slice(1));
+  [X, W, Y, U, qb, rb].forEach(b => b.destroy());
+  return { name, M, K, N, ms: +ms.toFixed(3), tflops: +(2 * M * N * K / ms / 1e9).toFixed(2) };
+}
+
+const tiled = [
+  { BM: 64, BN: 64, BK: 16, TM: 4, TN: 4 },
+  { BM: 64, BN: 64, BK: 32, TM: 4, TN: 4 },
+  { BM: 128, BN: 64, BK: 16, TM: 8, TN: 4 },
+  { BM: 64, BN: 128, BK: 16, TM: 4, TN: 8 },
+  { BM: 128, BN: 128, BK: 16, TM: 8, TN: 8 },
+];
+const sm = [
+  { SM: 2, SN: 2, SGX: 2, SGY: 2, BK: 32 },
+  { SM: 4, SN: 2, SGX: 2, SGY: 2, BK: 32 },
+  { SM: 2, SN: 4, SGX: 2, SGY: 2, BK: 32 },
+  { SM: 4, SN: 4, SGX: 2, SGY: 2, BK: 16 },
+];
+for (const [M, K, N] of shapes) {
+  for (const cfg of tiled) {
+    result.runs.push(await bench('tiled ' + JSON.stringify(cfg), tiledKernel(cfg), cfg, M, K, N, 2, [Math.ceil(N / cfg.BN), Math.ceil(M / cfg.BM), 1]));
+  }
+  if (want.includes('chromium-experimental-subgroup-matrix')) {
+    for (const cfg of sm) {
+      const BM = 8 * cfg.SM * cfg.SGY, BN = 8 * cfg.SN * cfg.SGX;
+      result.runs.push(await bench('sm ' + JSON.stringify(cfg), smKernel(cfg), cfg, M, K, N, 4, [Math.ceil(N / BN), Math.ceil(M / BM), 1]));
+    }
+  }
+}
+window.__result = result;
+</script>

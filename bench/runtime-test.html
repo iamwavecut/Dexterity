@@ -1,0 +1,104 @@
+<!doctype html><meta charset="utf-8"><title>Dexterity runtime vs reference</title>
+<script type="module">
+// Run the WGSL runtime on a golden fire (prepared inputs from tools/golden.py) and compare every
+// stage with the MLX float32 reference. Query: ?weights=...&golden=...&runs=N
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DexterModel, textRopeTables } from '/runtime/src/model.js';
+import { globalFirstPointer, softmax } from '/runtime/src/heads.js';
+
+const params = new URLSearchParams(location.search);
+const weightsUrl = params.get('weights') || '/.cache/model/dexter-f16.bin';
+const goldenUrl = params.get('golden') || '/.cache/golden/fire_0.f32.bin';
+const runs = Number(params.get('runs') || 10);
+const result = { weightsUrl, goldenUrl };
+const SEG = { TEXT: 0, STATE: 1, FOVEA: 2, HEAD: 4, FRAME: 5 };
+
+function compare(got, want) {
+  let maxAbs = 0, num = 0, den = 0, dot = 0, ng = 0;
+  for (let i = 0; i < want.length; i++) {
+    const d = got[i] - want[i];
+    maxAbs = Math.max(maxAbs, Math.abs(d)); num += d * d; den += want[i] * want[i]; dot += got[i] * want[i]; ng += got[i] * got[i];
+  }
+  return { maxAbs: +maxAbs.toPrecision(3), relL2: +Math.sqrt(num / den).toPrecision(3), cos: +(dot / Math.sqrt(den * ng)).toFixed(6), n: want.length };
+}
+
+try {
+  const gpu = await createDevice();
+  result.features = [...gpu.features];
+  let t = performance.now();
+  const [weights, golden] = await Promise.all([Bundle.fetch(weightsUrl), Bundle.fetch(goldenUrl)]);
+  result.fetchMs = Math.round(performance.now() - t);
+  t = performance.now();
+  const model = await DexterModel.load(gpu, weights);
+  result.uploadMs = Math.round(performance.now() - t);
+
+  const meta = golden.meta;
+  const segment = golden.get('segment');
+  const L = meta.seq_len;
+  const imageRows = [], scatter = [];
+  for (let i = 0; i < L; i++) (segment[i] === SEG.FRAME || segment[i] === SEG.FOVEA ? imageRows : scatter).push(i);
+  const imgPos = golden.get('image_positions'), imgSize = golden.get('image_sizes');
+  const imagePositions = new Float32Array(imageRows.length * 2), imageSizes = new Float32Array(imageRows.length * 2), isCrop = new Uint8Array(imageRows.length);
+  imageRows.forEach((r, j) => { imagePositions.set(imgPos.subarray(2 * r, 2 * r + 2), 2 * j); imageSizes.set(imgSize.subarray(2 * r, 2 * r + 2), 2 * j); isCrop[j] = segment[r] === SEG.FOVEA ? 1 : 0; });
+  const shape = {
+    L, frameGrid: [meta.frame_grid[0], meta.frame_grid[1]], foveaGrid: [meta.fovea_grid[0], meta.fovea_grid[1]],
+    frameRow: segment.indexOf(SEG.FRAME), foveaRow: segment.indexOf(SEG.FOVEA), promptLength: meta.prompt_length,
+    imageRows: Uint32Array.from(imageRows), imagePositions, scatterRows: scatter.length,
+  };
+  t = performance.now();
+  const plan = model.plan(shape);
+  await gpu.checkPipelines();
+  result.planMs = Math.round(performance.now() - t);
+  result.gpuMB = Math.round(gpu.allocated / 1e6);
+
+  const embeds = golden.get('embeds');
+  const rows = new Float32Array(scatter.length * 1024);
+  scatter.forEach((r, j) => rows.set(embeds.subarray(r * 1024, (r + 1) * 1024), j * 1024));
+  const positions = golden.get('positions');
+  const rope = textRopeTables(model.text, positions, L);
+  result.rope = { cos: compare(rope.cos, golden.get('rope_cos')), sin: compare(rope.sin, golden.get('rope_sin')) };
+  const f16 = a => { const h = new Float16Array(a.length); h.set(a); return new Uint16Array(h.buffer); };
+  plan.write({ patches: [f16(golden.get('frame_patches')), f16(golden.get('fovea_patches'))], rows, rowIndex: Uint32Array.from(scatter), cos: rope.cos, sin: rope.sin });
+
+  // stage checks: scatter + vision, then compare image rows of the residual stream
+  {
+    const enc = gpu.device.createCommandEncoder();
+    plan.programs.language.encode(enc, 0, 1);
+    for (const p of plan.programs.vision) p.encode(enc);
+    gpu.device.queue.submit([enc.finish()]);
+    const h = new Float32Array(await gpu.read(plan.l.h));
+    const ff = golden.get('frame_features'), fv = golden.get('fovea_features');
+    result.frameFeatures = compare(h.subarray(shape.frameRow * 1024, shape.frameRow * 1024 + ff.length), ff);
+    result.foveaFeatures = compare(h.subarray(shape.foveaRow * 1024, shape.foveaRow * 1024 + fv.length), fv);
+    result.embeds = compare(h.subarray(0, L * 1024), embeds);
+  }
+  const out = await plan.run();
+  const hidden = new Float32Array(await gpu.read(plan.l.out));
+  result.hidden = compare(hidden.subarray(0, L * 1024), golden.get('hidden'));
+  const wantHeat = golden.get('heatmap');
+  result.heatmap = compare(out.heatmap, Float32Array.from(imageRows, r => wantHeat[r]));
+  result.status = { got: Array.from(softmax(out.status), v => +v.toFixed(5)), want: Array.from(golden.get('status'), v => +v.toFixed(5)) };
+  result.gesture = { got: Array.from(out.gesture, v => +v.toFixed(3)), want: Array.from(golden.get('gesture_logits'), v => +v.toFixed(3)) };
+  const pointer = globalFirstPointer(out.heatmap, imagePositions, imageSizes, isCrop);
+  const want = golden.get('pointer_xy');
+  result.pointer = { got: pointer.xy.map(v => +v.toFixed(5)), want: Array.from(want, v => +v.toFixed(5)), gapPx: [Math.abs(pointer.xy[0] - want[0]) * meta.source_wh[0], Math.abs(pointer.xy[1] - want[1]) * meta.source_wh[1]].map(v => +v.toFixed(2)) };
+
+  // timing: whole step (write + one submit + readback)
+  const times = [];
+  for (let r = 0; r < runs; r++) {
+    const t0 = performance.now();
+    plan.write({ patches: [f16(golden.get('frame_patches')), f16(golden.get('fovea_patches'))], rows, rowIndex: Uint32Array.from(scatter), cos: rope.cos, sin: rope.sin });
+    await plan.run();
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  result.stepMs = { min: +times[0].toFixed(1), median: +times[Math.floor(times.length / 2)].toFixed(1), max: +times[times.length - 1].toFixed(1) };
+  if (gpu.features.has('timestamp-query')) {
+    const prof = await plan.profile();
+    result.profileMs = Object.fromEntries(Object.entries(prof).map(([k, v]) => [k, +v.toFixed(2)]));
+    result.profileTotalMs = +Object.values(prof).reduce((a, b) => a + b, 0).toFixed(1);
+  }
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

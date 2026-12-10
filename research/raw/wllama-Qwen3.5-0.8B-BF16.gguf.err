@@ -1,0 +1,196 @@
+[page] Failed to load resource: the server responded with a status of 404 (Not Found)
+[page] Downloading model files: [https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-BF16.gguf]
+[page] Multithread enabled: true, pthreadPoolSize: 6
+[page] Calling wllamaStart...
+[page] ggml_webgpu: adapter_info: vendor_id: 0 | vendor: apple | architecture: metal-3 | device_id: 0 | name:  | device_desc: 
+[page] Using async file read
+[page] Loading model...
+[page] Reading model-00001-of-00001.gguf with an OPFS sync access handle
+[page] llama_model_loader: loaded meta data with 45 key-value pairs and 299 tensors from models/model-00001-of-00001.gguf (version GGUF V3 (latest))
+[page] llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+[page] llama_model_loader: - kv   0:                       general.architecture str              = qwen35
+[page] llama_model_loader: - kv   1:                               general.type str              = model
+[page] llama_model_loader: - kv   2:                               general.name str              = Qwen3.5-0.8B
+[page] llama_model_loader: - kv   3:                         general.size_label str              = 773M
+[page] llama_model_loader: - kv   4:                            general.license str              = apache-2.0
+[page] llama_model_loader: - kv   5:                       general.license.link str              = https://huggingface.co/Qwen/Qwen3.5-0...
+[page] llama_model_loader: - kv   6:                   general.base_model.count u32              = 1
+[page] llama_model_loader: - kv   7:                  general.base_model.0.name str              = Qwen3.5 0.8B Base
+[page] llama_model_loader: - kv   8:          general.base_model.0.organization str              = Qwen
+[page] llama_model_loader: - kv   9:              general.base_model.0.repo_url str              = https://huggingface.co/Qwen/Qwen3.5-0...
+[page] llama_model_loader: - kv  10:                               general.tags arr[str,1]       = ["image-text-to-text"]
+[page] llama_model_loader: - kv  11:                         qwen35.block_count u32              = 25
+[page] llama_model_loader: - kv  12:                      qwen35.context_length u32              = 262144
+[page] llama_model_loader: - kv  13:                    qwen35.embedding_length u32              = 1024
+[page] llama_model_loader: - kv  14:                 qwen35.feed_forward_length u32              = 3584
+[page] llama_model_loader: - kv  15:                qwen35.attention.head_count u32              = 8
+[page] llama_model_loader: - kv  16:             qwen35.attention.head_count_kv u32              = 2
+[page] llama_model_loader: - kv  17:             qwen35.rope.dimension_sections arr[i32,4]       = [11, 11, 10, 0]
+[page] llama_model_loader: - kv  18:                      qwen35.rope.freq_base f32              = 10000000.000000
+[page] llama_model_loader: - kv  19:    qwen35.attention.layer_norm_rms_epsilon f32              = 0.000001
+[page] llama_model_loader: - kv  20:                qwen35.attention.key_length u32              = 256
+[page] llama_model_loader: - kv  21:              qwen35.attention.value_length u32              = 256
+[page] llama_model_loader: - kv  22:                          general.file_type u32              = 32
+[page] llama_model_loader: - kv  23:                qwen35.nextn_predict_layers u32              = 1
+[page] llama_model_loader: - kv  24:                     qwen35.ssm.conv_kernel u32              = 4
+[page] llama_model_loader: - kv  25:                      qwen35.ssm.state_size u32              = 128
+[page] llama_model_loader: - kv  26:                     qwen35.ssm.group_count u32              = 16
+[page] llama_model_loader: - kv  27:                  qwen35.ssm.time_step_rank u32              = 16
+[page] llama_model_loader: - kv  28:                      qwen35.ssm.inner_size u32              = 2048
+[page] llama_model_loader: - kv  29:          qwen35.attention.recurrent_layers arr[bool,25]     = [true, true, true, false, true, true,...
+[page] llama_model_loader: - kv  30:             qwen35.full_attention_interval u32              = 4
+[page] llama_model_loader: - kv  31:                qwen35.rope.dimension_count u32              = 64
+[page] llama_model_loader: - kv  32:               general.quantization_version u32              = 2
+[page] llama_model_loader: - kv  33:                       tokenizer.ggml.model str              = gpt2
+[page] llama_model_loader: - kv  34:                         tokenizer.ggml.pre str              = qwen35
+[page] llama_model_loader: - kv  35:                      tokenizer.ggml.tokens arr[str,248320]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+[page] llama_model_loader: - kv  36:                  tokenizer.ggml.token_type arr[i32,248320]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+[page] llama_model_loader: - kv  37:                      tokenizer.ggml.merges arr[str,247587]  = ["Ġ Ġ", "ĠĠ ĠĠ", "i n", "Ġ t",...
+[page] llama_model_loader: - kv  38:                tokenizer.ggml.eos_token_id u32              = 248046
+[page] llama_model_loader: - kv  39:            tokenizer.ggml.padding_token_id u32              = 248044
+[page] llama_model_loader: - kv  40:               tokenizer.ggml.add_bos_token bool             = false
+[page] llama_model_loader: - kv  41:               tokenizer.ggml.add_eos_token bool             = false
+[page] llama_model_loader: - kv  42:                    tokenizer.chat_template str              = {%- set image_count = namespace(value...
+[page] llama_model_loader: - kv  43:              tokenizer.ggml.normalizer.nfc bool             = true
+[page] llama_model_loader: - kv  44:                tokenizer.ggml.clean_spaces bool             = false
+[page] llama_model_loader: - type  f32:  140 tensors
+[page] llama_model_loader: - type bf16:  159 tensors
+[page] print_info: file format = GGUF V3 (latest)
+[page] print_info: file type   = BF16
+[page] print_info: file size   = 1.44 GiB (16.01 BPW) 
+[page] llama_prepare_model_devices: using device WebGPU (WebGPU) (unknown id) - 2047 MiB free
+[page] load: 0 unused tokens
+[page] load: printing all EOG tokens:
+[page] load:   - 248044 ('<|endoftext|>')
+[page] load:   - 248046 ('<|im_end|>')
+[page] load:   - 248063 ('<|fim_pad|>')
+[page] load:   - 248064 ('<|repo_name|>')
+[page] load:   - 248065 ('<|file_sep|>')
+[page] load: special tokens cache size = 33
+[page] load: token to piece cache size = 1.7581 MB
+[page] print_info: arch                  = qwen35
+[page] print_info: vocab_only            = 0
+[page] print_info: no_alloc              = 0
+[page] print_info: n_ctx_train           = 262144
+[page] print_info: n_embd_inp            = 1024
+[page] print_info: n_embd                = 1024
+[page] print_info: n_embd_out            = 1024
+[page] print_info: n_layer               = 24
+[page] print_info: n_layer_all           = 25
+[page] print_info: n_head                = 8
+[page] print_info: n_head_kv             = 2
+[page] print_info: n_rot                 = 64
+[page] print_info: n_swa                 = 0
+[page] print_info: is_swa_any            = 0
+[page] print_info: non_causal_type       = 0
+[page] print_info: n_embd_head_k         = 256
+[page] print_info: n_embd_head_v         = 256
+[page] print_info: n_gqa                 = 4
+[page] print_info: n_embd_k_gqa          = 512
+[page] print_info: n_embd_v_gqa          = 512
+[page] print_info: f_norm_eps            = 0.0e+00
+[page] print_info: f_norm_rms_eps        = 1.0e-06
+[page] print_info: f_clamp_kqv           = 0.0e+00
+[page] print_info: f_max_alibi_bias      = 0.0e+00
+[page] print_info: f_logit_scale         = 0.0e+00
+[page] print_info: f_attn_scale          = 0.0e+00
+[page] print_info: f_attn_value_scale    = 0.0000
+[page] print_info: n_ff                  = 3584
+[page] print_info: n_expert              = 0
+[page] print_info: n_expert_used         = 0
+[page] print_info: n_expert_groups       = 0
+[page] print_info: n_group_used          = 0
+[page] print_info: causal attn           = 1
+[page] print_info: pooling type          = -1
+[page] print_info: rope type             = 40
+[page] print_info: rope scaling          = linear
+[page] print_info: freq_base_train       = 10000000.0
+[page] print_info: freq_scale_train      = 1
+[page] print_info: n_ctx_orig_yarn       = 262144
+[page] print_info: rope_yarn_log_mul     = 0.0000
+[page] print_info: rope_finetuned        = unknown
+[page] print_info: mrope sections        = [11, 11, 10, 0]
+[page] print_info: ssm_d_conv            = 4
+[page] print_info: ssm_d_inner           = 2048
+[page] print_info: ssm_d_state           = 128
+[page] print_info: ssm_dt_rank           = 16
+[page] print_info: ssm_n_group           = 16
+[page] print_info: ssm_dt_b_c_rms        = 0
+[page] print_info: model type            = 0.8B
+[page] print_info: model params          = 772.85 M
+[page] print_info: general.name          = Qwen3.5-0.8B
+[page] print_info: vocab type            = BPE
+[page] print_info: n_vocab               = 248320
+[page] print_info: n_merges              = 247587
+[page] print_info: BOS token             = 11 ','
+[page] print_info: EOS token             = 248046 '<|im_end|>'
+[page] print_info: EOT token             = 248046 '<|im_end|>'
+[page] print_info: PAD token             = 248044 '<|endoftext|>'
+[page] print_info: LF token              = 198 'Ċ'
+[page] print_info: FIM PRE token         = 248060 '<|fim_prefix|>'
+[page] print_info: FIM SUF token         = 248062 '<|fim_suffix|>'
+[page] print_info: FIM MID token         = 248061 '<|fim_middle|>'
+[page] print_info: FIM PAD token         = 248063 '<|fim_pad|>'
+[page] print_info: FIM REP token         = 248064 '<|repo_name|>'
+[page] print_info: FIM SEP token         = 248065 '<|file_sep|>'
+[page] print_info: EOG token             = 248044 '<|endoftext|>'
+[page] print_info: EOG token             = 248046 '<|im_end|>'
+[page] print_info: EOG token             = 248063 '<|fim_pad|>'
+[page] print_info: EOG token             = 248064 '<|repo_name|>'
+[page] print_info: EOG token             = 248065 '<|file_sep|>'
+[page] print_info: max token length      = 256
+[page] load_tensors: loading model tensors, this can take a while... (load_mode = none)
+[page] model has unused tensor blk.24.attn_norm.weight (size = 4096 bytes) -- ignoring
+[page] model has unused tensor blk.24.post_attention_norm.weight (size = 4096 bytes) -- ignoring
+[page] model has unused tensor blk.24.attn_q.weight (size = 8388608 bytes) -- ignoring
+[page] model has unused tensor blk.24.attn_k.weight (size = 1048576 bytes) -- ignoring
+[page] model has unused tensor blk.24.attn_v.weight (size = 1048576 bytes) -- ignoring
+[page] model has unused tensor blk.24.attn_output.weight (size = 4194304 bytes) -- ignoring
+[page] model has unused tensor blk.24.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+[page] model has unused tensor blk.24.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+[page] model has unused tensor blk.24.ffn_gate.weight (size = 7340032 bytes) -- ignoring
+[page] model has unused tensor blk.24.ffn_down.weight (size = 7340032 bytes) -- ignoring
+[page] model has unused tensor blk.24.ffn_up.weight (size = 7340032 bytes) -- ignoring
+[page] model has unused tensor blk.24.nextn.eh_proj.weight (size = 4194304 bytes) -- ignoring
+[page] model has unused tensor blk.24.nextn.enorm.weight (size = 4096 bytes) -- ignoring
+[page] model has unused tensor blk.24.nextn.hnorm.weight (size = 4096 bytes) -- ignoring
+[page] model has unused tensor blk.24.nextn.shared_head_norm.weight (size = 4096 bytes) -- ignoring
+[page] load_tensors: offloading output layer to GPU
+[page] load_tensors: offloading 24 repeating layers to GPU
+[page] load_tensors: offloaded 26/26 layers to GPU
+[page] load_tensors:       WebGPU model buffer size =  1436.03 MiB
+[page] llama_context: constructing llama_context
+[page] llama_context: n_seq_max             = 4
+[page] llama_context: n_ctx                 = 4096
+[page] llama_context: n_ctx_seq             = 4096
+[page] llama_context: n_batch               = 2048
+[page] llama_context: n_ubatch              = 2048
+[page] llama_context: causal_attn           = 1
+[page] llama_context: flash_attn            = auto
+[page] llama_context: kv_unified            = true
+[page] llama_context: freq_base             = 10000000.0
+[page] llama_context: freq_scale            = 1
+[page] llama_context: n_rs_seq              = 0
+[page] llama_context: n_outputs_max         = 4
+[page] llama_context: n_outputs_max_per_seq = 1
+[page] llama_context: n_ctx_seq (4096) < n_ctx_train (262144) -- the full capacity of the model will not be utilized
+[page] llama_context:        CPU  output buffer size =     3.79 MiB
+[page] llama_kv_cache:     WebGPU KV buffer size =    48.00 MiB
+[page] llama_kv_cache: size =   48.00 MiB (  4096 cells,   6 layers,  4/1 seqs), K (f16):   24.00 MiB, V (f16):   24.00 MiB
+[page] llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 256
+[page] llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 256
+[page] llama_memory_recurrent:     WebGPU RS buffer size =    77.06 MiB
+[page] llama_memory_recurrent: size =   77.06 MiB (     4 cells,  24 layers,  4 seqs  0 rs_seq), R (f32):    5.06 MiB, S (f32):   72.00 MiB, P (f32):    0.00 MiB
+[page] sched_reserve: reserving ...
+[page] resolve_fused_ops: Flash Attention enabled
+[page] resolve_fused_ops: layer 3 is assigned to device WebGPU but Flash Attention over K/V rows is assigned to device CPU (usually due to missing support)
+[page] resolve_fused_ops: Flash Attention over K/V rows not supported, set to disabled
+[page] resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+[page] resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+[page] resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+[page] resolve_fused_ops: fused DeepSeek V4 HC post enabled
+[page] sched_reserve:     WebGPU compute buffer size =   228.38 MiB
+[page] sched_reserve:        CPU compute buffer size =    32.09 MiB
+[page] sched_reserve: graph: nodes = 1413, splits = 1, input objects = 4, input tensors = 10
+[page] sched_reserve: reserve took 22.98 ms, sched copies = 1
+[page] {loadedCtxInfo: Object}

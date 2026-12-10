@@ -1,0 +1,142 @@
+{
+ "weightsUrl": "/.cache/model/dexter-f16.bin",
+ "goldenUrl": "/.cache/golden/fire_0.f32.bin",
+ "features": [
+  "shader-f16",
+  "subgroups",
+  "timestamp-query"
+ ],
+ "fetchMs": 1208,
+ "uploadMs": 433,
+ "planMs": 14,
+ "gpuMB": 1715,
+ "rope": {
+  "cos": {
+   "maxAbs": 0.00000763,
+   "relL2": 2.71e-7,
+   "cos": 1,
+   "n": 71296
+  },
+  "sin": {
+   "maxAbs": 0.00000762,
+   "relL2": 6.37e-7,
+   "cos": 1,
+   "n": 71296
+  }
+ },
+ "frameFeatures": {
+  "maxAbs": 0.00826,
+  "relL2": 0.000887,
+  "cos": 1,
+  "n": 487424
+ },
+ "foveaFeatures": {
+  "maxAbs": 0.00369,
+  "relL2": 0.000756,
+  "cos": 1,
+  "n": 451584
+ },
+ "embeds": {
+  "maxAbs": 0.00826,
+  "relL2": 0.000523,
+  "cos": 1,
+  "n": 1140736
+ },
+ "hidden": {
+  "maxAbs": 0.159,
+  "relL2": 0.000483,
+  "cos": 1,
+  "n": 1140736
+ },
+ "heatmap": {
+  "maxAbs": 0.0178,
+  "relL2": 0.000251,
+  "cos": 1,
+  "n": 917
+ },
+ "status": {
+  "got": [
+   0.9999,
+   0.0001,
+   0
+  ],
+  "want": [
+   0.9999,
+   0.0001,
+   0
+  ]
+ },
+ "gesture": {
+  "got": [
+   8.15,
+   -0.761,
+   0.966,
+   -3.929,
+   -2.993,
+   -3.815,
+   -1.889
+  ],
+  "want": [
+   8.15,
+   -0.762,
+   0.965,
+   -3.928,
+   -2.992,
+   -3.814,
+   -1.889
+  ]
+ },
+ "pointer": {
+  "got": [
+   0.43525,
+   0.50676
+  ],
+  "want": [
+   0.43523,
+   0.50677
+  ],
+  "gapPx": [
+   0.02,
+   0.01
+  ]
+ },
+ "stepMs": {
+  "min": 435,
+  "median": 437,
+  "max": 454.9
+ },
+ "profileMs": {
+  "lm:embed": 0,
+  "frame.vision:patch": 0.72,
+  "frame.vision:pos": 0.07,
+  "frame.vision:ln": 1.57,
+  "frame.vision:qkv": 12.98,
+  "frame.vision:rope": 0.85,
+  "frame.vision:scores": 12.32,
+  "frame.vision:softmax": 10.55,
+  "frame.vision:pv": 11.67,
+  "frame.vision:proj": 4.72,
+  "frame.vision:fc1": 17.3,
+  "frame.vision:fc2": 18.55,
+  "frame.vision:merger": 2.36,
+  "fovea.vision:patch": 0.79,
+  "fovea.vision:pos": 0,
+  "fovea.vision:ln": 0.98,
+  "fovea.vision:qkv": 11.86,
+  "fovea.vision:rope": 0.46,
+  "fovea.vision:scores": 11.21,
+  "fovea.vision:softmax": 9.37,
+  "fovea.vision:pv": 11.01,
+  "fovea.vision:proj": 4.72,
+  "fovea.vision:fc1": 16.19,
+  "fovea.vision:fc2": 18.35,
+  "fovea.vision:merger": 2.29,
+  "lm:norm": 1.57,
+  "lm:gdn": 105.97,
+  "lm:mlp": 98.24,
+  "lm:attn": 29.95,
+  "lm:final": 0,
+  "heads:": 8.78
+ },
+ "profileTotalMs": 425.4
+}

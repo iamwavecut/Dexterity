@@ -1,0 +1,241 @@
+[page] Failed to load resource: the server responded with a status of 404 (Not Found)
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 16u + k, false, 16u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 16u + k, true, 16u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 16u + k, false, 16u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 16u + k, true, 16u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 16u + k, false, 16u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 16u + k, true, 16u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 2u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 32u + k, false, 32u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 32u + k, true, 32u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+
+[page] Compilation log for [ShaderModule (unlabeled)]:
+
+3 warning(s) generated while compiling the shader:
+:33:46 warning: use of deprecated builtin
+      for (var i = 0u; i < 4u; i++) { a[i] = subgroupMatrixLoad<subgroup_matrix_left<f16, 8, 8>>(&As, (sgr + i * 8u) * 16u + k, false, 16u); }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:36:17 warning: use of deprecated builtin
+        let b = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 8>>(&Bs, (sgc + j * 8u) * 16u + k, true, 16u);
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:44:43 warning: use of deprecated builtin
+    if (r + 8u <= d.M && c + 8u <= d.N) { subgroupMatrixStore(&Y, r * d.N + c, acc[i][j], false, d.N); }
+                                          ^^^^^^^^^^^^^^^^^^^
+

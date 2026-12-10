@@ -1,0 +1,321 @@
+// Dexter-1 backbone and heads on WebGPU. load() uploads weights; plan() builds buffers and the
+// dispatch lists for one input shape; a Plan runs a step from prepared inputs.
+import { Program } from './gpu.js';
+import * as K from './kernels.js';
+
+const U32 = GPUBufferUsage?.STORAGE ?? 0;
+
+function words(values) {
+  // Pack a uniform block: integers as u32, numbers with a fraction or marked as float as f32.
+  const buf = new ArrayBuffer(Math.ceil(values.length / 4) * 16);
+  const u32 = new Uint32Array(buf); const f32 = new Float32Array(buf);
+  values.forEach((v, i) => { if (typeof v === 'object') f32[i] = v.f; else u32[i] = v >>> 0; });
+  return buf;
+}
+const F = f => ({ f });
+
+export class DexterModel {
+  constructor(gpu, config, weights) {
+    this.gpu = gpu;
+    this.config = config;
+    this.w = weights;
+    this.text = config.text_config;
+    this.vision = config.vision_config;
+    this.kernels = {};
+  }
+
+  static async load(gpu, bundle, { onProgress } = {}) {
+    const weights = {};
+    const names = Object.keys(bundle.tensors);
+    names.forEach((name, i) => {
+      weights[name] = gpu.upload(bundle.bytesOf(name), undefined, name);
+      onProgress?.(i + 1, names.length);
+    });
+    // Host copies of the small tensors the CPU side needs.
+    const host = {};
+    for (const name of ['h.state_proj.w', 'h.state_proj.b', 'h.head_tokens.w']) host[name] = bundle.get(name);
+    const model = new DexterModel(gpu, bundle.meta, weights);
+    model.host = host;
+    model.compileKernels();
+    await gpu.device.queue.onSubmittedWorkDone();
+    return model;
+  }
+
+  compileKernels() {
+    const g = this.gpu;
+    const k = this.kernels;
+    const mm = (opts) => g.pipeline(K.matmulKernel(opts), `matmul ${JSON.stringify(opts)}`);
+    k.mm = {
+      f16: mm({ epilogue: 'f16' }), f16b: mm({ epilogue: 'f16', bias: true }),
+      f32: mm({ epilogue: 'f32' }), f32b: mm({ epilogue: 'f32', bias: true }),
+      addb: mm({ epilogue: 'add_f32', bias: true }), add: mm({ epilogue: 'add_f32' }),
+      geluTanhB: mm({ epilogue: 'gelu_tanh', bias: true }), geluErfB: mm({ epilogue: 'gelu_erf', bias: true }),
+      siluMul: mm({ epilogue: 'silu_mul' }),
+      nn16: mm({ mode: 'nn', epilogue: 'f16' }),
+    };
+    k.rms16 = g.pipeline(K.rmsNormKernel({ out: 'f16' }), 'rmsnorm16');
+    k.rms32 = g.pipeline(K.rmsNormKernel({ out: 'f32' }), 'rmsnorm32');
+    k.ln16 = g.pipeline(K.layerNormKernel({ out: 'f16' }), 'layernorm16');
+    k.lnGather32 = g.pipeline(K.layerNormKernel({ out: 'f32', affine: false, gather: true }), 'ln-gather');
+    k.ln32 = g.pipeline(K.layerNormKernel({ out: 'f32', affine: false }), 'ln32');
+    k.softmax = g.pipeline(K.softmaxKernel({ causal: false }), 'softmax');
+    k.softmaxCausal = g.pipeline(K.softmaxKernel({ causal: true }), 'softmax-causal');
+    k.vrope = g.pipeline(K.visionRopeKernel(), 'vision-rope');
+    k.pos = g.pipeline(K.posEmbedKernel(), 'pos-embed');
+    k.conv = g.pipeline(K.gdnConvKernel({}), 'gdn-conv');
+    k.rec = g.pipeline(K.gdnRecurrenceKernel({ subgroups: g.subgroups }), 'gdn-recurrence');
+    k.gdnNorm = g.pipeline(K.gdnNormKernel(), 'gdn-norm');
+    k.attnPrep = g.pipeline(K.attnPrepKernel(), 'attn-prep');
+    k.attnGate = g.pipeline(K.attnGateKernel(), 'attn-gate');
+    k.scatter = g.pipeline(K.scatterRowsKernel(), 'scatter');
+    k.dense = g.pipeline(K.denseF32Kernel({}), 'dense');
+    k.densePos = g.pipeline(K.denseF32Kernel({ posCols: true }), 'dense-pos');
+    k.pointer = g.pipeline(K.pointerScoresKernel(), 'pointer-scores');
+    k.cast = g.pipeline(K.castKernel(), 'cast');
+  }
+
+  plan(shape) {
+    return new Plan(this, shape);
+  }
+}
+
+// Vision rotary and position-interpolation tables for a grid of (h, w) patches in merge order.
+export function visionTables(vision, h, w) {
+  const m = vision.spatial_merge_size;
+  const side = Math.round(Math.sqrt(vision.num_position_embeddings));
+  const n = h * w;
+  const order = new Uint32Array(n); // merge order -> row-major patch index
+  let o = 0;
+  for (let bh = 0; bh < h / m; bh++) for (let bw = 0; bw < w / m; bw++) for (let ih = 0; ih < m; ih++) for (let iw = 0; iw < m; iw++) order[o++] = (bh * m + ih) * w + bw * m + iw;
+  // torch.linspace(0, side-1, h) in float32, int() truncation as in the reference
+  const lin = (count) => { const a = new Float32Array(count); for (let i = 0; i < count; i++) a[i] = count === 1 ? 0 : Math.fround(Math.fround((side - 1) / (count - 1)) * i); return a; };
+  const rows = lin(h), cols = lin(w);
+  const idx = new Uint32Array(4 * n), wt = new Float32Array(4 * n);
+  for (let p = 0; p < n; p++) {
+    const src = order[p]; const r = Math.floor(src / w), c = src % w;
+    const rf = Math.trunc(rows[r]), cf = Math.trunc(cols[c]);
+    const rc = Math.min(rf + 1, side - 1), cc = Math.min(cf + 1, side - 1);
+    const dh = Math.fround(rows[r] - rf), dw = Math.fround(cols[c] - cf);
+    idx[p] = rf * side + cf; idx[n + p] = rf * side + cc; idx[2 * n + p] = rc * side + cf; idx[3 * n + p] = rc * side + cc;
+    wt[p] = (1 - dh) * (1 - dw); wt[n + p] = (1 - dh) * dw; wt[2 * n + p] = dh * (1 - dw); wt[3 * n + p] = dh * dw;
+  }
+  const headDim = vision.hidden_size / vision.num_heads;
+  const rot = headDim / 2; // rotary dims per axis pair
+  const freqs = rot / 2;
+  const inv = new Float32Array(freqs);
+  for (let i = 0; i < freqs; i++) inv[i] = 1 / Math.pow(10000, (2 * i) / rot);
+  const cos = new Float32Array(n * headDim), sin = new Float32Array(n * headDim);
+  for (let p = 0; p < n; p++) {
+    const src = order[p]; const r = Math.floor(src / w), c = src % w;
+    const half = new Float32Array(rot);
+    for (let i = 0; i < freqs; i++) { half[i] = r * inv[i]; half[freqs + i] = c * inv[i]; }
+    for (let d = 0; d < headDim; d++) { const a = half[d % rot]; cos[p * headDim + d] = Math.cos(a); sin[p * headDim + d] = Math.sin(a); }
+  }
+  return { idx, wt, cos, sin };
+}
+
+// m-RoPE tables for the text decoder: positions is Int32Array(3 * L) (t, h, w rows).
+export function textRopeTables(text, positions, L) {
+  const rope = text.rope_parameters;
+  const rotary = Math.round(text.head_dim * (rope.partial_rotary_factor ?? 1));
+  const half = rotary / 2;
+  const section = rope.mrope_section;
+  const theta = rope.rope_theta;
+  const inv = new Float32Array(half);
+  for (let i = 0; i < half; i++) inv[i] = Math.fround(1 / Math.pow(Math.fround(theta), Math.fround((2 * i) / rotary)));
+  const cos = new Float32Array(L * rotary), sin = new Float32Array(L * rotary);
+  for (let t = 0; t < L; t++) {
+    for (let i = 0; i < half; i++) {
+      // interleaved m-RoPE: frequency i uses axis 1 when i%3==1 and i < 3*section[1], axis 2 when i%3==2 and i < 3*section[2]
+      let axis = 0;
+      if (i % 3 === 1 && i < section[1] * 3) axis = 1;
+      else if (i % 3 === 2 && i < section[2] * 3) axis = 2;
+      const a = Math.fround(positions[axis * L + t] * inv[i]);
+      const c = Math.cos(a), s = Math.sin(a);
+      cos[t * rotary + i] = c; cos[t * rotary + half + i] = c;
+      sin[t * rotary + i] = s; sin[t * rotary + half + i] = s;
+    }
+  }
+  return { cos, sin, rotary };
+}
+
+class Plan {
+  // shape: { L, frameGrid: [h, w] (patches), foveaGrid: [h, w], frameRow, foveaRow, promptLength, imageRows: Uint32Array, scatterRows }
+  constructor(model, shape) {
+    this.model = model;
+    this.gpu = model.gpu;
+    this.shape = shape;
+    const g = this.gpu, v = model.vision, t = model.text;
+    const L = shape.L;
+    this.Lp = Math.ceil(L / 16) * 16;
+    const hd = v.hidden_size, vh = v.num_heads;
+    const images = [shape.frameGrid, shape.foveaGrid];
+    const maxN = Math.max(...images.map(([a, b]) => a * b));
+    const maxNp = Math.ceil(maxN / 16) * 16;
+    const B = (bytes, label) => g.buffer(bytes, undefined, label);
+    // vision scratch (shared by both images)
+    this.v = {
+      patches: images.map(([a, b], i) => B(a * b * 1536 * 2, `patches${i}`)),
+      h: B(maxN * hd * 4, 'v.h'), x: B(maxN * hd * 2, 'v.x'), qkv: B(maxN * 3 * hd * 2, 'v.qkv'),
+      S: B(vh * maxN * maxNp * 4, 'v.S'), P: B(vh * maxN * maxNp * 2, 'v.P'), O: B(maxN * hd * 2, 'v.O'),
+      mlp: B(maxN * v.intermediate_size * 2, 'v.mlp'), merge: B((maxN / 4) * hd * 4 * 2, 'v.merge'),
+      tables: images.map(([a, b]) => {
+        const tb = visionTables(v, a, b);
+        return { idx: g.upload(tb.idx), wt: g.upload(tb.wt), cos: g.upload(tb.cos), sin: g.upload(tb.sin) };
+      }),
+    };
+    // language scratch
+    const H = t.hidden_size;
+    const projW = 2 * 2048 + 2048 + 2048 + 32; // qkv 6144 + z 2048 + b 16 + a 16
+    this.projW = 6144 + 2048 + 16 + 16;
+    this.l = {
+      h: B(L * H * 4, 'l.h'), x: B(L * H * 2, 'l.x'),
+      proj: B(L * this.projW * 4, 'l.proj'), conv: B(L * 6144 * 4, 'l.conv'), rec: B(L * 2048 * 4, 'l.rec'),
+      state: B(16 * 128 * 128 * 4, 'l.state'), gn: B(L * 2048 * 2, 'l.gn'),
+      qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * 2, 'l.Q'), K: B(L * 2 * 256 * 2, 'l.K'), V: B(L * 2 * 256 * 2, 'l.V'),
+      S: B(8 * L * this.Lp * 4, 'l.S'), P: B(8 * L * this.Lp * 2, 'l.P'), O: B(L * 2048 * 2, 'l.O'),
+      mlp: B(L * t.intermediate_size * 2, 'l.mlp'), out: B(L * H * 4, 'l.out'),
+      cos: B(L * 64 * 4, 'l.cos'), sin: B(L * 64 * 4, 'l.sin'),
+      rows: B(L * 4, 'l.rows'), src: B(L * H * 4, 'l.src'),
+    };
+    void projW; void U32;
+    // heads
+    const I = shape.imageRows.length, P = shape.promptLength;
+    this.hd = {
+      imageRows: g.upload(shape.imageRows), imagePos: g.upload(shape.imagePositions),
+      imgLN: B(I * 1024 * 4, 'h.imgLN'), keys: B(I * 256 * 4, 'h.keys'),
+      promptLN: B(P * 1024 * 4, 'h.promptLN'), actLN: B(2048 * 4, 'h.actLN'),
+      queries: B((P + 1) * 256 * 4, 'h.queries'), heat: B(I * 4, 'h.heat'), logits: B(16 * 4, 'h.logits'),
+    };
+    this.programs = { vision: images.map((grid, i) => this.buildVision(i, grid)), language: this.buildLanguage(), heads: this.buildHeads() };
+  }
+
+  mm(prog, kernel, { M, N, K: Kd, x, w, y, bias, xOff = 0, xStride = Kd, wOff = 0, wStride = Kd, yOff = 0, yStride = N, batch = 1, xBatch = 0, wBatch = 0, yBatch = 0, group = 1, kValid = 0, alpha = 1 }, label) {
+    if (Kd % 16) throw new Error(`${label}: K=${Kd} is not a multiple of 16`);
+    const u = this.gpu.uniform(words([M, N, Kd, kValid || Kd, xOff, xStride, xBatch, wOff, wStride, wBatch, yOff, yStride, yBatch, group, F(alpha), 0]));
+    const buffers = bias ? [x, w, y, bias, u] : [x, w, y, u];
+    const { BM, BN } = K.MATMUL_TILE;
+    prog.add(kernel, buffers, [Math.ceil(N / BN), Math.ceil(M / BM), batch], label);
+  }
+
+  rows(n) { return n > 65535 ? [65535, Math.ceil(n / 65535)] : [n, 1]; }
+
+  buildVision(i, [gh, gw]) {
+    const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.v, v = m.vision;
+    const N = gh * gw, D = v.hidden_size, heads = v.num_heads, hd = D / heads, Np = Math.ceil(N / 16) * 16;
+    const prog = new Program(g);
+    const tb = s.tables[i];
+    const tag = i === 0 ? 'frame' : 'fovea';
+    this.mm(prog, k.mm.f32b, { M: N, N: D, K: 1536, x: s.patches[i], w: w['v.patch.w'], y: s.h, bias: w['v.patch.b'] }, `${tag}.vision:patch`);
+    prog.add(k.pos, [s.h, w['v.pos'], tb.idx, tb.wt, g.uniform(words([N, D, 0, 0]))], Math.ceil(N * D / 256), `${tag}.vision:pos`);
+    const lnU = g.uniform(words([D, 0, D, 0, D, F(1e-6), 0, 0]));
+    for (let b = 0; b < v.depth; b++) {
+      const p = `v${b}.`;
+      prog.add(k.ln16, [s.h, s.x, w[p + 'norm1.w'], w[p + 'norm1.b'], lnU], this.rows(N), `${tag}.vision:ln`);
+      this.mm(prog, k.mm.f16b, { M: N, N: 3 * D, K: D, x: s.x, w: w[p + 'qkv.w'], y: s.qkv, bias: w[p + 'qkv.b'] }, `${tag}.vision:qkv`);
+      prog.add(k.vrope, [s.qkv, tb.cos, tb.sin, g.uniform(words([N, heads, hd, 3 * D, D, 0, 0, 0]))], Math.ceil(N * heads * (hd / 2) / 64), `${tag}.vision:rope`);
+      this.mm(prog, k.mm.f32, { M: N, N, K: hd, x: s.qkv, w: s.qkv, y: s.S, xOff: 0, xStride: 3 * D, wOff: D, wStride: 3 * D, yStride: Np, batch: heads, xBatch: hd, wBatch: hd, yBatch: N * Np }, `${tag}.vision:scores`);
+      prog.add(k.softmax, [s.S, s.P, g.uniform(words([N, N, Np, 0, F(1 / Math.sqrt(hd)), 0, 0, 0]))], this.rows(heads * N), `${tag}.vision:softmax`);
+      this.mm(prog, k.mm.nn16, { M: N, N: hd, K: Np, kValid: N, x: s.P, w: s.qkv, y: s.O, xStride: Np, wOff: 2 * D, wStride: 3 * D, yStride: D, batch: heads, xBatch: N * Np, wBatch: hd, yBatch: hd }, `${tag}.vision:pv`);
+      this.mm(prog, k.mm.addb, { M: N, N: D, K: D, x: s.O, w: w[p + 'proj.w'], y: s.h, bias: w[p + 'proj.b'] }, `${tag}.vision:proj`);
+      prog.add(k.ln16, [s.h, s.x, w[p + 'norm2.w'], w[p + 'norm2.b'], lnU], this.rows(N), `${tag}.vision:ln`);
+      this.mm(prog, k.mm.geluTanhB, { M: N, N: v.intermediate_size, K: D, x: s.x, w: w[p + 'fc1.w'], y: s.mlp, bias: w[p + 'fc1.b'] }, `${tag}.vision:fc1`);
+      this.mm(prog, k.mm.addb, { M: N, N: D, K: v.intermediate_size, x: s.mlp, w: w[p + 'fc2.w'], y: s.h, bias: w[p + 'fc2.b'] }, `${tag}.vision:fc2`);
+    }
+    prog.add(k.ln16, [s.h, s.x, w['v.merger.norm.w'], w['v.merger.norm.b'], lnU], this.rows(N), `${tag}.vision:merger`);
+    const Nm = N / 4, Dm = 4 * D;
+    this.mm(prog, k.mm.geluErfB, { M: Nm, N: Dm, K: Dm, x: s.x, w: w['v.merger.fc1.w'], y: s.merge, bias: w['v.merger.fc1.b'] }, `${tag}.vision:merger`);
+    const row0 = i === 0 ? this.shape.frameRow : this.shape.foveaRow;
+    this.mm(prog, k.mm.f32b, { M: Nm, N: v.out_hidden_size, K: Dm, x: s.merge, w: w['v.merger.fc2.w'], y: this.l.h, bias: w['v.merger.fc2.b'], yOff: row0 * v.out_hidden_size }, `${tag}.vision:merger`);
+    return prog;
+  }
+
+  buildLanguage() {
+    const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.l, t = m.text;
+    const L = this.shape.L, H = t.hidden_size, Lp = this.Lp;
+    const prog = new Program(g);
+    prog.add(k.scatter, [s.h, s.src, s.rows, (this.scatterU = g.uniform(words([this.shape.scatterRows, H, 0, 0])))], Math.ceil(this.shape.scatterRows * H / 256), 'lm:embed');
+    const rmsU = g.uniform(words([H, 0, H, 0, H, F(t.rms_norm_eps), 0, 0]));
+    t.layer_types.forEach((kind, i) => {
+      const p = `l${i}.`;
+      prog.add(k.rms16, [s.h, w[p + 'in_norm'], s.x, rmsU], this.rows(L), 'lm:norm');
+      if (kind === 'linear_attention') {
+        this.mm(prog, k.mm.f32, { M: L, N: this.projW, K: H, x: s.x, w: w[p + 'in_proj.w'], y: s.proj }, 'lm:gdn.proj');
+        prog.add(k.conv, [s.proj, w[p + 'conv.w'], s.conv, g.uniform(words([L, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), 0, 0]))], [L, 48], 'lm:gdn.conv');
+        prog.add(k.rec, [s.conv, s.proj, w[p + 'A_log'], w[p + 'dt_bias'], s.rec, s.state, g.uniform(words([L, 6144, this.projW, 8208, 8192, 2048, 4096, 16]))], [32, 16], 'lm:gdn.rec');
+        prog.add(k.gdnNorm, [s.rec, s.proj, w[p + 'gdn_norm'], s.gn, g.uniform(words([L, 16, this.projW, 6144, F(t.rms_norm_eps), 0, 0, 0]))], [L, 16], 'lm:gdn.norm');
+        this.mm(prog, k.mm.add, { M: L, N: H, K: 2048, x: s.gn, w: w[p + 'out_proj.w'], y: s.h }, 'lm:gdn.out');
+      } else {
+        this.mm(prog, k.mm.f32, { M: L, N: 5120, K: H, x: s.x, w: w[p + 'qkv.w'], y: s.qkv }, 'lm:attn.qkv');
+        prog.add(k.attnPrep, [s.qkv, w[p + 'q_norm'], w[p + 'k_norm'], s.cos, s.sin, s.Q, s.K, s.V, g.uniform(words([L, 5120, 8, 2, 256, 64, F(t.rms_norm_eps), 0]))], [L, 12], 'lm:attn.prep');
+        this.mm(prog, k.mm.f32, { M: L, N: L, K: 256, x: s.Q, w: s.K, y: s.S, xStride: 2048, wStride: 512, yStride: Lp, batch: 8, xBatch: 256, wBatch: 256, yBatch: L * Lp, group: 4 }, 'lm:attn.scores');
+        prog.add(k.softmaxCausal, [s.S, s.P, g.uniform(words([L, L, Lp, 0, F(1 / 16), 0, 0, 0]))], this.rows(8 * L), 'lm:attn.softmax');
+        this.mm(prog, k.mm.nn16, { M: L, N: 256, K: Lp, kValid: L, x: s.P, w: s.V, y: s.O, xStride: Lp, wStride: 512, yStride: 2048, batch: 8, xBatch: L * Lp, wBatch: 256, yBatch: 256, group: 4 }, 'lm:attn.pv');
+        prog.add(k.attnGate, [s.O, s.qkv, g.uniform(words([L, 8, 256, 5120]))], Math.ceil(L * 2048 / 256), 'lm:attn.gate');
+        this.mm(prog, k.mm.add, { M: L, N: H, K: 2048, x: s.O, w: w[p + 'o_proj.w'], y: s.h }, 'lm:attn.out');
+      }
+      prog.add(k.rms16, [s.h, w[p + 'post_norm'], s.x, rmsU], this.rows(L), 'lm:norm');
+      this.mm(prog, k.mm.siluMul, { M: L, N: 2 * t.intermediate_size, K: H, x: s.x, w: w[p + 'gate_up.w'], y: s.mlp, yStride: t.intermediate_size }, 'lm:mlp.up');
+      this.mm(prog, k.mm.add, { M: L, N: H, K: t.intermediate_size, x: s.mlp, w: w[p + 'down.w'], y: s.h }, 'lm:mlp.down');
+    });
+    prog.add(k.rms32, [s.h, w.norm, s.out, rmsU], this.rows(L), 'lm:final');
+    return prog;
+  }
+
+  buildHeads() {
+    const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.hd, out = this.l.out;
+    const L = this.shape.L, I = this.shape.imageRows.length, P = this.shape.promptLength;
+    const prog = new Program(g);
+    prog.add(k.lnGather32, [out, s.imgLN, s.imageRows, g.uniform(words([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0]))], this.rows(I), 'heads');
+    prog.add(k.densePos, [s.imgLN, w['h.pointer_head.key.w'], w['h.pointer_head.key.b'], s.keys, s.imagePos, g.uniform(words([I, 256, 1024, 1026, 0, 1024, 0, 0]))], [4, I], 'heads');
+    prog.add(k.ln32, [out, s.promptLN, g.uniform(words([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0]))], this.rows(P), 'heads');
+    prog.add(k.ln32, [out, s.actLN, g.uniform(words([2048, (L - 2) * 1024, 2048, 0, 2048, F(1e-5), 0, 0]))], 1, 'heads');
+    prog.add(k.dense, [s.actLN, w['h.pointer_head.query.w'], w['h.pointer_head.query.b'], s.queries, g.uniform(words([1, 256, 2048, 2048, 0, 2048, 0, 0]))], [4, 1], 'heads');
+    prog.add(k.dense, [s.promptLN, w['h.pointer_head.prompt_query.w'], w['h.pointer_head.prompt_query.b'], s.queries, g.uniform(words([P, 256, 1024, 1024, 0, 1024, 256, 0]))], [4, P], 'heads');
+    prog.add(k.pointer, [s.queries, s.keys, s.heat, g.uniform(words([I, P + 1, 256, 0]))], Math.ceil(I / 64), 'heads');
+    prog.add(k.dense, [out, w['h.task_status_head.projection.w'], w['h.task_status_head.projection.b'], s.logits, g.uniform(words([1, 3, 2048, 2048, (L - 4) * 1024, 2048, 0, 0]))], [1, 1], 'heads');
+    prog.add(k.dense, [out, w['h.step_expert.projection.w'], w['h.step_expert.projection.b'], s.logits, g.uniform(words([1, 7, 2048, 2048, (L - 2) * 1024, 2048, 8, 0]))], [1, 1], 'heads');
+    return prog;
+  }
+
+  // Write per-step inputs. patches: [Uint16Array f16 frame, Uint16Array f16 fovea];
+  // rows: Float32Array(R*1024) of text/state/head embeddings and rowIndex: Uint32Array(R);
+  // cos/sin: Float32Array(L*64).
+  write({ patches, rows, rowIndex, cos, sin }) {
+    const q = this.gpu.device.queue;
+    patches.forEach((p, i) => q.writeBuffer(this.v.patches[i], 0, p));
+    q.writeBuffer(this.l.src, 0, rows);
+    q.writeBuffer(this.l.rows, 0, rowIndex);
+    q.writeBuffer(this.l.cos, 0, cos);
+    q.writeBuffer(this.l.sin, 0, sin);
+  }
+
+  encode(encoder) {
+    // the language scatter must run before vision writes image rows? No: scatter writes only text
+    // rows, vision writes only image rows; order them scatter-first for clarity.
+    this.programs.language.encode(encoder, 0, 1);
+    for (const p of this.programs.vision) p.encode(encoder);
+    this.programs.language.encode(encoder, 1);
+    this.programs.heads.encode(encoder);
+  }
+
+  async run() {
+    const encoder = this.gpu.device.createCommandEncoder();
+    this.encode(encoder);
+    const I = this.shape.imageRows.length;
+    const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 16) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    encoder.copyBufferToBuffer(this.hd.heat, 0, readback, 0, I * 4);
+    encoder.copyBufferToBuffer(this.hd.logits, 0, readback, I * 4, 16 * 4);
+    this.gpu.device.queue.submit([encoder.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    const data = new Float32Array(readback.getMappedRange().slice(0));
+    readback.unmap();
+    return { heatmap: data.subarray(0, I), status: data.subarray(I, I + 3), gesture: data.subarray(I + 8, I + 15) };
+  }
+
+  async profile() {
+    const all = new Program(this.gpu);
+    all.steps = [this.programs.language.steps[0], ...this.programs.vision.flatMap(p => p.steps), ...this.programs.language.steps.slice(1), ...this.programs.heads.steps];
+    return all.profile(label => label.split(':')[0] + ':' + (label.split(':')[1] || '').split('.')[0]);
+  }
+}
