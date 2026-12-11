@@ -1,0 +1,20 @@
+Dexterity
+Copyright 2026 Dexterity contributors
+
+This product includes code derived from Steelman-Labs/dexter
+(https://github.com/Steelman-Labs/dexter, commit 92e4d53), licensed under the
+Apache License, Version 2.0:
+- runtime/src/player.js: port of vla_client StepPlayer, MousePolicy and
+  CursorExecutor, and of the dexter_model ObservationHistory window.
+- runtime/src/layout.js: port of dexter_model.prefix.
+- runtime/src/preprocess.js: port of the reference image pipeline.
+- runtime/src/heads.js: port of the pointer selection and step decode of
+  dexter_model.policy.
+The ports are rewritten in JavaScript and changed for the browser.
+
+The Dexter-1-0.8B model weights (https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)
+are licensed by Steelman Labs under the Apache License, Version 2.0. They are not
+included in this repository.
+
+docs/fonts/hanken-grotesk-latin.woff2 is Hanken Grotesk, licensed under the
+SIL Open Font License 1.1 (docs/fonts/OFL.txt).
