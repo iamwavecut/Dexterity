@@ -459,7 +459,29 @@
     update();
   }
 
+  // ---------- Links into a closed panel (#zip): open the panel ----------
+  // A fragment that names a <details>, or an element inside one, opens it, so that a shared
+  // link such as /#zip lands on the open ZIP instructions.
+  function initPanelLinks() {
+    function open(hash, scroll) {
+      var id = hash.charAt(0) === '#' ? decodeURIComponent(hash.slice(1)) : '';
+      var el = id && $(id);
+      var box = el && (el.tagName === 'DETAILS' ? el : el.closest('details'));
+      if (!box) return;
+      box.open = true;
+      if (scroll) el.scrollIntoView({ block: 'start' });
+    }
+    open(location.hash, true);
+    window.addEventListener('hashchange', function () { open(location.hash, false); });
+    // a click on the link when the URL already has its fragment fires no hashchange
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href^="#"]');
+      if (a) open(a.getAttribute('href'), false);
+    });
+  }
+
   function init() {
+    initPanelLinks();
     reveal();
     initLive();
     initPanel();
