@@ -7,6 +7,17 @@ Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B
 
 Status: research prototype. One step takes 437 ms on an Apple M2 Max; the target is 133 ms. Tested on macOS arm64 in Chrome for Testing 151.
 
+## Install
+
+- Chrome Web Store: [Dexterity](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml). Version 0.1.0 is in review; until Google approves it, the store page stays empty.
+- ZIP of the same package: [dexterity-0.1.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.0.zip) (2.9 MB).
+  1. Unzip it and keep the folder: Chrome loads the extension from it.
+  2. Open `chrome://extensions` and turn on Developer mode.
+  3. Click "Load unpacked" and choose the unzipped folder, the one with `manifest.json` in it.
+
+  A ZIP install does not update itself: for a new version, replace the folder and click the reload arrow on the extension's card. Chrome on Windows and macOS takes extensions from outside the Web Store only as an unpacked folder, so there is no `.crx` file.
+- From source: see [Run it](#run-it).
+
 ## Layout
 
 | Path | Contents |

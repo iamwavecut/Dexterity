@@ -260,11 +260,27 @@
 <section class="sec cta" id="install" aria-labelledby="install-h">
   <div class="col">
     <h2 class="sr-only" id="install-h">Install</h2>
-    <p class="cta-line" data-in>Build it from source, load it unpacked, and give it one instruction.</p>
+    <p class="cta-line" data-in>Add it to Chrome, open the side panel, and give it one instruction.</p>
     <div class="cta-actions" data-in style="--i:1">
-      <a class="btn" href="https://github.com/iamwavecut/Dexterity">Get the source</a>
+      <a class="btn" href="https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml">Add to Chrome</a>
+      <a class="text-link" href="https://github.com/iamwavecut/Dexterity">Get the source</a>
       <a class="text-link" href="https://github.com/iamwavecut/Dexterity/blob/main/research/README.md">Read the report</a>
     </div>
+    <p class="aside cta-note" data-in style="--i:2">The Chrome Web Store is reviewing Dexterity 0.1.0. Until the review ends, its store page stays empty; the ZIP below installs the same package.</p>
+    <details class="alt-install" id="zip" data-in style="--i:3">
+      <summary>Other ways to install</summary>
+      <div class="alt-body">
+        <p class="zip-line"><a class="btn" href="download/dexterity-0.1.0.zip" download>Download the ZIP</a><span class="zip-meta">Dexterity 0.1.0 · 2.9 MB · the package sent to the store</span></p>
+        <ol class="alt-steps">
+          <li>Unzip the file. Keep the folder: Chrome loads the extension from it.</li>
+          <li>Open <code id="ext-url">chrome://extensions</code><button class="copy-inline" type="button" data-copy="ext-url">Copy</button> in a new tab and turn on <b>Developer mode</b> in the top right corner.</li>
+          <li>Click <b>Load unpacked</b> and choose the unzipped folder, the one with <code>manifest.json</code> in it.</li>
+          <li>Pin Dexterity from the puzzle-piece menu. On the tab you want to control, click its icon: the side panel opens and downloads the model the first time.</li>
+        </ol>
+        <p class="aside">A ZIP install does not update itself: for a new version, replace the folder and click the reload arrow on the Dexterity card in <code>chrome://extensions</code>. Chrome on Windows and macOS takes extensions from outside the Web Store only as an unpacked folder, so there is no .crx file here.</p>
+        <p class="aside">To build the same package yourself, follow <a class="text-link" href="https://github.com/iamwavecut/Dexterity#run-it">Run it</a> in the README.</p>
+      </div>
+    </details>
   </div>
 </section>
 

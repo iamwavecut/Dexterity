@@ -223,6 +223,24 @@ tbody tr td:last-child { border-radius: 0 6px 6px 0; }
 .cta { padding-bottom: 40px; }
 .cta-line { font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); font-weight: 500; line-height: 1.25; letter-spacing: -0.02em; max-width: 22em; margin-bottom: 28px; }
 .cta-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+.cta-note { max-width: 46ch; margin: 24px 0 0; }
+/* the ZIP: a panel that opens under its summary */
+.alt-install { margin-top: 32px; background: var(--panel); border-radius: 8px; }
+.alt-install summary { display: flex; align-items: center; gap: 14px; padding: 18px 20px; font-weight: 600; cursor: pointer; list-style: none; border-radius: 8px; }
+.alt-install summary::-webkit-details-marker { display: none; }
+.alt-install summary::before { content: ""; flex: none; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform 0.25s var(--ease-out); }
+.alt-install[open] summary::before { transform: translateY(2px) rotate(-135deg); }
+.alt-install summary:hover { color: #fde1ea; }
+.alt-body { padding: 0 20px 22px 42px; }
+.zip-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 4px 0 24px; }
+.zip-meta { font-size: var(--step-small); color: var(--ink-soft); }
+.alt-steps { list-style: decimal; padding-left: 1.3em; margin: 0 0 20px; }
+.alt-steps li { margin-bottom: 10px; padding-left: 4px; }
+.alt-steps li::marker { color: var(--ink-soft); font-weight: 600; }
+.alt-body .aside { margin: 0 0 10px; }
+.copy-inline { margin-left: 8px; vertical-align: 1px; background: var(--panel-2); border: 0; border-radius: 4px; padding: 3px 10px; font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 0.2s, transform 0.2s var(--ease-out); }
+.copy-inline:hover { background: #343e69; }
+.copy-inline:active { transform: scale(0.96); }
 
 .foot { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; padding: 96px var(--margin) 40px var(--left); font-size: 14px; color: var(--ink-soft); }
 .foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
@@ -239,7 +257,7 @@ tbody tr td:last-child { border-radius: 0 6px 6px 0; }
   html { scroll-behavior: auto; }
   .js [data-in], .js .masked .line > span { transform: none; transition: opacity 0.4s linear; }
   .js .masked .line > span { opacity: 1; }
-  .btn, .copy, .run-tabs button, .stepper button, .seg button, .mouse-mark, .plate img, .target, .marker { transition: none; }
+  .btn, .copy, .copy-inline, .alt-install summary::before, .run-tabs button, .stepper button, .seg button, .mouse-mark, .plate img, .target, .marker { transition: none; }
 }
 
 /* ---------- Large screens: a wider measure and a wider instrument ---------- */
