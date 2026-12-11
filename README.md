@@ -3,7 +3,7 @@
 Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally in Chrome. A Manifest V3 extension with its own WebGPU runtime watches the tab and moves the mouse. Frames and weights stay on the machine.
 
 - Site: https://iamwavecut.github.io/Dexterity/
-- Report (in Russian): [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
+- Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
 
 Status: research prototype. One step takes 437 ms on an Apple M2 Max; the target is 133 ms. Tested on macOS arm64 in Chrome for Testing 151.
 

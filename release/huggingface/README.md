@@ -30,7 +30,7 @@ Four ComponentBench v2 tasks on their live pages, run by the extension with thes
 - Install the extension: [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) (version 0.1.0 is in review) or the [ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.0.zip) with the [steps to load it](https://github.com/iamwavecut/Dexterity#install)
 - Extension, runtime and tools: [github.com/iamwavecut/Dexterity](https://github.com/iamwavecut/Dexterity)
 - Project page: [iamwavecut.github.io/Dexterity](https://iamwavecut.github.io/Dexterity/)
-- Report (in Russian), with every measurement: [research/README.md](https://github.com/iamwavecut/Dexterity/blob/main/research/README.md)
+- Report, with every measurement: [research/README.md](https://github.com/iamwavecut/Dexterity/blob/main/research/README.md)
 
 ## Files
 
