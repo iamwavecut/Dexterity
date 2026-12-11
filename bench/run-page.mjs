@@ -1,4 +1,6 @@
 // Open a local page in the installed Chrome and print window.__result (or __probe) as JSON.
+// Flags pass through to the browser; --headed shows the window; --bundled uses Playwright's own
+// Chromium (for Linux containers) instead of the installed Chrome.
 import { chromium } from 'playwright-core';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -18,7 +20,8 @@ const server = http.createServer((req, res) => {
 }).listen(0);
 const port = server.address().port;
 const headless = !flags.includes('--headed');
-const browser = await chromium.launch({ channel: 'chrome', headless, args: flags.filter(f => f !== '--headed') });
+const bundled = flags.includes('--bundled');
+const browser = await chromium.launch({ ...(bundled ? {} : { channel: 'chrome' }), headless, args: flags.filter(f => f !== '--headed' && f !== '--bundled') });
 const page = await browser.newPage();
 page.on('console', m => process.stderr.write(`[page] ${m.text()}\n`));
 page.on('pageerror', e => process.stderr.write(`[pageerror] ${e}\n`));

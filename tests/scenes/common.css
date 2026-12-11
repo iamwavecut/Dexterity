@@ -1,0 +1,10 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #1f2328; background: #f6f8fa; }
+header { height: 48px; background: #24292f; color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 18px; }
+header b { font-size: 16px; }
+header a { color: #d0d7de; text-decoration: none; }
+button, .btn { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #d0d7de; background: #f6f8fa; cursor: pointer; }
+.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
+input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+.card { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; }

@@ -1,15 +1,14 @@
 // WebGPU device setup, buffers, pipeline cache, and a dispatch list that one compute pass replays.
 
-export const REQUIRED_FEATURES = ['shader-f16'];
-export const OPTIONAL_FEATURES = ['subgroups', 'timestamp-query'];
+export const OPTIONAL_FEATURES = ['shader-f16', 'subgroups', 'timestamp-query'];
 
-export async function createDevice() {
+// half: false forces float32 storage even when the adapter has shader-f16 (for testing the
+// fallback that GPUs without shader-f16 use).
+export async function createDevice({ half = true } = {}) {
   if (!navigator.gpu) throw new Error('WebGPU is not available in this context');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('no WebGPU adapter');
-  const missing = REQUIRED_FEATURES.filter(f => !adapter.features.has(f));
-  if (missing.length) throw new Error(`the WebGPU adapter lacks ${missing.join(', ')}`);
-  const features = [...REQUIRED_FEATURES, ...OPTIONAL_FEATURES.filter(f => adapter.features.has(f))];
+  const features = OPTIONAL_FEATURES.filter(f => adapter.features.has(f) && (half || f !== 'shader-f16'));
   const limits = {};
   for (const name of ['maxBufferSize', 'maxStorageBufferBindingSize', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupSizeX', 'maxStorageBuffersPerShaderStage']) {
     limits[name] = adapter.limits[name];
@@ -17,6 +16,12 @@ export async function createDevice() {
   const device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits: limits });
   device.lost.then(info => console.error('WebGPU device lost:', info.message));
   return new Gpu(device, adapter, new Set(features));
+}
+
+export function halfToFloat(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  const aligned = bytes.byteOffset % 2 === 0 ? bytes : bytes.slice();
+  return new Float32Array(new Float16Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 2));
 }
 
 export class Gpu {
@@ -28,7 +33,28 @@ export class Gpu {
     this.allocated = 0;
   }
 
-  get subgroups() { return this.features.has('subgroups'); }
+  // Kernels that reduce with subgroupAdd assume one subgroup per 32 consecutive invocations; other
+  // sizes (Mali 4-16, Intel 8-16, AMD/Adreno 64) take the workgroup-memory reduction instead.
+  get subgroups() {
+    const info = this.adapter.info || {};
+    return this.features.has('subgroups') && info.subgroupMinSize === 32 && info.subgroupMaxSize === 32;
+  }
+
+  // Storage of "half" tensors: float16 with shader-f16, else float32 (kernels are rewritten).
+  get half() { return this.features.has('shader-f16'); }
+  get halfBytes() { return this.half ? 2 : 4; }
+
+  // Upload float16 bits (Uint16Array or bytes), widened to float32 without shader-f16.
+  uploadHalf(data, usage, label) {
+    if (this.half) return this.upload(data, usage, label);
+    return this.upload(halfToFloat(data), usage, label);
+  }
+
+  writeHalf(buffer, offset, data) {
+    const src = this.half ? data : halfToFloat(data);
+    const bytes = src instanceof Uint8Array ? src : new Uint8Array(src.buffer, src.byteOffset, src.byteLength);
+    this.device.queue.writeBuffer(buffer, offset * (this.half ? 1 : 2), bytes);
+  }
 
   buffer(size, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC, label) {
     const padded = Math.max(16, Math.ceil(size / 16) * 16);
@@ -54,6 +80,7 @@ export class Gpu {
   }
 
   pipeline(code, label = 'kernel') {
+    if (!this.half) code = code.replace(/enable f16;\n?/g, '').replace(/\bf16\b/g, 'f32');
     let entry = this.pipelines.get(code);
     if (!entry) {
       const module = this.device.createShaderModule({ code, label });
@@ -94,7 +121,8 @@ export class Program {
   }
 
   add(kernel, buffers, workgroups, label = kernel.label) {
-    const entries = buffers.map((b, i) => ({ binding: i, resource: b.buffer ? b : { buffer: b } }));
+    const isView = b => typeof GPUTextureView !== 'undefined' && b instanceof GPUTextureView;
+    const entries = buffers.map((b, i) => ({ binding: i, resource: b.buffer || isView(b) ? b : { buffer: b } }));
     const bindGroup = this.gpu.device.createBindGroup({ layout: kernel.pipeline.getBindGroupLayout(0), entries, label });
     const wg = Array.isArray(workgroups) ? workgroups : [workgroups];
     for (const n of wg) if (n > 65535 || n < 1) throw new Error(`${label}: workgroup count ${wg} is out of range`);

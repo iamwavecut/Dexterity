@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>Dexterity codec decode test</title>
+<script type="module">
+// Decode a trellis-coded bundle (tools/export_tcq.py) on the GPU and compare parts with the Python
+// reference decode in the check bundle. Query: ?weights=...&check=...
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { CodecDecoder } from '/runtime/src/codec.js';
+
+const params = new URLSearchParams(location.search);
+const result = {};
+try {
+  const gpu = await createDevice();
+  let t = performance.now();
+  const [weights, check] = await Promise.all([Bundle.fetch(params.get('weights')), Bundle.fetch(params.get('check'))]);
+  result.fetchMs = Math.round(performance.now() - t);
+  t = performance.now();
+  const decoder = new CodecDecoder(gpu, weights);
+  const decoded = await decoder.decodeAll();
+  await gpu.checkPipelines();
+  result.decodeMs = Math.round(performance.now() - t);
+  result.tensors = Object.keys(decoded).length;
+  result.parts = {};
+  for (const [module, [target, offset, stride]] of Object.entries(check.meta.parts)) {
+    const spec = decoder.spec.tensors[target];
+    const got = new Float16Array(await gpu.read(decoded[target], spec.rows * spec.cols * 2));
+    const want = new Float16Array(check.get(module).buffer, check.get(module).byteOffset, check.get(module).length);
+    const [rows, cols] = check.shape(module);
+    let maxAbs = 0, num = 0, den = 0;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const g = got[(offset + r * stride) * cols + c], w = want[r * cols + c];
+      maxAbs = Math.max(maxAbs, Math.abs(g - w)); num += (g - w) ** 2; den += w * w;
+    }
+    result.parts[module] = { target, maxAbs: +maxAbs.toPrecision(3), relL2: +Math.sqrt(num / den).toPrecision(3) };
+  }
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

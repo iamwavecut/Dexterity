@@ -24,7 +24,10 @@ function compare(got, want) {
 }
 
 try {
-  const gpu = await createDevice();
+  const gpu = await createDevice({ half: params.get('half') !== '0' });
+  result.half = gpu.half;
+  result.subgroups = gpu.subgroups;
+  result.adapter = gpu.adapter.info ? { vendor: gpu.adapter.info.vendor, architecture: gpu.adapter.info.architecture, subgroupMinSize: gpu.adapter.info.subgroupMinSize, subgroupMaxSize: gpu.adapter.info.subgroupMaxSize } : null;
   result.features = [...gpu.features];
   let t = performance.now();
   const [weights, golden] = await Promise.all([Bundle.fetch(weightsUrl), Bundle.fetch(goldenUrl)]);
@@ -95,7 +98,7 @@ try {
   times.sort((a, b) => a - b);
   result.stepMs = { min: +times[0].toFixed(1), median: +times[Math.floor(times.length / 2)].toFixed(1), max: +times[times.length - 1].toFixed(1) };
   if (gpu.features.has('timestamp-query')) {
-    const prof = await plan.profile();
+    const prof = await plan.profile(params.has('fine'));
     result.profileMs = Object.fromEntries(Object.entries(prof).map(([k, v]) => [k, +v.toFixed(2)]));
     result.profileTotalMs = +Object.values(prof).reduce((a, b) => a + b, 0).toFixed(1);
   }

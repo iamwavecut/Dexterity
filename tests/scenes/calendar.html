@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="common.css"><title>Calendar</title>
+<header><b>Calendar</b><button>Today</button><button>‹</button><button>›</button><span>December 2026</span><span style="flex:1"></span><button class="primary">Create event</button></header>
+<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:#ddd;margin:12px">
+<script>for (const d of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) document.write(`<div style="background:#fff;padding:6px;font-weight:600">${d}</div>`);
+for (let i = 0; i < 35; i++) { const n = i - 0; const label = n >= 0 && n < 31 ? n + 1 : ''; const ev = {9:'Design review',14:'Dentist',17:'Team lunch',22:'Flight to Berlin'}[n] || ''; document.write(`<div style="background:#fff;height:104px;padding:6px">${label}${ev ? `<div style="margin-top:6px;background:#ddf4ff;border-radius:4px;padding:2px 4px;font-size:12px">${ev}</div>` : ''}</div>`); }</script>
+</div>

@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>Dexterity GPU preprocessing vs reference</title>
+<script type="module">
+// GpuPixels (runtime/src/pixels.js) on the decoded frames of .cache/web/pixels-scene12.bin
+// (tools/export_pixel_vectors.py), compared with the reference patches. Query: ?half=0&runs=N
+import { createDevice, halfToFloat } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { foveaBox } from '/runtime/src/layout.js';
+import { GpuPixels } from '/runtime/src/pixels.js';
+const params = new URLSearchParams(location.search);
+const runs = Number(params.get('runs') || 20);
+const result = {};
+function compare(got, want) {
+  let maxAbs = 0, off = 0, num = 0, den = 0;
+  for (let i = 0; i < want.length; i++) { const d = Math.abs(got[i] - want[i]); maxAbs = Math.max(maxAbs, d); if (d > 0.004) off++; num += d * d; den += want[i] * want[i]; }
+  return { maxAbs: +maxAbs.toPrecision(3), levels: Math.round(maxAbs * 127.5), overHalfLevel: +(off / want.length).toFixed(5), relL2: +Math.sqrt(num / den).toPrecision(3) };
+}
+try {
+  const gpu = await createDevice({ half: params.get('half') !== '0' });
+  result.half = gpu.half;
+  const px = await Bundle.fetch('/.cache/web/pixels-scene12.bin');
+  const [H, W] = px.shape('newest');
+  const frameRef = px.get('frame_patches'), foveaRef = px.get('fovea_patches');
+  const targets = [gpu.buffer(frameRef.length * gpu.halfBytes), gpu.buffer(foveaRef.length * gpu.halfBytes)];
+  const pixels = new GpuPixels(gpu, W, H, targets);
+  await gpu.checkPipelines();
+  pixels.writeFrame(pixels.earlier, px.get('earlier'), 3);
+  pixels.writeFrame(pixels.newest, px.get('newest'), 3);
+  const fb = foveaBox(px.meta.cursor, W, H);
+  pixels.setFovea(fb.origin);
+  result.grid = pixels.frameGrid; result.box = fb.box; result.wantBox = px.meta.fovea_box;
+  const read = async (buf, n) => { const raw = await gpu.read(buf, n * gpu.halfBytes); return gpu.half ? halfToFloat(new Uint16Array(raw)) : new Float32Array(raw); };
+  const enc = gpu.device.createCommandEncoder(); pixels.encode(enc); gpu.device.queue.submit([enc.finish()]);
+  result.frame = compare(await read(targets[0], frameRef.length), frameRef);
+  result.fovea = compare(await read(targets[1], foveaRef.length), foveaRef);
+  const times = [];
+  for (let r = 0; r < runs; r++) {
+    const t0 = performance.now();
+    const e = gpu.device.createCommandEncoder(); pixels.encode(e); gpu.device.queue.submit([e.finish()]);
+    await gpu.device.queue.onSubmittedWorkDone();
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  result.ms = { min: +times[0].toFixed(2), median: +times[runs >> 1].toFixed(2) };
+  if (gpu.features.has('timestamp-query')) result.gpuMs = Object.fromEntries(Object.entries(await pixels.program.profile()).map(([k, v]) => [k, +v.toFixed(2)]));
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

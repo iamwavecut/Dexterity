@@ -1,9 +1,10 @@
 // Dexter-1 backbone and heads on WebGPU. load() uploads weights; plan() builds buffers and the
 // dispatch lists for one input shape; a Plan runs a step from prepared inputs.
+import { CodecDecoder, RowTable } from './codec.js';
 import { Program } from './gpu.js';
 import * as K from './kernels.js';
 
-const U32 = GPUBufferUsage?.STORAGE ?? 0;
+const U32 = globalThis.GPUBufferUsage?.STORAGE ?? 0;
 
 function words(values) {
   // Pack a uniform block: integers as u32, numbers with a fraction or marked as float as f32.
@@ -26,16 +27,22 @@ export class DexterModel {
 
   static async load(gpu, bundle, { onProgress } = {}) {
     const weights = {};
-    const names = Object.keys(bundle.tensors);
+    const decoder = bundle.meta.codec ? new CodecDecoder(gpu, bundle) : null;
+    const skip = decoder ? decoder.partTensors() : new Set();
+    const names = Object.keys(bundle.tensors).filter(n => !skip.has(n));
     names.forEach((name, i) => {
-      weights[name] = gpu.upload(bundle.bytesOf(name), undefined, name);
+      const bytes = bundle.bytesOf(name);
+      weights[name] = bundle.dtype(name) === 'f16' ? gpu.uploadHalf(bytes, undefined, name) : gpu.upload(bytes, undefined, name);
       onProgress?.(i + 1, names.length);
     });
+    if (decoder) Object.assign(weights, await decoder.decodeAll());
     // Host copies of the small tensors the CPU side needs.
     const host = {};
     for (const name of ['h.state_proj.w', 'h.state_proj.b', 'h.head_tokens.w']) host[name] = bundle.get(name);
     const model = new DexterModel(gpu, bundle.meta, weights);
     model.host = host;
+    // Token embeddings: row-coded table decoded on the CPU per prompt token.
+    model.embedding = bundle.meta.codec?.embedding ? new RowTable(bundle, bundle.meta.codec.embedding) : null;
     model.compileKernels();
     await gpu.device.queue.onSubmittedWorkDone();
     return model;
@@ -153,12 +160,13 @@ class Plan {
     const maxN = Math.max(...images.map(([a, b]) => a * b));
     const maxNp = Math.ceil(maxN / 16) * 16;
     const B = (bytes, label) => g.buffer(bytes, undefined, label);
+    const HB = g.halfBytes;
     // vision scratch (shared by both images)
     this.v = {
-      patches: images.map(([a, b], i) => B(a * b * 1536 * 2, `patches${i}`)),
-      h: B(maxN * hd * 4, 'v.h'), x: B(maxN * hd * 2, 'v.x'), qkv: B(maxN * 3 * hd * 2, 'v.qkv'),
-      S: B(vh * maxN * maxNp * 4, 'v.S'), P: B(vh * maxN * maxNp * 2, 'v.P'), O: B(maxN * hd * 2, 'v.O'),
-      mlp: B(maxN * v.intermediate_size * 2, 'v.mlp'), merge: B((maxN / 4) * hd * 4 * 2, 'v.merge'),
+      patches: images.map(([a, b], i) => B(a * b * 1536 * HB, `patches${i}`)),
+      h: B(maxN * hd * 4, 'v.h'), x: B(maxN * hd * HB, 'v.x'), qkv: B(maxN * 3 * hd * HB, 'v.qkv'),
+      S: B(vh * maxN * maxNp * 4, 'v.S'), P: B(vh * maxN * maxNp * HB, 'v.P'), O: B(maxN * hd * HB, 'v.O'),
+      mlp: B(maxN * v.intermediate_size * HB, 'v.mlp'), merge: B((maxN / 4) * hd * 4 * HB, 'v.merge'),
       tables: images.map(([a, b]) => {
         const tb = visionTables(v, a, b);
         return { idx: g.upload(tb.idx), wt: g.upload(tb.wt), cos: g.upload(tb.cos), sin: g.upload(tb.sin) };
@@ -169,12 +177,12 @@ class Plan {
     const projW = 2 * 2048 + 2048 + 2048 + 32; // qkv 6144 + z 2048 + b 16 + a 16
     this.projW = 6144 + 2048 + 16 + 16;
     this.l = {
-      h: B(L * H * 4, 'l.h'), x: B(L * H * 2, 'l.x'),
+      h: B(L * H * 4, 'l.h'), x: B(L * H * HB, 'l.x'),
       proj: B(L * this.projW * 4, 'l.proj'), conv: B(L * 6144 * 4, 'l.conv'), rec: B(L * 2048 * 4, 'l.rec'),
-      state: B(16 * 128 * 128 * 4, 'l.state'), gn: B(L * 2048 * 2, 'l.gn'),
-      qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * 2, 'l.Q'), K: B(L * 2 * 256 * 2, 'l.K'), V: B(L * 2 * 256 * 2, 'l.V'),
-      S: B(8 * L * this.Lp * 4, 'l.S'), P: B(8 * L * this.Lp * 2, 'l.P'), O: B(L * 2048 * 2, 'l.O'),
-      mlp: B(L * t.intermediate_size * 2, 'l.mlp'), out: B(L * H * 4, 'l.out'),
+      state: B(16 * 128 * 128 * 4, 'l.state'), gn: B(L * 2048 * HB, 'l.gn'),
+      qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * HB, 'l.Q'), K: B(L * 2 * 256 * HB, 'l.K'), V: B(L * 2 * 256 * HB, 'l.V'),
+      S: B(8 * L * this.Lp * 4, 'l.S'), P: B(8 * L * this.Lp * HB, 'l.P'), O: B(L * 2048 * HB, 'l.O'),
+      mlp: B(L * t.intermediate_size * HB, 'l.mlp'), out: B(L * H * 4, 'l.out'),
       cos: B(L * 64 * 4, 'l.cos'), sin: B(L * 64 * 4, 'l.sin'),
       rows: B(L * 4, 'l.rows'), src: B(L * H * 4, 'l.src'),
     };
@@ -278,12 +286,12 @@ class Plan {
     return prog;
   }
 
-  // Write per-step inputs. patches: [Uint16Array f16 frame, Uint16Array f16 fovea];
-  // rows: Float32Array(R*1024) of text/state/head embeddings and rowIndex: Uint32Array(R);
-  // cos/sin: Float32Array(L*64).
+  // Write per-step inputs. patches: [Uint16Array f16 frame, Uint16Array f16 fovea], or null when
+  // a GpuPixels program (pixels.js) writes them; rows: Float32Array(R*1024) of text/state/head
+  // embeddings and rowIndex: Uint32Array(R); cos/sin: Float32Array(L*64).
   write({ patches, rows, rowIndex, cos, sin }) {
     const q = this.gpu.device.queue;
-    patches.forEach((p, i) => q.writeBuffer(this.v.patches[i], 0, p));
+    patches?.forEach((p, i) => this.gpu.writeHalf(this.v.patches[i], 0, p));
     q.writeBuffer(this.l.src, 0, rows);
     q.writeBuffer(this.l.rows, 0, rowIndex);
     q.writeBuffer(this.l.cos, 0, cos);
@@ -299,8 +307,10 @@ class Plan {
     this.programs.heads.encode(encoder);
   }
 
-  async run() {
+  // pre: programs encoded before the step in the same submit (e.g. GpuPixels).
+  async run(pre = []) {
     const encoder = this.gpu.device.createCommandEncoder();
+    for (const p of pre) p.encode(encoder);
     this.encode(encoder);
     const I = this.shape.imageRows.length;
     const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 16) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -313,9 +323,9 @@ class Plan {
     return { heatmap: data.subarray(0, I), status: data.subarray(I, I + 3), gesture: data.subarray(I + 8, I + 15) };
   }
 
-  async profile() {
+  async profile(fine = false) {
     const all = new Program(this.gpu);
     all.steps = [this.programs.language.steps[0], ...this.programs.vision.flatMap(p => p.steps), ...this.programs.language.steps.slice(1), ...this.programs.heads.steps];
-    return all.profile(label => label.split(':')[0] + ':' + (label.split(':')[1] || '').split('.')[0]);
+    return all.profile(fine ? (label => label) : (label => label.split(':')[0] + ':' + (label.split(':')[1] || '').split('.')[0]));
   }
 }

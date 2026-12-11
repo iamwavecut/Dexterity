@@ -1,0 +1,18 @@
+[
+  {"scene": "login", "task": "Click the Sign in button", "target": {"role": "button", "name": "Sign in"}},
+  {"scene": "login", "task": "Click the email address field", "target": {"placeholder": "you@example.com"}},
+  {"scene": "dialog", "task": "Cancel the deletion", "target": {"role": "button", "name": "Cancel"}},
+  {"scene": "dialog", "task": "Delete the project", "target": {"role": "button", "name": "Delete project"}},
+  {"scene": "menu", "task": "Switch to full screen", "target": {"text": "Full screen"}},
+  {"scene": "menu", "task": "Open the Help menu", "target": {"text": "Help"}},
+  {"scene": "settings", "task": "Turn on the weekly usage summary email", "target": {"label": "Email me a weekly usage summary"}},
+  {"scene": "settings", "task": "Save the notification settings", "target": {"role": "button", "name": "Save changes"}},
+  {"scene": "shop", "task": "Add the hiking boots to the cart", "target": {"nth_button": "Add to cart", "index": 1}},
+  {"scene": "shop", "task": "Open the shopping cart", "target": {"text": "Cart (2)"}},
+  {"scene": "files", "task": "Open roadmap.pdf", "target": {"text": "📄 roadmap.pdf"}},
+  {"scene": "files", "task": "Create a new folder", "target": {"role": "button", "name": "New folder"}},
+  {"scene": "calendar", "task": "Go to the next month", "target": {"role": "button", "name": "›"}},
+  {"scene": "calendar", "task": "Open the Dentist appointment", "target": {"text": "Dentist"}},
+  {"scene": "search", "task": "Open the Greenway del Lago di Como result", "target": {"text": "Greenway del Lago di Como"}},
+  {"scene": "search", "task": "Go to the next page of results", "target": {"text": "Next page ›"}}
+]

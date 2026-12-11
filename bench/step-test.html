@@ -1,0 +1,74 @@
+<!doctype html><meta charset="utf-8"><title>Dexterity end-to-end step vs reference</title>
+<script type="module">
+// One Dexter step from raw inputs (decoded frames, cursor history, instruction) through
+// StepBuilder + GpuPixels + the WGSL model, compared with the MLX float32 golden of the same fire.
+// Token embeddings come from the golden (the f16 weights bundle has no embedding table).
+// Query: ?weights=&golden=&fire=scene_12_near&runs=N&half=0
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DexterModel } from '/runtime/src/model.js';
+import { Tokenizer } from '/runtime/src/tokenizer.js';
+import { GpuPixels } from '/runtime/src/pixels.js';
+import { StepBuilder, readStep } from '/runtime/src/step.js';
+const params = new URLSearchParams(location.search);
+const fire = params.get('fire') || 'scene_12_near';
+const weightsUrl = params.get('weights') || '/.cache/model/dexter-f16.bin';
+const runs = Number(params.get('runs') || 10);
+const result = { fire, weightsUrl };
+const compare = (got, want) => {
+  let maxAbs = 0, num = 0, den = 0;
+  for (let i = 0; i < want.length; i++) { const d = got[i] - want[i]; maxAbs = Math.max(maxAbs, Math.abs(d)); num += d * d; den += want[i] * want[i]; }
+  return { maxAbs: +maxAbs.toPrecision(3), relL2: +Math.sqrt(num / den).toPrecision(3) };
+};
+try {
+  const gpu = await createDevice({ half: params.get('half') !== '0' });
+  result.half = gpu.half;
+  const [weights, golden, px, tokenizer, vectors] = await Promise.all([
+    Bundle.fetch(weightsUrl), Bundle.fetch(`/.cache/golden/${fire}.f32.bin`), Bundle.fetch('/.cache/web/pixels-scene12.bin'),
+    Tokenizer.fetch('/.cache/web/tokenizer.json'), fetch('/tests/vectors/layout.json').then(r => r.json()),
+  ]);
+  const v = vectors.find(x => x.fire === fire);
+  const model = await DexterModel.load(gpu, weights);
+  const embeds = golden.get('embeds'), seg = golden.get('segment'), ids = golden.get('token_ids'), idx = golden.get('index');
+  const byId = new Map();
+  for (let r = 0; r < seg.length; r++) if (seg[r] === 0) byId.set(ids[idx[r]], embeds.slice(r * 1024, (r + 1) * 1024));
+  const builder = new StepBuilder({
+    config: weights.meta, tokenizer, half: gpu.half,
+    embed: model.embedding ? (id, out, o) => out.set(model.embedding.row(id), o) : (id, out, o) => out.set(byId.get(id), o),
+    stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
+  });
+  const [W, H] = v.source_wh;
+  const instruction = v.task.replace(/^Device: \S+\. Screen: \d+x\d+\. Task: /, '');
+  const args = { instruction, width: W, height: H, states: v.states, times: v.times };
+  let step = builder.build(args);
+  const plan = model.plan(step.shape);
+  const pixels = new GpuPixels(gpu, W, H, plan.v.patches);
+  await gpu.checkPipelines();
+  pixels.writeFrame(pixels.earlier, px.get('earlier'), 3);
+  pixels.writeFrame(pixels.newest, px.get('newest'), 3);
+  const once = async () => {
+    const t0 = performance.now();
+    step = builder.build(args);
+    const t1 = performance.now();
+    pixels.setFovea(step.foveaOrigin);
+    plan.write(step.inputs);
+    const out = await plan.run([pixels]);
+    const t2 = performance.now();
+    return { out, hostMs: t1 - t0, totalMs: t2 - t0 };
+  };
+  const first = await once();
+  const read = readStep(first.out, step.readout);
+  const want = golden.get('pointer_xy');
+  result.pointer = { got: read.pointer.map(x => +x.toFixed(5)), want: Array.from(want, x => +x.toFixed(5)), gapPx: [Math.abs(read.pointer[0] - want[0]) * W, Math.abs(read.pointer[1] - want[1]) * H].map(x => +x.toFixed(2)) };
+  result.status = { got: read.status.map(x => +x.toFixed(4)), want: Array.from(golden.get('status'), x => +x.toFixed(4)) };
+  result.gesture = { got: read.gesture, logits: compare(first.out.gesture, golden.get('gesture_logits')) };
+  result.hidden = compare(new Float32Array(await gpu.read(plan.l.out)).subarray(0, step.shape.L * 1024), golden.get('hidden'));
+  result.rows = read.rows;
+  const times = [], host = [];
+  for (let r = 0; r < runs; r++) { const t = await once(); times.push(t.totalMs); host.push(t.hostMs); }
+  times.sort((a, b) => a - b); host.sort((a, b) => a - b);
+  result.stepMs = { min: +times[0].toFixed(1), median: +times[runs >> 1].toFixed(1) };
+  result.hostMs = { min: +host[0].toFixed(1), median: +host[runs >> 1].toFixed(1) };
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

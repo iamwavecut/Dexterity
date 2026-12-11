@@ -1,0 +1,140 @@
+<!doctype html><meta charset="utf-8"><title>WGSL f16 matmul v2</title>
+<script type="module">
+// Tune the NT matmul: k-major workgroup tiles read as vec4, vec4<f32> accumulators. Checks each
+// variant against a CPU reference on sampled outputs.
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+const device = await adapter.requestDevice({ requiredFeatures: ['shader-f16', 'timestamp-query'], requiredLimits: { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxComputeWorkgroupStorageSize: adapter.limits.maxComputeWorkgroupStorageSize } });
+const result = { runs: [] };
+const shapes = [[1114, 1024, 7168], [1114, 3584, 1024], [1904, 768, 3072], [1114, 1024, 8224]];
+
+function kernel({ BM, BN, BK, TM, TN, SH = "f16" }) {
+  const threads = (BM / TM) * (BN / TN);
+  const loadsA = BM * BK / 4, loadsB = BN * BK / 4;
+  return `enable f16;
+struct U { M: u32, N: u32, K: u32, pad: u32 };
+@group(0) @binding(0) var<storage, read> X: array<vec4<f16>>;
+@group(0) @binding(1) var<storage, read> W: array<vec4<f16>>;
+@group(0) @binding(2) var<storage, read_write> Y: array<f16>;
+@group(0) @binding(3) var<uniform> u: U;
+var<workgroup> As: array<vec4<${SH}>, ${BK * BM / 4}>;
+var<workgroup> Bs: array<vec4<${SH}>, ${BK * BN / 4}>;
+@compute @workgroup_size(${threads})
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let row0 = wg.y * ${BM}u; let col0 = wg.x * ${BN}u;
+  let tr = (li / ${BN / TN}u) * ${TM}u; let tc = (li % ${BN / TN}u) * ${TN}u;
+  var acc: array<vec4<f32>, ${TM * TN / 4}>;
+  let K4 = u.K / 4u;
+  for (var k0 = 0u; k0 < u.K; k0 += ${BK}u) {
+    // each thread loads a 4(rows) x 4(k) block and writes it k-major as whole vec4s
+    for (var i = li; i < ${BM * BK / 16}u; i += ${threads}u) {
+      let rb = (i % ${BM / 4}u) * 4u; let c4 = i / ${BM / 4}u;
+      let base = k0 / 4u + c4;
+      let v0 = X[min(row0 + rb, u.M - 1u) * K4 + base];
+      let v1 = X[min(row0 + rb + 1u, u.M - 1u) * K4 + base];
+      let v2 = X[min(row0 + rb + 2u, u.M - 1u) * K4 + base];
+      let v3 = X[min(row0 + rb + 3u, u.M - 1u) * K4 + base];
+      let o = (c4 * 4u * ${BM}u + rb) / 4u;
+      As[o] = vec4<${SH}>(vec4<f16>(v0.x, v1.x, v2.x, v3.x));
+      As[o + ${BM / 4}u] = vec4<${SH}>(vec4<f16>(v0.y, v1.y, v2.y, v3.y));
+      As[o + ${2 * BM / 4}u] = vec4<${SH}>(vec4<f16>(v0.z, v1.z, v2.z, v3.z));
+      As[o + ${3 * BM / 4}u] = vec4<${SH}>(vec4<f16>(v0.w, v1.w, v2.w, v3.w));
+    }
+    for (var i = li; i < ${BN * BK / 16}u; i += ${threads}u) {
+      let rb = (i % ${BN / 4}u) * 4u; let c4 = i / ${BN / 4}u;
+      let base = k0 / 4u + c4;
+      let v0 = W[min(col0 + rb, u.N - 1u) * K4 + base];
+      let v1 = W[min(col0 + rb + 1u, u.N - 1u) * K4 + base];
+      let v2 = W[min(col0 + rb + 2u, u.N - 1u) * K4 + base];
+      let v3 = W[min(col0 + rb + 3u, u.N - 1u) * K4 + base];
+      let o = (c4 * 4u * ${BN}u + rb) / 4u;
+      Bs[o] = vec4<${SH}>(vec4<f16>(v0.x, v1.x, v2.x, v3.x));
+      Bs[o + ${BN / 4}u] = vec4<${SH}>(vec4<f16>(v0.y, v1.y, v2.y, v3.y));
+      Bs[o + ${2 * BN / 4}u] = vec4<${SH}>(vec4<f16>(v0.z, v1.z, v2.z, v3.z));
+      Bs[o + ${3 * BN / 4}u] = vec4<${SH}>(vec4<f16>(v0.w, v1.w, v2.w, v3.w));
+    }
+    workgroupBarrier();
+    for (var k = 0u; k < ${BK}u; k++) {
+      ${Array.from({ length: TM / 4 }, (_, i) => `let a${i} = vec4<f32>(As[(k * ${BM}u + tr) / 4u + ${i}u]);`).join('\n      ')}
+      ${Array.from({ length: TN / 4 }, (_, j) => `let b${j} = vec4<f32>(Bs[(k * ${BN}u + tc) / 4u + ${j}u]);`).join('\n      ')}
+      ${Array.from({ length: TM }, (_, i) => Array.from({ length: TN / 4 }, (_, j) => `acc[${i * (TN / 4) + j}] = fma(vec4<f32>(a${Math.floor(i / 4)}[${i % 4}]), b${j}, acc[${i * (TN / 4) + j}]);`).join(' ')).join('\n      ')}
+    }
+    workgroupBarrier();
+  }
+  for (var i = 0u; i < ${TM}u; i++) {
+    let r = row0 + tr + i; if (r >= u.M) { continue; }
+    for (var j = 0u; j < ${TN / 4}u; j++) {
+      let c = col0 + tc + j * 4u;
+      let v = acc[i * ${TN / 4}u + j];
+      if (c + 3u < u.N) { Y[r * u.N + c] = f16(v.x); Y[r * u.N + c + 1u] = f16(v.y); Y[r * u.N + c + 2u] = f16(v.z); Y[r * u.N + c + 3u] = f16(v.w); }
+      else { for (var q = 0u; q < 4u; q++) { if (c + q < u.N) { Y[r * u.N + c + q] = f16(v[q]); } } }
+    }
+  }
+}`;
+}
+
+function randHalf(n) { const a = new Float16Array(n); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * 0.25; return a; }
+function buffer(data, usage) { const b = device.createBuffer({ size: Math.ceil(data.byteLength / 16) * 16, usage, mappedAtCreation: true }); new Uint8Array(b.getMappedRange()).set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)); b.unmap(); return b; }
+
+async function bench(cfg, M, K, N) {
+  device.pushErrorScope('validation');
+  const module = device.createShaderModule({ code: kernel(cfg) });
+  const info = await module.getCompilationInfo();
+  const errs = info.messages.filter(m => m.type === 'error');
+  if (errs.length) { await device.popErrorScope(); return { cfg, error: errs.map(e => `${e.lineNum}: ${e.message}`).join('; ').slice(0, 500) }; }
+  const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+  const xs = randHalf(M * K), ws = randHalf(N * K);
+  const X = buffer(xs, GPUBufferUsage.STORAGE), W = buffer(ws, GPUBufferUsage.STORAGE);
+  const Y = device.createBuffer({ size: M * N * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const Ub = buffer(new Uint32Array([M, N, K, 0]), GPUBufferUsage.UNIFORM);
+  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [X, W, Y, Ub].map((b, i) => ({ binding: i, resource: { buffer: b } })) });
+  const err = await device.popErrorScope();
+  if (err) return { cfg, error: err.message.slice(0, 300) };
+  const wgs = [Math.ceil(N / cfg.BN), Math.ceil(M / cfg.BM), 1];
+  const reps = 10, qs = device.createQuerySet({ type: 'timestamp', count: 2 });
+  const qb = device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+  const rb = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const yb = device.createBuffer({ size: M * N * 2, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const times = [];
+  for (let trial = 0; trial < 4; trial++) {
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass({ timestampWrites: { querySet: qs, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
+    pass.setPipeline(pipeline); pass.setBindGroup(0, bind);
+    for (let r = 0; r < reps; r++) pass.dispatchWorkgroups(...wgs);
+    pass.end();
+    enc.resolveQuerySet(qs, 0, 2, qb, 0); enc.copyBufferToBuffer(qb, 0, rb, 0, 16);
+    if (trial === 3) enc.copyBufferToBuffer(Y, 0, yb, 0, M * N * 2);
+    device.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); const t = new BigUint64Array(rb.getMappedRange()); times.push(Number(t[1] - t[0]) / 1e6 / reps); rb.unmap();
+  }
+  await yb.mapAsync(GPUMapMode.READ);
+  const y = new Float16Array(yb.getMappedRange().slice(0)); yb.unmap();
+  let maxErr = 0;
+  for (let s = 0; s < 64; s++) {
+    const m = Math.floor(Math.random() * M), n = s < 4 ? N - 1 - s : Math.floor(Math.random() * N);
+    let ref = 0; for (let k = 0; k < K; k++) ref += xs[m * K + k] * ws[n * K + k];
+    maxErr = Math.max(maxErr, Math.abs(ref - y[m * N + n]));
+  }
+  const ms = Math.min(...times.slice(1));
+  [X, W, Y, Ub, qb, rb, yb].forEach(b => b.destroy());
+  return { cfg: JSON.stringify(cfg), M, K, N, ms: +ms.toFixed(3), tflops: +(2 * M * N * K / ms / 1e9).toFixed(2), maxErr: +maxErr.toPrecision(3) };
+}
+const configs = [
+  { BM: 64, BN: 64, BK: 32, TM: 4, TN: 4, SH: 'f32' },
+  { BM: 64, BN: 128, BK: 32, TM: 4, TN: 8, SH: 'f32' },
+  { BM: 128, BN: 64, BK: 32, TM: 8, TN: 4, SH: 'f32' },
+  { BM: 64, BN: 64, BK: 16, TM: 4, TN: 4, SH: 'f32' },
+  { BM: 64, BN: 64, BK: 32, TM: 4, TN: 4 },
+];
+const unused = [
+  { BM: 64, BN: 64, BK: 16, TM: 4, TN: 4 },
+  { BM: 64, BN: 64, BK: 32, TM: 4, TN: 4 },
+  { BM: 128, BN: 64, BK: 16, TM: 8, TN: 4 },
+  { BM: 64, BN: 128, BK: 16, TM: 4, TN: 8 },
+  { BM: 128, BN: 128, BK: 16, TM: 8, TN: 8 },
+  { BM: 128, BN: 128, BK: 8, TM: 8, TN: 8 },
+  { BM: 64, BN: 128, BK: 32, TM: 4, TN: 8 },
+  { BM: 128, BN: 64, BK: 32, TM: 8, TN: 4 },
+];
+for (const [M, K, N] of shapes) for (const cfg of configs) result.runs.push(await bench(cfg, M, K, N));
+window.__result = result;
+</script>

@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="common.css"><title>Settings</title>
+<header><b>Acme Cloud</b><a href="#">Dashboard</a><a href="#">Billing</a><a href="#">Settings</a></header>
+<div style="display:flex">
+<nav style="width:220px;padding:16px;line-height:2.2"><div><b>Account</b></div><div>Profile</div><div style="background:#ddf4ff;border-radius:6px;padding-left:8px">Notifications</div><div>Security</div><div>API keys</div><div>Billing</div><div>Danger zone</div></nav>
+<main style="flex:1;padding:16px"><div class="card">
+<h2 style="margin-top:0">Notifications</h2>
+<p><label><input type="checkbox" checked> Email me about failed deployments</label></p>
+<p><label><input type="checkbox"> Email me a weekly usage summary</label></p>
+<p><label><input type="checkbox" checked> Send push notifications</label></p>
+<p>Digest frequency <select><option>Daily</option><option>Weekly</option></select></p>
+<p>Timezone <select><option>UTC</option></select></p>
+<button class="primary">Save changes</button> <button>Reset to defaults</button>
+</div></main></div>
