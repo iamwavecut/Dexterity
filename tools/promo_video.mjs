@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -181,7 +182,7 @@ const stageHtml = `<!doctype html><meta charset="utf-8"><style>
     <div class="line" style="top:930px;color:#f9a3c0;font-weight:700">Chrome Web Store · github.com/iamwavecut/Dexterity</div></div>
   <div class="flash" id="flash"></div>
 </div>
-<script>${read('extension/mouse.js')}</script><script>${read('extension/mascot.js')}</script>
+<script>${read('extension/mouse.js')}</script><script>${read('extension/mascot.js')}</script><script>${edgeScript}</script>
 <script>
 const D = ${JSON.stringify(DATA)};
 const NS = 'http://www.w3.org/2000/svg';
@@ -216,9 +217,10 @@ function makeWindow(parent, src, w, { panel = true } = {}) {
 const puzzle = '<svg viewBox="0 0 24 24"><path d="M10 3a2 2 0 0 1 4 0v2h4v4h-2a2 2 0 0 0 0 4h2v5H5v-4h2a2 2 0 0 0 0-4H5V5h5z" fill="#5f6368"/></svg>';
 
 // ---------- the intro and the outro: mascots ----------
-const introM = DexterityMascot.createMascot($('introSvg'), { size: 26 }); introM.place(960, 600);
+// on the navy intro and outro the mascots get the cream edge (tools/mascot_edge.mjs); the break is pink
+const introM = DexterityMascot.createMascot($('introSvg'), { size: 26 }); introM.place(960, 600); edge($('introSvg').lastElementChild);
 const crewNames = ['chacha', 'floss', 'hype', 'banana', 'takeTheL'];
-const crew = crewNames.map((c, i) => { const m = DexterityMascot.createMascot($('outroSvg'), { size: 21 }); m.place(960 + (i - 2) * 300, 860); return m; });
+const crew = crewNames.map((c, i) => { const m = DexterityMascot.createMascot($('outroSvg'), { size: 21 }); m.place(960 + (i - 2) * 300, 860); edge($('outroSvg').lastElementChild); return m; });
 const brkM = DexterityMascot.createMascot($('brkSvg'), { size: 20 }); brkM.place(1640, 1040);
 let introOn = false, outroOn = false, brkOn = false, hit = false;
 

@@ -2,7 +2,8 @@
 // (playwright-core, as bench/extension-test.mjs):
 //   extension/icons/  icon-16/32/48/128.png (the face; 128 has the 16 px margin of the Chrome Web Store
 //                     icon), blink-16/32.png (eyes shut: the toolbar icon blinks during a run)
-//   docs/             favicon.svg, favicon-32.png, apple-touch-icon.png (180, on navy)
+//   docs/             favicon.svg, favicon-32.png, apple-touch-icon.png (180, on navy),
+//                     img/mascot-facepalm.webp (the 404 page)
 //   release/brand/    icon.svg, icon-512/1024.png, lockups (face and name) for light and dark grounds,
 //                     mascot poses (transparent PNG)
 //   release/cws/      the store icon, the small promo tile (440x280) and the marquee (1400x560)
@@ -14,6 +15,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -41,19 +43,20 @@ const page0 = body => `<!doctype html><meta charset="utf-8"><style>
 html, body { margin: 0; background: transparent; } svg { display: block; overflow: visible; }
 .word { font: 700 1px Hanken, sans-serif; letter-spacing: -0.015em; }
 </style>${body}<script>${read('extension/mouse.js')}</script><script>${read('extension/mascot.js')}</script>
-<script>
+<script>${edgeScript}
 const NS = 'http://www.w3.org/2000/svg';
 const mk = (tag, a, p) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); p && p.appendChild(e); return e; };
-// a mascot at clip time t (ms), after the springs settle
-function pose(svg, { clip, t, size, x, y }) {
+// a mascot at clip time t (ms), after the springs settle; onNavy: with the cream edge (tools/mascot_edge.mjs)
+function pose(svg, { clip, t, size, x, y, onNavy = false }) {
   const m = DexterityMascot.createMascot(svg, { size }); m.place(x, y); m.play(clip, 0, true);
+  if (onNavy) edge(svg.lastElementChild);
   for (let tt = Math.max(0, t - 2000); tt <= t; tt += 16) m.frame(tt);
   m.frame(t);
   return m;
 }
 </script>`;
 
-const out = (...p) => { const f = path.join(root, ...p); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; };
+const out = (...p) => { const f = path.resolve(root, ...p); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; };
 const browser = await chromium.launch({ executablePath: chromeForTesting(), headless: true });
 const made = [];
 async function shot(file, { width, height, body, script = '', transparent = true, scale = 1 }) {
@@ -69,7 +72,7 @@ const face = (px, pad = 0, closed = false, bg = null) => {
   const u = FACE[2] / (px - 2 * pad), m = pad * u;
   return { width: px, height: px, transparent: !bg,
     body: `<svg id="s" width="${px}" height="${px}" viewBox="${FACE[0] - m} ${FACE[1] - m} ${FACE[2] + 2 * m} ${FACE[2] + 2 * m}" style="${bg ? `background:${bg}` : ''}"></svg>`,
-    script: `DexterityMascot.drawFace(document.getElementById('s'), 'pink', { closed: ${closed} });` };
+    script: `DexterityMascot.drawFace(document.getElementById('s'), 'pink', { closed: ${closed} });${bg === NAVY ? `edge(document.getElementById('s').lastElementChild);` : ''}` };
 };
 // the face as a standalone SVG (hidden parts dropped)
 async function faceSvg(pad = 0) {
@@ -96,13 +99,22 @@ if (only.includes('site')) {
   fs.writeFileSync(out('docs/favicon.svg'), await faceSvg(0.1)); made.push('docs/favicon.svg');
   await shot('docs/favicon-32.png', face(32));
   await shot('docs/apple-touch-icon.png', face(180, 26, false, NAVY));
+  // the 404 page: the facepalm on the navy page, with the edge; PNG, then WebP (cwebp)
+  const tmp = path.join(os.tmpdir(), `dexterity-404-${process.pid}.png`);
+  await shot(tmp, { width: 420, height: 420, body: `<svg id="s" width="420" height="420"></svg>`,
+    script: `pose(document.getElementById('s'), { clip: 'facepalm', t: 1300, size: 26, x: 210, y: 395, onNavy: true });` });
+  made.pop();
+  const r = spawnSync(process.env.CWEBP || 'cwebp', ['-quiet', '-q', '90', '-alpha_q', '100', tmp, '-o', out('docs/img/mascot-facepalm.webp')], { stdio: 'inherit' });
+  fs.rmSync(tmp, { force: true });
+  if (r.status) throw new Error('cwebp failed');
+  made.push('docs/img/mascot-facepalm.webp');
 }
-// the face and the name in one line; ground: the text colour follows it
+// the face and the name in one line; ground: the text colour follows it; pink ink is for dark grounds, so the face gets the edge
 const lockup = (ink, ground) => ({ width: 1040, height: 260, transparent: !ground,
   body: `<div style="display:flex;align-items:center;gap:36px;height:260px;padding:0 44px;box-sizing:border-box;${ground ? `background:${ground}` : ''}">
     <svg id="s" width="168" height="168" viewBox="${FACE[0]} ${FACE[1]} ${FACE[2]} ${FACE[2]}"></svg>
     <span style="font:700 128px Hanken,sans-serif;letter-spacing:-2px;color:${ink};line-height:1">Dexterity</span></div>`,
-  script: `DexterityMascot.drawFace(document.getElementById('s'));` });
+  script: `DexterityMascot.drawFace(document.getElementById('s'));${ink === PINK ? `edge(document.getElementById('s').lastElementChild);` : ''}` });
 if (only.includes('brand')) {
   fs.writeFileSync(out('release/brand/icon.svg'), await faceSvg(0.1)); made.push('release/brand/icon.svg');
   await shot('release/brand/icon-512.png', face(512, 24));
@@ -125,7 +137,7 @@ if (only.includes('cws')) {
       <svg id="s" width="200" height="280" style="position:absolute;left:0;top:0"></svg>
       <div style="position:absolute;left:206px;top:70px;font:700 44px Hanken,sans-serif;letter-spacing:-0.8px;color:${PINK}">Dexterity</div>
       <div style="position:absolute;left:208px;top:128px;width:214px;font:500 17px/1.35 Hanken,sans-serif;color:${CREAM}">${TAGLINE}</div></div>`,
-    script: `pose(document.getElementById('s'), { clip: 'floss', t: 0, size: 14.5, x: 104, y: 264 });` });
+    script: `pose(document.getElementById('s'), { clip: 'floss', t: 0, size: 14.5, x: 104, y: 264, onNavy: true });` });
   // the marquee: five mascots in mid-dance, the name and the line
   const crew = [['chacha', 600], ['floss', 0], ['dab', 1600], ['hype', 400], ['banana', 250]];
   await shot('release/cws/marquee-1400x560.png', { width: 1400, height: 560, transparent: false,
@@ -133,7 +145,7 @@ if (only.includes('cws')) {
       <div style="position:absolute;left:96px;top:150px;font:700 108px Hanken,sans-serif;letter-spacing:-2px;color:${PINK}">Dexterity</div>
       <div style="position:absolute;left:100px;top:290px;width:520px;font:500 30px/1.35 Hanken,sans-serif;color:${CREAM}">${TAGLINE}</div>
       <svg id="s" width="1400" height="560" style="position:absolute;left:0;top:0"></svg></div>`,
-    script: `${JSON.stringify(crew)}.forEach(([clip, t], i) => pose(document.getElementById('s'), { clip, t, size: 19, x: 742 + i * 142, y: 520 - (i % 2) * 30 }));` });
+    script: `${JSON.stringify(crew)}.forEach(([clip, t], i) => pose(document.getElementById('s'), { clip, t, size: 19, x: 742 + i * 142, y: 520 - (i % 2) * 30, onNavy: true }));` });
 }
 
 // The lineup: five dances in one loop of LOOP_MS (each clip's length divides it), drawn frame by frame

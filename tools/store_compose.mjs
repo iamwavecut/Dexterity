@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -79,7 +80,7 @@ svg.over { position: absolute; left: 0; top: 0; overflow: visible; pointer-event
 .tag { display: inline-block; font: 700 11px Hanken, sans-serif; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; margin-right: 8px; vertical-align: 2px; }
 </style><div class="stage" id="stage"></div>
 <script>${read('extension/mouse.js')}</script><script>${read('extension/mascot.js')}</script>
-<script>
+<script>${edgeScript}
 const NS = 'http://www.w3.org/2000/svg';
 const NAVY = '${NAVY}', PINK = '${PINK}', CREAM = '${CREAM}';
 const stage = document.getElementById('stage');
@@ -140,8 +141,10 @@ function note(text, x, y, to, cls = 'light') {
   }
   return e;
 }
-const pose = (s, { clip, t, size, x, y, theme = 'pink' }) => {
+// onNavy: with the cream edge (tools/mascot_edge.mjs), as the navy outline vanishes on navy
+const pose = (s, { clip, t, size, x, y, theme = 'pink', onNavy = false }) => {
   const m = DexterityMascot.createMascot(s, { size, theme }); m.place(x, y); m.play(clip, 0, true);
+  if (onNavy) edge(s.lastElementChild);
   for (let tt = Math.max(0, t - 2000); tt <= t; tt += 16) m.frame(tt);
   m.frame(t); return m;
 };
@@ -231,7 +234,7 @@ const SHOTS_DEF = {
       // five mice, each a short glide
       const row = mk('svg', { width: 760, height: 150 }, stage); row.style.cssText = 'position:absolute;left:40px;top:220px;overflow:visible';
       ['pink', 'blue', 'green', 'lilac', 'yellow'].forEach((theme, i) => {
-        const g = mk('g', {}, row); const ms = DexterityMouse.createMouse(g, { theme, size: 7 });
+        const g = edge(mk('g', {}, row), 2.6); const ms = DexterityMouse.createMouse(g, { theme, size: 7 });
         const x0 = 20 + i * 152, t = 1000; ms.place(x0, 135); ms.frame(t);
         ms.path([{ x: x0 + 60, y: 70, at: t + 300 }, { x: x0 + 110, y: 54, at: t + 600, stop: true }], t, false);
         for (let tt = t; tt <= t + 520; tt += 8) ms.frame(tt);
@@ -239,7 +242,7 @@ const SHOTS_DEF = {
       // the mascot's moves
       const crew = mk('svg', { width: 780, height: 330 }, stage); crew.style.cssText = 'position:absolute;left:30px;top:420px;overflow:visible';
       [['hello', 520, 'Hello'], ['think', 1200, 'Thinking'], ['floss', 0, 'Floss'], ['dab', 1600, 'Dab'], ['facepalm', 1300, 'Facepalm']].forEach(([clip, t, label], i) => {
-        pose(crew, { clip, t, size: 14, x: 80 + i * 152, y: 290 });
+        pose(crew, { clip, t, size: 14, x: 80 + i * 152, y: 290, onNavy: true });
         const tx = mk('text', { x: 80 + i * 152, y: 326, 'text-anchor': 'middle', fill: CREAM, 'font-family': 'Hanken', 'font-weight': 600, 'font-size': 17 }, crew); tx.textContent = label;
       });
       note('Five colours', 640, 380, ${JSON.stringify(at(themes))}, 'pink');
