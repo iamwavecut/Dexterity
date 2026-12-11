@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dexterity: privacy policy</title>
+<meta name="description" content="What the Dexterity Chrome extension reads, where it keeps it, and the one download it makes.">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<main class="doc">
+  <a class="home" href="./"><img src="favicon.svg" width="28" height="28" alt="">Dexterity</a>
+  <h1>Privacy policy</h1>
+  <p class="date">Last changed on 11 December 2026. It covers the Dexterity extension for Chrome, version 0.1.0 and later.</p>
+
+  <p class="say">Dexterity sends nothing about you or your tabs to anyone. It has no server, no account, no analytics and no ads. The model runs on your own GPU.</p>
+
+  <h2>What the extension reads</h2>
+  <ul>
+    <li><b>The frames of one tab.</b> When you press Start, the extension captures the tab you started it on and gives its frames to the Dexter-1 model on your GPU. The frames stay in memory while the run goes on. The extension does not save them and does not send them anywhere. It stops the capture when the run ends.</li>
+    <li><b>The lines you write.</b> The model reads your instructions together with the frames, on your computer.</li>
+    <li><b>The address and the title of that tab,</b> for the run history (see below).</li>
+  </ul>
+
+  <h2>What it keeps, and where</h2>
+  <p>All of it stays in your browser profile, in the extension's own storage:</p>
+  <ul>
+    <li>the model weights (338 MB), after you download them;</li>
+    <li>your settings, the command lists you save and the text in the editor;</li>
+    <li>the run history, at most 300 runs: the time, the tab's address and title, your lines, how many of them finished, why the run ended, and its speed. You can turn the history off in Settings and clear it in the History tab;</li>
+    <li>a counter of finished runs that picks the mouse's dances.</li>
+  </ul>
+  <p><b>Sync is off by default.</b> If you turn it on in Settings, Chrome copies the settings, the saved lists and the newest 60 runs to <code>chrome.storage.sync</code>. Chrome keeps that in your Google account when Chrome sync is on, under Google's own privacy policy. Dexterity never sees or receives that copy.</p>
+
+  <h2>The one download</h2>
+  <p>To get the model, the extension downloads one file from Hugging Face: <a href="https://huggingface.co/WaveCut/Dexterity">huggingface.co/WaveCut/Dexterity</a>. Hugging Face sees the request like any download, under <a href="https://huggingface.co/privacy">its privacy policy</a>. If you give another address or a local file instead, the extension uses that. It makes no other network requests.</p>
+
+  <h2>Why it asks for each permission</h2>
+  <ul>
+    <li><b>debugger</b>: to move and click the mouse, type and scroll in the tab with real input events, and to capture its frames.</li>
+    <li><b>tabCapture</b>, <b>offscreen</b>: to capture the tab as video and run the model in an offscreen page with WebGPU.</li>
+    <li><b>scripting</b>, <b>activeTab</b>, <b>host access to all sites</b>: to draw the mouse and the tinted edges over the page you run it on, on any site you choose.</li>
+    <li><b>tabs</b>, <b>sidePanel</b>: to know which tab the panel belongs to and to show the side panel.</li>
+    <li><b>storage</b>, <b>unlimitedStorage</b>: to keep the settings, the history and the 338 MB model.</li>
+  </ul>
+
+  <h2>Deleting your data</h2>
+  <p>Settings has a button that deletes the model, and the History tab has one that clears the history, the synced runs included. Removing the extension deletes everything it stored in this browser. Turning sync off stops new copies but leaves the account's copy; to remove it, clear Chrome's synced data in your Google account.</p>
+
+  <h2>Contact</h2>
+  <p>Ask in the <a href="https://github.com/iamwavecut/Dexterity/issues">issues of the source repository</a>. Changes to this policy appear on this page and in the repository's history.</p>
+</main>
+</body>
+</html>
