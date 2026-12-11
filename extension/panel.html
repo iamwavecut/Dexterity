@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Dexterity</title>
+<link rel="stylesheet" href="panel.css">
+<body>
+<header><h1>Dexterity</h1><span id="engine" class="muted">model not loaded</span></header>
+
+<section>
+  <h2>Weights</h2>
+  <p id="weights" class="muted">checking…</p>
+  <div class="row"><input id="url" type="url" spellcheck="false" placeholder="https://…/dexter-tcq.bin"><button id="download">Download</button></div>
+  <div class="row"><label class="file">Choose file…<input id="file" type="file" accept=".bin"></label><button id="load">Load model</button></div>
+  <progress id="progress" max="1" value="0" hidden></progress>
+</section>
+
+<section>
+  <h2>Task</h2>
+  <textarea id="instruction" rows="3" placeholder="Click the blue Submit button"></textarea>
+  <div class="grid">
+    <label>Ends <select id="endRule"><option value="release">at the first click</option><option value="status">when the model reports done</option></select></label>
+    <label>Capture <select id="capture"><option value="cdp">screencast (JPEG)</option><option value="tab">tab video</option></select></label>
+    <label>Frames <select id="frames"><option value="jpeg50">JPEG q50 (as the Dexter client)</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>
+    <label>Limit, s <input id="maxSeconds" type="number" min="5" max="600" value="30"></label>
+  </div>
+  <button id="start" class="primary">Start on this tab</button>
+</section>
+
+<section>
+  <h2>Run</h2>
+  <dl class="stats">
+    <dt>Steps</dt><dd id="s-steps">–</dd>
+    <dt>Step, ms</dt><dd id="s-ms">–</dd>
+    <dt>Gesture</dt><dd id="s-gesture">–</dd>
+    <dt>Status</dt><dd id="s-status">–</dd>
+  </dl>
+  <img id="preview" alt="">
+  <ol id="log"></ol>
+</section>
+<script type="module" src="panel.js"></script>
+</body>
+</html>
