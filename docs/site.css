@@ -242,6 +242,12 @@ tbody tr td:last-child { border-radius: 0 6px 6px 0; }
 .copy-inline:hover { background: #343e69; }
 .copy-inline:active { transform: scale(0.96); }
 
+/* Feedback: a panel with the waving mascot */
+.feedback { padding-top: clamp(64px, 7vw, 96px); }
+.feedback-card { margin-left: var(--left); width: var(--wide); display: grid; grid-template-columns: 1fr clamp(160px, 22vw, 240px); align-items: center; gap: 24px 40px; padding: 36px 32px 36px 40px; background: var(--panel); border-radius: 12px; }
+.feedback-copy p { max-width: 40em; margin-bottom: 28px; }
+.feedback-mascot { width: 100%; height: auto; }
+
 .foot { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; padding: 96px var(--margin) 40px var(--left); font-size: 14px; color: var(--ink-soft); }
 .foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .foot a:hover { color: var(--ink); }
@@ -283,6 +289,8 @@ tbody tr td:last-child { border-radius: 0 6px 6px 0; }
 }
 @media (max-width: 560px) {
   .pair { grid-template-columns: 1fr; }
+  .feedback-card { grid-template-columns: 1fr; padding: 8px 22px 28px; }
+  .feedback-mascot { order: -1; width: 160px; margin-left: -44px; } /* the pose's transparent margin: the body lines up with the text */
   .figures > div { grid-template-columns: 1fr; gap: 4px; }
   .field { flex-direction: column; align-items: stretch; }
   .field-btn { align-self: flex-start; }
