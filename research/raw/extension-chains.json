@@ -1,0 +1,960 @@
+{
+ "note": "Multi-line runs: --chain runs tasks of one scene as the lines of one run. C: test wording; X: lines 8+9 with the visible names; TH: 6+7 with the blue mouse.",
+ "C": {
+  "weights": ".cache/model/dexter-tcq3.bin",
+  "capture": "tab",
+  "frames": "jpeg50",
+  "endRule": "release",
+  "cursor": "dexter",
+  "lock": true,
+  "tasks": [
+   {
+    "task": "6+7",
+    "scene": "settings",
+    "instruction": "Turn on the weekly usage summary email / Save the notification settings",
+    "box": [
+     257,
+     158,
+     13,
+     13
+    ],
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": 1,
+    "click": [
+     264,
+     164,
+     1
+    ],
+    "clicks": [
+     [
+      264,
+      164,
+      1
+     ],
+     [
+      311,
+      332,
+      1
+     ]
+    ],
+    "lineHits": [
+     1,
+     1
+    ],
+    "steps": 4,
+    "stepMs": [
+     525,
+     478,
+     559,
+     481
+    ],
+    "medianMs": 525,
+    "hostMs": [
+     16.1,
+     3.5,
+     20,
+     2.2
+    ],
+    "deferMs": [
+     0,
+     118,
+     95,
+     93
+    ],
+    "seconds": 2.6,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.715,
+     0.285,
+     0
+    ],
+    "gestures": [
+     0,
+     2,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.2155,
+      0.2241
+     ],
+     [
+      0.2059,
+      0.2052
+     ],
+     [
+      0.241,
+      0.4158
+     ],
+     [
+      0.2431,
+      0.4152
+     ]
+    ],
+    "logs": [
+     "tab 1535842868 \"Settings\" 1280x800 css px (dpr 1), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 2: clicked (button released)",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":2,\"instructions\":2,\"steps\":4,\"medianMs\":525,\"frames\":47,\"seconds\":2.6,\"deferMedianMs\":95,\"deferMaxMs\":118,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   },
+   {
+    "task": "1+0",
+    "scene": "login",
+    "instruction": "Click the email address field / Click the Sign in button",
+    "box": [
+     487,
+     219,
+     306,
+     31
+    ],
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": 1,
+    "click": [
+     636,
+     235,
+     1
+    ],
+    "clicks": [
+     [
+      636,
+      235,
+      1
+     ],
+     [
+      643,
+      384,
+      1
+     ]
+    ],
+    "lineHits": [
+     1,
+     1
+    ],
+    "steps": 3,
+    "stepMs": [
+     517,
+     486,
+     492
+    ],
+    "medianMs": 492,
+    "hostMs": [
+     9.8,
+     3,
+     4.2
+    ],
+    "deferMs": [
+     0,
+     104,
+     104
+    ],
+    "seconds": 1.9,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.77,
+     0.229,
+     0
+    ],
+    "gestures": [
+     2,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.4969,
+      0.294
+     ],
+     [
+      0.504,
+      0.4712
+     ],
+     [
+      0.5023,
+      0.4795
+     ]
+    ],
+    "logs": [
+     "tab 1535842868 \"Sign in\" 1280x800 css px (dpr 1), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 2: clicked (button released)",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":2,\"instructions\":2,\"steps\":3,\"medianMs\":492,\"frames\":34,\"seconds\":1.9,\"deferMedianMs\":104,\"deferMaxMs\":104,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   },
+   {
+    "task": "8+9",
+    "scene": "shop",
+    "instruction": "Add the hiking boots to the cart / Open the shopping cart",
+    "box": [
+     352,
+     290,
+     102,
+     31
+    ],
+    "started": "ok",
+    "reason": "time limit 30 s",
+    "clicked": false,
+    "hit": 0,
+    "click": [
+     402,
+     309,
+     1
+    ],
+    "clicks": [
+     [
+      402,
+      309,
+      1
+     ]
+    ],
+    "lineHits": [
+     1,
+     0
+    ],
+    "steps": 53,
+    "stepMs": [
+     517,
+     505,
+     478,
+     474,
+     473,
+     477,
+     479,
+     478,
+     475,
+     478,
+     486,
+     474,
+     476,
+     480,
+     482,
+     475,
+     478,
+     483,
+     487,
+     481,
+     482,
+     481,
+     477,
+     487,
+     482,
+     483,
+     480,
+     476,
+     478,
+     477,
+     482,
+     478,
+     485,
+     477,
+     481,
+     478,
+     483,
+     479,
+     484,
+     485,
+     479,
+     480,
+     481,
+     481,
+     482,
+     479,
+     484,
+     482,
+     480,
+     490,
+     491,
+     489,
+     488
+    ],
+    "medianMs": 481,
+    "hostMs": [
+     14,
+     15,
+     6.4,
+     2.1,
+     1.9,
+     2.3,
+     6,
+     2,
+     1.8,
+     1.8,
+     6.7,
+     1.8,
+     1.5,
+     1.5,
+     6.8,
+     1.9,
+     1,
+     1,
+     6.3,
+     1.8,
+     1.7,
+     1.5,
+     1.7,
+     1.8,
+     1.8,
+     6.6,
+     1.9,
+     1.9,
+     1.5,
+     1.6,
+     1.6,
+     1.3,
+     6.8,
+     1.8,
+     2.6,
+     1.5,
+     2,
+     1.6,
+     1.7,
+     6.2,
+     1.8,
+     1.6,
+     1.5,
+     1.5,
+     1.7,
+     1.7,
+     6.5,
+     1.7,
+     1.3,
+     1.2,
+     1.1,
+     1.5,
+     1.3
+    ],
+    "deferMs": [
+     0,
+     101,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "seconds": 30.6,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.941,
+     0.054,
+     0.005
+    ],
+    "gestures": [
+     2,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "pointers": [
+     [
+      0.3144,
+      0.3857
+     ],
+     [
+      0.3146,
+      0.3845
+     ],
+     [
+      0.3149,
+      0.3838
+     ],
+     [
+      0.315,
+      0.3831
+     ],
+     [
+      0.315,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ],
+     [
+      0.3149,
+      0.3825
+     ]
+    ],
+    "logs": [
+     "tab 1535842868 \"Shop\" 1280x800 css px (dpr 1), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 2: clicked (button released)",
+     "ended: time limit 30 s; {\"reason\":\"time limit 30 s\",\"instruction\":2,\"instructions\":2,\"steps\":53,\"medianMs\":481,\"frames\":237,\"seconds\":30.6,\"deferMedianMs\":0,\"deferMaxMs\":101,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   }
+  ],
+  "store": "kept",
+  "load": {
+   "ok": true,
+   "ms": 777,
+   "wallMs": 786,
+   "event": {
+    "to": "panel",
+    "type": "loaded",
+    "ms": 777,
+    "half": true,
+    "adapter": "metal-3",
+    "gpuMB": 1431
+   }
+  },
+  "summary": {
+   "tasks": 3,
+   "hit": 2,
+   "clicked": 2,
+   "medianStepMs": 481,
+   "medianDeferMs": 0,
+   "maxDeferMs": 118,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0
+  }
+ },
+ "X": {
+  "weights": ".cache/model/dexter-tcq3.bin",
+  "capture": "tab",
+  "frames": "jpeg50",
+  "endRule": "release",
+  "cursor": "dexter",
+  "lock": true,
+  "tasks": [
+   {
+    "task": "8+9",
+    "scene": "shop",
+    "instruction": "Click the \"Add to cart\" button under \"Hiking boots\" / Click the \"Cart (2)\" link in the top right corner",
+    "box": [
+     352,
+     290,
+     102,
+     31
+    ],
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": 1,
+    "click": [
+     401,
+     306,
+     1
+    ],
+    "clicks": [
+     [
+      401,
+      306,
+      1
+     ],
+     [
+      1236,
+      29,
+      1
+     ]
+    ],
+    "lineHits": [
+     1,
+     1
+    ],
+    "steps": 4,
+    "stepMs": [
+     617,
+     693,
+     759,
+     852
+    ],
+    "medianMs": 759,
+    "hostMs": [
+     16.1,
+     24.5,
+     2.5,
+     3.4
+    ],
+    "deferMs": [
+     0,
+     99,
+     104,
+     123
+    ],
+    "seconds": 3.5,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.999,
+     0.001,
+     0
+    ],
+    "gestures": [
+     2,
+     0,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.3132,
+      0.3829
+     ],
+     [
+      0.4785,
+      0.2514
+     ],
+     [
+      0.7416,
+      0.13
+     ],
+     [
+      0.9653,
+      0.0369
+     ]
+    ],
+    "logs": [
+     "tab 1535843351 \"Shop\" 1280x800 css px (dpr 1), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 2: clicked (button released)",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":2,\"instructions\":2,\"steps\":4,\"medianMs\":759,\"frames\":47,\"seconds\":3.5,\"deferMedianMs\":104,\"deferMaxMs\":123,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   }
+  ],
+  "store": "kept",
+  "load": {
+   "ok": true,
+   "ms": 1001,
+   "wallMs": 1012,
+   "event": {
+    "to": "panel",
+    "type": "loaded",
+    "ms": 1001,
+    "half": true,
+    "adapter": "metal-3",
+    "gpuMB": 1431
+   }
+  },
+  "summary": {
+   "tasks": 1,
+   "hit": 1,
+   "clicked": 1,
+   "medianStepMs": 759,
+   "medianDeferMs": 104,
+   "maxDeferMs": 123,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0
+  }
+ },
+ "TH": {
+  "weights": ".cache/model/dexter-tcq3.bin",
+  "capture": "tab",
+  "frames": "jpeg50",
+  "endRule": "release",
+  "cursor": "dexter",
+  "theme": "blue",
+  "lock": true,
+  "tasks": [
+   {
+    "task": "6+7",
+    "scene": "settings",
+    "instruction": "Turn on the weekly usage summary email / Save the notification settings",
+    "box": [
+     257,
+     159,
+     13,
+     13
+    ],
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": 1,
+    "click": [
+     263,
+     166,
+     1
+    ],
+    "clicks": [
+     [
+      263,
+      166,
+      1
+     ],
+     [
+      311,
+      332,
+      1
+     ]
+    ],
+    "lineHits": [
+     1,
+     1
+    ],
+    "steps": 4,
+    "stepMs": [
+     530,
+     489,
+     527,
+     485
+    ],
+    "medianMs": 527,
+    "hostMs": [
+     17,
+     3.4,
+     17.6,
+     1.6
+    ],
+    "deferMs": [
+     0,
+     119,
+     97,
+     105
+    ],
+    "seconds": 2.6,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.657,
+     0.343,
+     0
+    ],
+    "gestures": [
+     0,
+     2,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.2151,
+      0.2253
+     ],
+     [
+      0.2057,
+      0.2073
+     ],
+     [
+      0.2409,
+      0.4156
+     ],
+     [
+      0.2432,
+      0.4149
+     ]
+    ],
+    "logs": [
+     "tab 1535844551 \"Settings\" 1280x800 css px (dpr 2), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 2: clicked (button released)",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":2,\"instructions\":2,\"steps\":4,\"medianMs\":527,\"frames\":50,\"seconds\":2.6,\"deferMedianMs\":105,\"deferMaxMs\":119,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   }
+  ],
+  "store": "kept",
+  "load": {
+   "ok": true,
+   "ms": 826,
+   "wallMs": 832,
+   "event": {
+    "to": "panel",
+    "type": "loaded",
+    "ms": 826,
+    "half": true,
+    "adapter": "metal-3",
+    "gpuMB": 1431
+   }
+  },
+  "summary": {
+   "tasks": 1,
+   "hit": 1,
+   "clicked": 1,
+   "medianStepMs": 527,
+   "medianDeferMs": 105,
+   "maxDeferMs": 119,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0
+  }
+ }
+}
