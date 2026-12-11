@@ -1,0 +1,10 @@
+Dexterity: Dexter-1 0.8B in 3 bits
+
+This repository contains a modified version of the Dexter-1-0.8B model weights by
+Steelman Labs (https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), licensed under the
+Apache License, Version 2.0.
+
+Changes: the weights are quantized to about 3 bits per weight with trellis-coded
+quantization and Hessian-based error correction (LDLQ), and stored in the bundle format
+of the Dexterity WebGPU runtime (https://github.com/iamwavecut/Dexterity). There is no
+fine-tuning.

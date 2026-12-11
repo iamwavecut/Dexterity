@@ -8,3 +8,9 @@ __pycache__/
 *.onnx_data
 *.safetensors
 dist/
+
+# large release artifacts: the promo in full HD is on Hugging Face (release/huggingface/upload.sh),
+# the store package is built by tools/build_extension.mjs
+release/media/promo.mp4
+release/media/promo.webm
+release/cws/*.zip
