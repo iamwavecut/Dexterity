@@ -3,7 +3,7 @@
 //   extension/icons/  icon-16/32/48/128.png (the face; 128 has the 16 px margin of the Chrome Web Store
 //                     icon), blink-16/32.png (eyes shut: the toolbar icon blinks during a run)
 //   docs/             favicon.svg, favicon-32.png, apple-touch-icon.png (180, on navy),
-//                     img/mascot-facepalm.webp (the 404 page)
+//                     img/mascot-facepalm.webp (the 404 page), img/mascot-hello.webp (the feedback block)
 //   release/brand/    icon.svg, icon-512/1024.png, lockups (face and name) for light and dark grounds,
 //                     mascot poses (transparent PNG)
 //   release/cws/      the store icon, the small promo tile (440x280) and the marquee (1400x560)
@@ -99,15 +99,18 @@ if (only.includes('site')) {
   fs.writeFileSync(out('docs/favicon.svg'), await faceSvg(0.1)); made.push('docs/favicon.svg');
   await shot('docs/favicon-32.png', face(32));
   await shot('docs/apple-touch-icon.png', face(180, 26, false, NAVY));
-  // the 404 page: the facepalm on the navy page, with the edge; PNG, then WebP (cwebp)
-  const tmp = path.join(os.tmpdir(), `dexterity-404-${process.pid}.png`);
-  await shot(tmp, { width: 420, height: 420, body: `<svg id="s" width="420" height="420"></svg>`,
-    script: `pose(document.getElementById('s'), { clip: 'facepalm', t: 1300, size: 26, x: 210, y: 395, onNavy: true });` });
-  made.pop();
-  const r = spawnSync(process.env.CWEBP || 'cwebp', ['-quiet', '-q', '90', '-alpha_q', '100', tmp, '-o', out('docs/img/mascot-facepalm.webp')], { stdio: 'inherit' });
-  fs.rmSync(tmp, { force: true });
-  if (r.status) throw new Error('cwebp failed');
-  made.push('docs/img/mascot-facepalm.webp');
+  // poses on the navy page, with the edge; PNG, then WebP (cwebp):
+  // the facepalm for the 404 page, the wave for the feedback block
+  for (const [clip, t] of [['facepalm', 1300], ['hello', 520]]) {
+    const tmp = path.join(os.tmpdir(), `dexterity-${clip}-${process.pid}.png`);
+    await shot(tmp, { width: 420, height: 420, body: `<svg id="s" width="420" height="420"></svg>`,
+      script: `pose(document.getElementById('s'), { clip: '${clip}', t: ${t}, size: 26, x: 210, y: 395, onNavy: true });` });
+    made.pop();
+    const r = spawnSync(process.env.CWEBP || 'cwebp', ['-quiet', '-q', '90', '-alpha_q', '100', tmp, '-o', out(`docs/img/mascot-${clip}.webp`)], { stdio: 'inherit' });
+    fs.rmSync(tmp, { force: true });
+    if (r.status) throw new Error('cwebp failed');
+    made.push(`docs/img/mascot-${clip}.webp`);
+  }
 }
 // the face and the name in one line; ground: the text colour follows it; pink ink is for dark grounds, so the face gets the edge
 const lockup = (ink, ground) => ({ width: 1040, height: 260, transparent: !ground,
