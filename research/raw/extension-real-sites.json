@@ -1,0 +1,690 @@
+{
+ "note": "Live sites, Chrome for Testing 151 headless, 1280x720 view at 2x, tab video, smooth motion, mouse size 2.5, 3-bit weights. Wikipedia: four model lines; line 2 opens a new document, after which the overlay is injected again. YouTube: the profile's cookies cleared first, so the consent dialog shows; 'Scroll down 5', 'Type', 'Press Enter' and 'Wait' run without the model (extension/lines.js). Recording: release/media/real-sites.webm.",
+ "runs": [
+  {
+   "weights": ".cache/model/dexter-tcq3.bin",
+   "capture": "tab",
+   "frames": "jpeg50",
+   "endRule": "release",
+   "cursor": "dexter",
+   "theme": "pink",
+   "size": 2.5,
+   "motion": "smooth",
+   "lock": true,
+   "tasks": [
+    {
+     "task": "page",
+     "scene": null,
+     "url": "https://en.wikipedia.org/wiki/Computer_mouse",
+     "finalUrl": "https://en.wikipedia.org/wiki/Douglas_Engelbart",
+     "instruction": "Click \"Dark\" under \"Color\" in the Appearance panel / Click the \"Douglas Engelbart\" link in the article text / Click the photo above the caption \"Engelbart in 1968\" / Click the close button in the top right corner of the image viewer",
+     "box": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "started": "ok",
+     "reason": "clicked (button released)",
+     "success": null,
+     "bannerBefore": null,
+     "bannerAfter": null,
+     "line": 4,
+     "lines": 4,
+     "clicked": null,
+     "hit": null,
+     "clicks": null,
+     "lineHits": [],
+     "steps": 15,
+     "lineSteps": [
+      2,
+      3,
+      6,
+      4
+     ],
+     "lineTimes": [
+      1796993582394,
+      1796993584505,
+      1796993587437,
+      1796993591671
+     ],
+     "stepMs": [
+      548,
+      522,
+      555,
+      509,
+      517,
+      540,
+      508,
+      508,
+      554,
+      515,
+      510,
+      545,
+      529,
+      511,
+      511
+     ],
+     "medianMs": 517,
+     "hostMs": [
+      17.1,
+      3.6,
+      18,
+      1.5,
+      1.5,
+      9.4,
+      1.2,
+      1.3,
+      1.4,
+      1.3,
+      1.4,
+      1.6,
+      1.5,
+      1.2,
+      1.2
+     ],
+     "deferMs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tickMs": 225,
+     "seconds": 13.2,
+     "dirtyNewest": 0,
+     "dirtyEarlier": 0,
+     "frameLatencyMs": null,
+     "lastStatus": [
+      0.828,
+      0.172,
+      0
+     ],
+     "gestures": [
+      0,
+      2,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      2
+     ],
+     "pointers": [
+      [
+       0.7836,
+       0.708
+      ],
+      [
+       0.8321,
+       0.753
+      ],
+      [
+       0.8319,
+       0.7528
+      ],
+      [
+       0.4925,
+       0.8323
+      ],
+      [
+       0.3741,
+       0.8536
+      ],
+      [
+       0.3744,
+       0.8476
+      ],
+      [
+       0.3743,
+       0.8458
+      ],
+      [
+       0.3742,
+       0.8467
+      ],
+      [
+       0.3743,
+       0.8457
+      ],
+      [
+       0.6582,
+       0.6035
+      ],
+      [
+       0.659,
+       0.6044
+      ],
+      [
+       0.6591,
+       0.6045
+      ],
+      [
+       0.8125,
+       0.3602
+      ],
+      [
+       0.9807,
+       0.0525
+      ],
+      [
+       0.9771,
+       0.0419
+      ]
+     ],
+     "logs": [
+      "tab 1503332600 \"Computer mouse - Wikipedia\" 1280x720 css px (dpr 2), capture tab",
+      "first frame 1280x720, viewport 1280x720",
+      "instruction 1 of 4: clicked (button released)",
+      "instruction 2 of 4: clicked (button released)",
+      "tint covers 0x0",
+      "new page: the overlay is back",
+      "tint covers 1280x720",
+      "instruction 3 of 4: clicked (button released)",
+      "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"motion\":\"smooth\",\"tickMs\":225,\"instruction\":4,\"instructions\":4,\"steps\":15,\"medianMs\":517,\"frames\":454,\"seconds\":13.2,\"deferMedianMs\":0,\"deferMaxMs\":0,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+     ]
+    }
+   ],
+   "store": "kept",
+   "load": {
+    "ok": true,
+    "ms": 872,
+    "wallMs": 881,
+    "event": {
+     "to": "panel",
+     "type": "loaded",
+     "ms": 872,
+     "half": true,
+     "adapter": "metal-3",
+     "gpuMB": 1431
+    }
+   },
+   "summary": {
+    "tasks": 1,
+    "hit": 0,
+    "success": 0,
+    "clicked": 0,
+    "medianStepMs": 517,
+    "medianDeferMs": 0,
+    "maxDeferMs": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0
+   }
+  },
+  {
+   "weights": ".cache/model/dexter-tcq3.bin",
+   "capture": "tab",
+   "frames": "jpeg50",
+   "endRule": "release",
+   "cursor": "dexter",
+   "theme": "pink",
+   "size": 2.5,
+   "motion": "smooth",
+   "lock": true,
+   "tasks": [
+    {
+     "task": "page",
+     "scene": null,
+     "url": "https://www.youtube.com/",
+     "finalUrl": "https://www.youtube.com/watch?v=B6rKUf9DWRI",
+     "report": null,
+     "instruction": "Scroll down 5 / Click the \"Reject all\" button / Click the \"Search\" box at the top of the page / Type \"mother of all demos 1968\" / Press Enter / Wait 2 s / Click the title of the first video in the results / Wait 3 s",
+     "box": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "started": "ok",
+     "reason": "waited",
+     "success": null,
+     "bannerBefore": null,
+     "bannerAfter": null,
+     "line": 8,
+     "lines": 8,
+     "clicked": false,
+     "hit": null,
+     "click": [
+      638,
+      628,
+      1
+     ],
+     "clicks": [
+      [
+       638,
+       628,
+       1
+      ],
+      [
+       619,
+       35,
+       1
+      ],
+      [
+       773,
+       118,
+       1
+      ]
+     ],
+     "lineHits": [],
+     "steps": 9,
+     "lineSteps": [
+      0,
+      3,
+      5,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "lineTimes": [
+      1796994065961,
+      1796994066177,
+      1796994068327,
+      1796994072430,
+      1796994073651,
+      1796994073820,
+      1796994075821,
+      1796994076795
+     ],
+     "stepMs": [
+      524,
+      475,
+      487,
+      504,
+      475,
+      473,
+      473,
+      472,
+      516
+     ],
+     "medianMs": 475,
+     "hostMs": [
+      17.7,
+      3.1,
+      2.1,
+      13.2,
+      1.4,
+      1.4,
+      1.2,
+      1.1,
+      8.2
+     ],
+     "deferMs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tickMs": 206,
+     "seconds": 13.8,
+     "dirtyNewest": 0,
+     "dirtyEarlier": 0,
+     "frameLatencyMs": null,
+     "lastStatus": [
+      1,
+      0,
+      0
+     ],
+     "gestures": [
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      2,
+      2
+     ],
+     "pointers": [
+      [
+       0.4999,
+       0.5029
+      ],
+      [
+       0.4974,
+       0.8621
+      ],
+      [
+       0.4988,
+       0.8724
+      ],
+      [
+       0.4989,
+       0.8709
+      ],
+      [
+       0.4988,
+       0.8721
+      ],
+      [
+       0.495,
+       0.5423
+      ],
+      [
+       0.4901,
+       0.2052
+      ],
+      [
+       0.4838,
+       0.0491
+      ],
+      [
+       0.6041,
+       0.1641
+      ]
+     ],
+     "logs": [
+      "tab 1503333050 \"YouTube\" 1280x720 css px (dpr 2), capture tab",
+      "first frame 1280x720, viewport 1280x720",
+      "line 1: a scroll at the pointer, run without the model",
+      "instruction 1 of 8: scrolled",
+      "instruction 2 of 8: clicked (button released)",
+      "instruction 3 of 8: clicked (button released)",
+      "line 4: typing, run without the model",
+      "instruction 4 of 8: typed",
+      "line 5: a key, run without the model",
+      "instruction 5 of 8: key pressed",
+      "line 6: a pause of 2000 ms",
+      "instruction 6 of 8: waited",
+      "instruction 7 of 8: clicked (button released)",
+      "line 8: a pause of 3000 ms",
+      "ended: waited; {\"reason\":\"waited\",\"motion\":\"smooth\",\"tickMs\":206,\"instruction\":8,\"instructions\":8,\"steps\":9,\"medianMs\":475,\"frames\":487,\"seconds\":13.8,\"deferMedianMs\":0,\"deferMaxMs\":0,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+     ]
+    }
+   ],
+   "store": "kept",
+   "load": {
+    "ok": true,
+    "ms": 914,
+    "wallMs": 920,
+    "event": {
+     "to": "panel",
+     "type": "loaded",
+     "ms": 914,
+     "half": true,
+     "adapter": "metal-3",
+     "gpuMB": 1431
+    }
+   },
+   "summary": {
+    "tasks": 1,
+    "hit": 0,
+    "success": 0,
+    "clicked": 0,
+    "medianStepMs": 475,
+    "medianDeferMs": 0,
+    "maxDeferMs": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0
+   }
+  },
+  {
+   "weights": ".cache/model/dexter-tcq3.bin",
+   "capture": "tab",
+   "frames": "jpeg50",
+   "endRule": "release",
+   "cursor": "dexter",
+   "theme": "pink",
+   "size": 2.5,
+   "motion": "smooth",
+   "lock": true,
+   "tasks": [
+    {
+     "task": "page",
+     "scene": null,
+     "url": "http://localhost:51885/bench/keys-test.html",
+     "finalUrl": "http://localhost:51885/bench/keys-test.html",
+     "report": {
+      "value": "mother of all demos",
+      "counts": {
+       "keydown": 33,
+       "keypress": 31,
+       "beforeinput": 32,
+       "input": 31,
+       "keyup": 33
+      },
+      "untrusted": [],
+      "submitted": [
+       "mother of all demos"
+      ],
+      "boxScrollTop": 200,
+      "pageScrollY": 0,
+      "focused": "q"
+     },
+     "instruction": "Type \"Hello, мир!\" / Press Ctrl+A / Press Backspace / Type \"mother of all demos\" / Press Enter / Scroll down 5",
+     "box": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "started": "ok",
+     "reason": "scrolled",
+     "success": null,
+     "bannerBefore": null,
+     "bannerAfter": null,
+     "line": 6,
+     "lines": 6,
+     "clicked": false,
+     "hit": null,
+     "click": [
+      0,
+      0,
+      0
+     ],
+     "clicks": [
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     "lineHits": [],
+     "steps": 0,
+     "lineSteps": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "lineTimes": [
+      1796993950010,
+      1796993950580,
+      1796993950633,
+      1796993950689,
+      1796993951646,
+      1796993951704
+     ],
+     "stepMs": [],
+     "medianMs": null,
+     "hostMs": [],
+     "deferMs": [],
+     "tickMs": 220,
+     "seconds": 1.9,
+     "dirtyNewest": 0,
+     "dirtyEarlier": 0,
+     "frameLatencyMs": null,
+     "gestures": [],
+     "pointers": [],
+     "logs": [
+      "tab 1503332768 \"Keys and wheel test\" 1280x720 css px (dpr 1), capture tab",
+      "first frame 1280x720, viewport 1280x720",
+      "line 1: typing, run without the model",
+      "instruction 1 of 6: typed",
+      "line 2: a key, run without the model",
+      "instruction 2 of 6: key pressed",
+      "line 3: a key, run without the model",
+      "instruction 3 of 6: key pressed",
+      "line 4: typing, run without the model",
+      "instruction 4 of 6: typed",
+      "line 5: a key, run without the model",
+      "instruction 5 of 6: key pressed",
+      "line 6: a scroll at the pointer, run without the model",
+      "ended: scrolled; {\"reason\":\"scrolled\",\"motion\":\"smooth\",\"tickMs\":220,\"instruction\":6,\"instructions\":6,\"steps\":0,\"medianMs\":null,\"frames\":42,\"seconds\":1.9,\"deferMedianMs\":null,\"deferMaxMs\":null,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+     ]
+    }
+   ],
+   "store": "kept",
+   "load": {
+    "ok": true,
+    "ms": 808,
+    "wallMs": 816,
+    "event": {
+     "to": "panel",
+     "type": "loaded",
+     "ms": 808,
+     "half": true,
+     "adapter": "metal-3",
+     "gpuMB": 1431
+    }
+   },
+   "summary": {
+    "tasks": 1,
+    "hit": 0,
+    "success": 0,
+    "clicked": 0,
+    "maxDeferMs": null,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0
+   }
+  },
+  {
+   "weights": ".cache/model/dexter-tcq3.bin",
+   "capture": "tab",
+   "frames": "jpeg50",
+   "endRule": "release",
+   "cursor": "dexter",
+   "theme": "pink",
+   "size": 2.5,
+   "motion": "smooth",
+   "lock": true,
+   "tasks": [
+    {
+     "task": "page",
+     "scene": null,
+     "url": "http://localhost:51956/bench/keys-test.html",
+     "finalUrl": "http://localhost:51956/bench/keys-test.html",
+     "report": {
+      "value": "Привет, мир! 😀 #1",
+      "counts": {
+       "keydown": 18,
+       "keypress": 17,
+       "beforeinput": 17,
+       "input": 17,
+       "keyup": 18
+      },
+      "untrusted": [],
+      "submitted": [],
+      "boxScrollTop": 0,
+      "pageScrollY": 0,
+      "focused": "q"
+     },
+     "instruction": "Type \"Привет, мир! 😀 #1\" / Press Shift+Tab / Scroll up 1 / Press Tab",
+     "box": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "started": "ok",
+     "reason": "key pressed",
+     "success": null,
+     "bannerBefore": null,
+     "bannerAfter": null,
+     "line": 4,
+     "lines": 4,
+     "clicked": false,
+     "hit": null,
+     "clicks": [],
+     "lineHits": [],
+     "steps": 0,
+     "lineSteps": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "lineTimes": [
+      1796993971204,
+      1796993972055,
+      1796993972110,
+      1796993972154
+     ],
+     "stepMs": [],
+     "medianMs": null,
+     "hostMs": [],
+     "deferMs": [],
+     "tickMs": 220,
+     "seconds": 1,
+     "dirtyNewest": 0,
+     "dirtyEarlier": 0,
+     "frameLatencyMs": null,
+     "gestures": [],
+     "pointers": [],
+     "logs": [
+      "tab 1503332858 \"Keys and wheel test\" 1280x720 css px (dpr 1), capture tab",
+      "first frame 1280x720, viewport 1280x720",
+      "line 1: typing, run without the model",
+      "instruction 1 of 4: typed",
+      "line 2: a key, run without the model",
+      "instruction 2 of 4: key pressed",
+      "line 3: a scroll at the pointer, run without the model",
+      "instruction 3 of 4: scrolled",
+      "line 4: a key, run without the model",
+      "ended: key pressed; {\"reason\":\"key pressed\",\"motion\":\"smooth\",\"tickMs\":220,\"instruction\":4,\"instructions\":4,\"steps\":0,\"medianMs\":null,\"frames\":22,\"seconds\":1,\"deferMedianMs\":null,\"deferMaxMs\":null,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+     ]
+    }
+   ],
+   "store": "kept",
+   "load": {
+    "ok": true,
+    "ms": 788,
+    "wallMs": 798,
+    "event": {
+     "to": "panel",
+     "type": "loaded",
+     "ms": 788,
+     "half": true,
+     "adapter": "metal-3",
+     "gpuMB": 1431
+    }
+   },
+   "summary": {
+    "tasks": 1,
+    "hit": 0,
+    "success": 0,
+    "clicked": 0,
+    "maxDeferMs": null,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0
+   }
+  }
+ ]
+}

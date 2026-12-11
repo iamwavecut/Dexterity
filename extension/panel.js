@@ -1,13 +1,18 @@
-// Side panel: weights in OPFS (download or local file), model load, task start/stop, live stats.
-const WEIGHTS_FILE = 'dexter.bin';
+// Side panel. First run (no weights): the onboarding downloads the model into OPFS. Then three tabs:
+// Run (commands: templates, scenarios, saved lists; start/stop; live stats and log), History (past
+// runs, kept by the service worker), Settings (the mouse, the run, the model, the data). The
+// Dexterity mascot (mascot.js) in the header shows what goes on.
+import { TEMPLATES, SCENARIOS, endRuleFor, linesOf } from './scenarios.js';
+import { scriptLine } from './lines.js';
+import { DANCES } from './fun.js';
+import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
+import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
+
 const GESTURES = ['up', 'hold', 'click', 'double click', 'right click', 'scroll up', 'scroll down'];
 const $ = id => document.getElementById(id);
 const send = msg => chrome.runtime.sendMessage(msg);
-let running = false;
-
-const settings = ['url', 'instruction', 'endRule', 'capture', 'frames', 'maxSeconds'];
-chrome.storage.local.get(settings).then(saved => { for (const k of settings) if (saved[k] !== undefined) $(k).value = saved[k]; });
-for (const k of settings) $(k).addEventListener('change', () => chrome.storage.local.set({ [k]: $(k).value }));
+let running = false, loaded = false;
+let settings = { ...DEFAULTS };
 
 function log(text) {
   const li = document.createElement('li');
@@ -16,94 +21,417 @@ function log(text) {
   while ($('log').children.length > 60) $('log').lastChild.remove();
 }
 
-const mb = bytes => `${(bytes / 1e6).toFixed(0)} MB`;
-async function weightsInfo() {
+// ---------- Tabs ----------
+const tabs = ['run', 'history', 'settings'];
+function showTab(name) {
+  for (const t of tabs) {
+    const on = t === name;
+    $(`tab-${t}`).setAttribute('aria-selected', String(on));
+    $(`tab-${t}`).tabIndex = on ? 0 : -1;
+    $(t).hidden = !on;
+  }
+  if (name === 'history') renderHistory();
+  if (name === 'settings') previewGlide();
+}
+tabs.forEach((t, i) => {
+  $(`tab-${t}`).onclick = () => showTab(t);
+  $(`tab-${t}`).onkeydown = e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    $(`tab-${next}`).focus(); showTab(next);
+  };
+});
+
+// ---------- Settings: form fields <-> data.js ----------
+const FIELDS = ['endRule', 'cursor', 'motion', 'lock', 'capture', 'frames', 'maxSeconds', 'keepHistory'];
+const read = el => (el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value);
+function applySettings(s) {
+  settings = s;
+  for (const k of FIELDS) $(k)[$(k).type === 'checkbox' ? 'checked' : 'value'] = s[k];
+  $('sync').checked = !!s.sync;
+  $('size').value = s.size; $('size-out').textContent = `${s.size}×`;
+  setTheme(s.theme, false);
+  preview.setSize(s.size);
+  dexterOnly();
+  previewGlide();
+}
+for (const k of FIELDS) $(k).addEventListener('change', async () => { settings = await saveSettings({ [k]: read($(k)) }); if (k === 'cursor') dexterOnly(); if (k === 'keepHistory') renderHistory(); });
+$('sync').addEventListener('change', async () => {
+  $('sync').disabled = true;
+  try { applySettings(await setSync($('sync').checked)); log($('sync').checked ? 'sync on: settings, saved commands and history go to your Google account' : 'sync off'); }
+  catch (e) { log(`sync: ${e.message || e}`); }
+  $('sync').disabled = false;
+});
+const dexterOnly = () => { const off = $('cursor').value !== 'dexter'; $('theme-field').disabled = off; $('size').disabled = off; $('motion').disabled = off; $('mouse-preview').classList.toggle('off', off); };
+
+// ---------- The mouse: colour, size, a preview that glides and looks at the pointer ----------
+const { createMouse, THEMES } = globalThis.DexterityMouse;
+const previewSvg = $('mouse-preview');
+const preview = createMouse(previewSvg, { size: DEFAULTS.size });
+let previewRaf = 0;
+const previewTick = () => { previewRaf = preview.frame(Date.now()) ? requestAnimationFrame(previewTick) : 0; };
+const kickPreview = () => { previewRaf ||= requestAnimationFrame(previewTick); };
+// a short curved glide into the middle of the box, so the tail shows its shape
+function previewGlide() {
+  const w = previewSvg.clientWidth || 160, h = previewSvg.clientHeight || 110;
+  const t = Date.now();
+  preview.place(w * 0.1, h * 0.85);
+  preview.path([{ x: w * 0.36, y: h * 0.42, at: t + 260 }, { x: w * 0.7, y: h * 0.5, at: t + 620 }], t);
+  kickPreview();
+}
+function setTheme(name, save = true) {
+  const theme = THEMES[name] ? name : 'pink';
+  $('theme-name').textContent = THEMES[theme].label;
+  for (const r of document.querySelectorAll('#themes input')) r.checked = r.value === theme;
+  preview.setTheme(theme); kickPreview();
+  for (const { m } of Object.values(mascots)) m.setTheme(theme);
+  kickMascots();
+  if (save) saveSettings({ theme }).then(s => { settings = s; });
+  if (save) send({ to: 'background', type: 'theme', theme, size: settings.size }).catch(() => {});
+}
+for (const [key, t] of Object.entries(THEMES)) {
+  const label = document.createElement('label');
+  label.title = t.label;
+  label.style.setProperty('--c', `rgb(${t.rest.join(' ')})`);
+  const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'theme', value: key });
+  radio.setAttribute('aria-label', t.label);
+  radio.onchange = () => setTheme(key);
+  label.append(radio);
+  $('themes').append(label);
+}
+$('size').addEventListener('input', () => { const k = Number($('size').value); $('size-out').textContent = `${k}×`; preview.setSize(k); kickPreview(); });
+$('size').addEventListener('change', async () => {
+  settings = await saveSettings({ size: Number($('size').value) });
+  send({ to: 'background', type: 'theme', theme: settings.theme, size: settings.size }).catch(() => {});
+  previewGlide();
+});
+addEventListener('pointermove', e => {
+  const ctm = previewSvg.getScreenCTM();
+  if (!ctm) return;
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+  preview.look(p.x, p.y);
+  kickPreview();
+});
+document.addEventListener('mouseout', e => { if (!e.relatedTarget) { preview.look(null); kickPreview(); } });
+
+// ---------- The mascot ----------
+// One mood at a time in the header (and in the onboarding): hello, then wait when idle; think while
+// the model loads or works on a line; typing for Type and Press lines; the pose of a Wait or Dance
+// line; dances while the model downloads; a dance after a run whose lines all went through, a facepalm
+// after a failure; asleep after IDLE_MS without input. A click wakes it, or makes it dance. A sleeping
+// mascot marks an empty history. Reduced motion: still poses only.
+const { createMascot } = globalThis.DexterityMascot;
+const IDLE_MS = 120000, FRAME_MS = 33, HELLO_MS = 2600, REACT_MS = 3200;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const mascots = {}; // name -> { m, svg }
+let base = 'wait', reactTimer = 0, reacting = false, sleeping = false, lastInput = Date.now(), wokeAt = 0, mRaf = 0, mLast = 0;
+function addMascot(name, svg, size, x, y, clip) {
+  const m = createMascot(svg, { theme: settings.theme, size });
+  m.place(x, y); m.play(clip, Date.now(), true);
+  mascots[name] = { m, svg };
+  kickMascots();
+  return m;
+}
+const moody = () => [mascots.head, mascots.ob].filter(Boolean).map(x => x.m);
+function playMood(clip) { const t = Date.now(); for (const m of moody()) m.play(clip, t); kickMascots(); }
+// the clip that the mascot goes back to
+function mood(clip) { base = clip; if (!reacting) playMood(clip); }
+// a clip for `ms`, then the mood again
+function react(clip, ms) {
+  clearTimeout(reactTimer); reacting = true; playMood(clip);
+  reactTimer = setTimeout(() => { reacting = false; playMood(base); }, ms);
+}
+function mascotTick() {
+  mRaf = 0;
+  const t = Date.now();
+  if (still.matches || t - mLast >= FRAME_MS) {
+    mLast = t;
+    // reduced motion: the pose after the blend, without the travel
+    for (const { m, svg } of Object.values(mascots)) if (svg.getClientRects().length) m.frame(still.matches ? t + 400 : t);
+  }
+  if (!still.matches) mRaf = requestAnimationFrame(mascotTick);
+}
+const kickMascots = () => { mRaf ||= requestAnimationFrame(mascotTick); };
+const randomDance = () => DANCES[Math.floor(Math.random() * DANCES.length)];
+function wake() {
+  lastInput = Date.now();
+  if (!sleeping) return;
+  sleeping = false; wokeAt = Date.now();
+  mood(running ? 'think' : 'wait'); react('hello', HELLO_MS);
+}
+addEventListener('pointerdown', wake, true);
+addEventListener('keydown', wake, true);
+setInterval(() => {
+  if (sleeping || running || busy || !$('onboarding').hidden || Date.now() - lastInput < IDLE_MS) return;
+  sleeping = true; mood('sleep');
+}, 5000);
+addMascot('head', $('hd-mascot'), 2.75, 17, 37, 'hello');
+addMascot('history', $('hist-mascot'), 5.6, 48, 80, 'sleep');
+reacting = true; reactTimer = setTimeout(() => { reacting = false; playMood(base); }, HELLO_MS);
+$('hd-mascot-btn').onclick = () => { if (Date.now() - wokeAt > 600) react(randomDance(), REACT_MS); };
+
+// ---------- Onboarding and the weights ----------
+let busy = null; // an AbortController while a download runs
+let dancing = 0; // the dances while the model downloads
+
+function check(li, state, text) { $(li).dataset.state = state; $(li).textContent = text; }
+async function showOnboarding() {
+  $('onboarding').hidden = false; $('app').hidden = true;
+  $('ob-name').textContent = MODEL.name; $('ob-size').textContent = mb(MODEL.bytes);
+  $('ob-base').href = MODEL.base;
+  $('ob-url').value = $('ob-url').value || MODEL.url;
+  $('ob-download').textContent = `Download the model (${mb(MODEL.bytes)})`;
+  $('hd-mascot-btn').hidden = true;
+  if (!mascots.ob) addMascot('ob', $('ob-mouse'), 7.4, 66, 106, base);
+  mood('wait'); react('hello', HELLO_MS);
+  const dev = await checkDevice();
+  if (dev.ok) check('ob-gpu', 'ok', `WebGPU: ${dev.adapter}${dev.f16 ? ', f16' : ' (no f16: the model needs about 3.1 GB of GPU memory)'}`);
+  else check('ob-gpu', 'bad', `${dev.why} The model cannot run here.`);
+  $('ob-download').disabled = !dev.ok;
+  const disk = await checkStorage(), part = await partial();
+  const room = !(disk.quota && disk.quota - disk.usage < MODEL.bytes - part);
+  if (!room) check('ob-disk', 'bad', `Not enough storage: ${mb(disk.quota - disk.usage)} free, the model needs ${mb(MODEL.bytes)}.`);
+  else check('ob-disk', 'ok', part ? `Storage: ready; ${mb(part)} of an earlier download will be kept.` : 'Storage: ready.');
+  if (!dev.ok || !room) mood('facepalm');
+}
+function showApp() { $('onboarding').hidden = true; $('app').hidden = false; $('hd-mascot-btn').hidden = false; }
+function danceWhileDownloading(on) {
+  clearInterval(dancing); dancing = 0;
+  if (!on) { mood('wait'); return; }
+  const next = () => mood(DANCES.filter(d => d !== base)[Math.floor(Math.random() * (DANCES.length - 1))]);
+  next(); dancing = setInterval(next, 4000);
+}
+
+async function getWeights(source, strict) {
+  if (busy) return;
+  const onboarding = !$('onboarding').hidden;
+  const bar = onboarding ? $('ob-progress').querySelector('progress') : $('progress');
+  const status = onboarding ? $('ob-status') : null;
+  $('ob-error').hidden = true;
+  if (onboarding) { $('ob-progress').hidden = false; $('ob-download').hidden = true; } else bar.hidden = false;
+  busy = new AbortController();
+  danceWhileDownloading(true);
+  const show = (done, total, rate) => {
+    bar.value = total ? done / total : 0;
+    if (status) status.textContent = `${mb(done)} of ${total ? mb(total) : '?'}${rate ? ` · ${(rate / 1e6).toFixed(1)} MB/s` : ''}${rate && total ? ` · ${Math.max(0, Math.round((total - done) / rate))} s left` : ''}`;
+  };
   try {
-    const root = await navigator.storage.getDirectory();
-    const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
-    $('weights').textContent = `Stored: ${mb(file.size)}, ${new Date(file.lastModified).toLocaleString()}`;
-    return file.size;
-  } catch {
-    $('weights').textContent = 'No weights stored. Download them or choose a local file.';
-    return 0;
+    if (typeof source === 'string') await download(source, { onProgress: show, signal: busy.signal });
+    else await copyFile(source, { onProgress: show });
+    if (status) status.textContent = 'Checking the file…';
+    const got = await finish({ strict });
+    log(`stored ${mb(got.bytes)}${got.verified ? ', SHA-256 checked' : ''}`);
+    danceWhileDownloading(false);
+    if (got.verified) react('dab', 2400);
+    await weightsInfo();
+    showApp();
+    loadModel();
+  } catch (e) {
+    const msg = e.name === 'AbortError' ? 'Download stopped. Start it again to go on from where it stopped.' : `Download failed: ${e.message || e}`;
+    if (onboarding) { $('ob-error').textContent = msg; $('ob-error').hidden = false; } else log(msg);
+    danceWhileDownloading(false);
+    if (e.name !== 'AbortError') react('facepalm', REACT_MS);
+  } finally {
+    busy = null;
+    if (onboarding) { $('ob-progress').hidden = true; $('ob-download').hidden = false; } else bar.hidden = true;
   }
 }
+$('ob-download').onclick = () => getWeights(MODEL.url, true);
+$('ob-from-url').onclick = () => { const u = $('ob-url').value.trim(); if (u) getWeights(u, u === MODEL.url); };
+$('ob-file').onchange = () => { const f = $('ob-file').files[0]; if (f) getWeights(f, false); };
+$('ob-cancel').onclick = () => busy?.abort();
+$('download').onclick = () => { const u = $('url').value.trim(); if (!u) { log('Enter the address of a weights file (.bin), or choose a local file.'); $('url').focus(); return; } getWeights(u, u === MODEL.url); };
+$('file').onchange = () => { const f = $('file').files[0]; if (f) getWeights(f, false); };
 
-async function store(stream, total) {
-  const root = await navigator.storage.getDirectory();
-  const handle = await root.getFileHandle(WEIGHTS_FILE + '.part', { create: true });
-  const writable = await handle.createWritable();
-  const bar = $('progress');
-  bar.hidden = false; bar.value = 0;
-  let done = 0;
-  const counter = new TransformStream({ transform(chunk, ctl) { done += chunk.byteLength; if (total) bar.value = done / total; ctl.enqueue(chunk); } });
-  await stream.pipeThrough(counter).pipeTo(writable);
-  await handle.move(WEIGHTS_FILE);
-  bar.hidden = true;
-  log(`stored ${mb(done)}`);
-  await weightsInfo();
+async function weightsInfo() {
+  const w = await stored();
+  $('weights').textContent = w ? `${MODEL.name}: ${mb(w.bytes)}, stored ${new Date(w.at).toLocaleString()}${loaded ? ', loaded' : ''}` : 'No weights stored.';
+  $('load').disabled = !w || loaded; $('load').textContent = loaded ? 'Loaded' : 'Load model'; $('delete').disabled = !w;
+  return w;
 }
-
-$('download').onclick = async () => {
-  const url = $('url').value.trim();
-  if (!url) return;
-  $('download').disabled = true;
-  try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    await store(response.body, Number(response.headers.get('content-length')) || 0);
-  } catch (e) { log(`download failed: ${e.message}`); }
-  $('download').disabled = false;
-};
-
-$('file').onchange = async () => {
-  const file = $('file').files[0];
-  if (!file) return;
-  try { await store(file.stream(), file.size); } catch (e) { log(`copy failed: ${e.message}`); }
-};
 
 async function loadModel() {
   $('load').disabled = true;
   $('engine').textContent = 'loading…';
+  mood('think');
   await send({ to: 'background', type: 'ensure-offscreen' });
   const answer = await send({ to: 'offscreen', type: 'load' });
-  if (!answer?.ok) { $('engine').textContent = 'load failed'; log(`load failed: ${answer?.error}`); }
-  $('load').disabled = false;
+  if (!answer?.ok) { $('engine').textContent = 'load failed'; log(`load failed: ${answer?.error}`); mood('wait'); react('facepalm', REACT_MS); }
+  await weightsInfo();
   return answer?.ok;
 }
 $('load').onclick = loadModel;
 
+$('delete').onclick = () => { $('delete-confirm').hidden = false; $('delete-no').focus(); };
+$('delete-no').onclick = () => { $('delete-confirm').hidden = true; };
+$('delete-yes').onclick = async () => {
+  if (running) { log('stop the run first'); return; }
+  await send({ to: 'background', type: 'ensure-offscreen' }).catch(() => {});
+  const answer = await send({ to: 'offscreen', type: 'unload' }).catch(() => null);
+  if (answer && !answer.ok) { log(`delete: ${answer.error}`); return; }
+  await remove();
+  loaded = false; $('engine').textContent = 'model not loaded';
+  $('delete-confirm').hidden = true;
+  log('model deleted');
+  await weightsInfo();
+  showOnboarding();
+};
+
+// ---------- Commands ----------
+const box = $('instruction');
+const saveText = () => chrome.storage.local.set({ instruction: box.value });
+box.addEventListener('change', saveText);
+// replace the selection (keeps the textarea's undo history), then select the first "…" after it
+function insert(text, from = box.selectionStart, to = box.selectionEnd) {
+  box.focus();
+  box.setSelectionRange(from, to);
+  document.execCommand('insertText', false, text);
+  const gap = box.value.indexOf('…', from);
+  if (gap >= 0 && gap < from + text.length) box.setSelectionRange(gap, gap + 1);
+  saveText();
+}
+for (const t of TEMPLATES) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = t.label; b.title = t.text;
+  b.onclick = () => {
+    // a template becomes a line of its own, after the line with the caret
+    const v = box.value, end = v.indexOf('\n', box.selectionEnd);
+    const at = end < 0 ? v.length : end;
+    insert((at > 0 && v[at - 1] !== '\n' ? '\n' : '') + t.text, at, at);
+  };
+  $('templates').append(b);
+}
+
+let saved = []; // [{ name, lines, updatedAt }]
+function fillScenarios() {
+  const sel = $('scenario'), keep = sel.value;
+  sel.length = 1;
+  const groups = saved.length ? [{ group: 'Saved', items: saved, saved: true }, ...SCENARIOS] : SCENARIOS;
+  for (const g of groups) {
+    const og = document.createElement('optgroup');
+    og.label = g.group;
+    for (const [i, item] of g.items.entries()) og.append(new Option(`${item.name} (${item.lines.length})`, `${g.saved ? 'saved' : g.group}|${i}`));
+    sel.append(og);
+  }
+  sel.value = keep;
+}
+const chosen = () => {
+  const [group, i] = $('scenario').value.split('|');
+  if (!group) return null;
+  if (group === 'saved') return saved[+i] ? { item: saved[+i], index: +i, saved: true } : null;
+  return { item: SCENARIOS.find(g => g.group === group).items[+i], saved: false };
+};
+$('scenario').onchange = () => {
+  const c = chosen();
+  $('forget').hidden = !c?.saved;
+  $('task-link').hidden = !c?.item.url;
+  if (c?.item.url) { $('task-url').href = c.item.url; $('task-url').title = c.item.task; }
+  if (!c) return;
+  insert(c.item.lines.join('\n'), 0, box.value.length);
+  box.setSelectionRange(box.value.length, box.value.length); // a template goes after the last line
+  $('scenario-name').value = c.saved ? c.item.name : '';
+};
+$('save').onclick = async () => {
+  const name = $('scenario-name').value.trim(), lines = linesOf(box.value);
+  if (!name || !lines.length) { log(!name ? 'name the commands first' : 'no commands to save'); return; }
+  saved = saved.filter(s => s.name !== name).concat({ name, lines, updatedAt: Date.now() });
+  await saveScenarios(saved);
+  fillScenarios();
+  $('scenario').value = `saved|${saved.length - 1}`; $('forget').hidden = false;
+  log(`saved "${name}", ${lines.length} line${lines.length > 1 ? 's' : ''}`);
+};
+$('forget').onclick = async () => {
+  const c = chosen();
+  if (!c?.saved) return;
+  saved.splice(c.index, 1);
+  await saveScenarios(saved, [c.item.name]);
+  fillScenarios(); $('scenario').value = ''; $('forget').hidden = true;
+  log(`deleted "${c.item.name}"`);
+};
+
+// the plan of a run: every line with its state
+function showPlan(lines) {
+  const ol = $('plan');
+  ol.replaceChildren(...lines.map(l => { const li = document.createElement('li'); li.textContent = l.text; if (l.endRule === 'status') li.title = 'ends when the model reports done'; return li; }));
+  ol.hidden = false;
+}
+function markPlan(index, state) {
+  const items = $('plan').children;
+  for (let i = 0; i < items.length; i++) {
+    if (i < index) items[i].className = 'done';
+    else if (i === index) items[i].className = state;
+  }
+}
+
 function setRunning(on) {
   running = on;
+  if (on) mood('think');
   $('start').textContent = on ? 'Stop' : 'Start on this tab';
   $('start').classList.toggle('stop', on);
 }
-
 $('start').onclick = async () => {
   if (running) { send({ to: 'background', type: 'stop' }); return; }
-  const instruction = $('instruction').value.trim();
-  if (!instruction) { log('enter an instruction first'); return; }
+  const lines = linesOf(box.value);
+  if (!lines.length) { log('enter a command first'); return; }
+  const instructions = lines.map(text => ({ text, endRule: endRuleFor(text, settings.endRule) }));
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab) { log('no active tab'); return; }
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
-  log(`start: "${instruction}"`);
-  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, instruction, endRule: $('endRule').value, capture: $('capture').value, frames: $('frames').value, maxSeconds: Number($('maxSeconds').value) || 30 });
-  if (!answer?.ok) { log(`start failed: ${answer?.error}`); setRunning(false); }
+  showPlan(instructions);
+  log(`start: ${lines.length > 1 ? `${lines.length} lines` : `"${lines[0]}"`}`);
+  const s = settings;
+  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, instruction: lines[0], instructions, endRule: instructions[0].endRule, cursor: s.cursor, theme: s.theme, size: s.size, motion: s.motion, lock: s.lock,
+    capture: s.capture, frames: s.frames, maxSeconds: Number(s.maxSeconds) || 30 });
+  if (!answer?.ok) { log(`start failed: ${answer?.error}`); setRunning(false); markPlan(0, 'failed'); }
 };
 
+// ---------- History ----------
+const host = url => { try { return new URL(url).hostname || url; } catch { return url; } };
+async function renderHistory() {
+  const off = !settings.keepHistory, runs = off ? [] : await loadHistory();
+  $('history-off').hidden = !off;
+  $('history-empty').hidden = off || runs.length > 0;
+  $('clear-history').hidden = !runs.length;
+  $('runs').replaceChildren(...runs.map(r => {
+    const li = document.createElement('li');
+    const ok = r.done >= r.lines.length;
+    const head = document.createElement('div'); head.className = 'run-head';
+    const when = document.createElement('time'); when.dateTime = new Date(r.at).toISOString(); when.textContent = new Date(r.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    const site = document.createElement('span'); site.className = 'site'; site.textContent = r.title || host(r.url); site.title = r.url;
+    const res = document.createElement('span'); res.className = `result ${ok ? 'ok' : 'stopped'}`; res.textContent = `${Math.min(r.done, r.lines.length)}/${r.lines.length}`; res.title = r.reason || '';
+    head.append(when, site, res);
+    const lines = document.createElement('ol'); lines.className = 'run-lines';
+    for (const [i, l] of r.lines.entries()) { const x = document.createElement('li'); x.textContent = l; if (i < r.done) x.className = 'done'; lines.append(x); }
+    const foot = document.createElement('div'); foot.className = 'run-foot';
+    const info = document.createElement('span'); info.className = 'muted';
+    info.textContent = [r.steps != null && `${r.steps} steps`, r.seconds != null && `${r.seconds} s`, r.reason].filter(Boolean).join(' · ');
+    const use = document.createElement('button'); use.type = 'button'; use.textContent = 'Use these lines';
+    use.onclick = () => { showTab('run'); insert(r.lines.join('\n'), 0, box.value.length); $('scenario').value = ''; };
+    foot.append(info, use);
+    li.append(head, lines, foot);
+    return li;
+  }));
+}
+$('clear-history').onclick = async () => { await clearHistory(); renderHistory(); log('history cleared'); };
+
+// ---------- Messages ----------
 globalThis.events = []; // read by bench/extension-test.mjs
 chrome.runtime.onMessage.addListener(msg => {
   if (msg.to !== 'panel') return;
   globalThis.events.push(msg.type === 'preview' ? { type: 'preview' } : msg);
+  if (msg.type === 'model-frames') return;
   switch (msg.type) {
     case 'log': log(msg.text); break;
     case 'load':
       $('engine').textContent = msg.stage === 'read' ? `reading ${mb(msg.bytes)}…` : `uploading ${msg.done}/${msg.total}`;
       break;
     case 'loaded':
+      loaded = true;
+      mood('wait'); react('hello', HELLO_MS);
       $('engine').textContent = `ready · ${msg.half ? 'f16' : 'f32'} · ${msg.ms} ms`;
       log(`model loaded in ${msg.ms} ms, GPU ${msg.gpuMB} MB${msg.adapter ? `, ${msg.adapter}` : ''}`);
+      weightsInfo();
       break;
     case 'step':
       $('s-steps').textContent = msg.n;
@@ -112,10 +440,43 @@ chrome.runtime.onMessage.addListener(msg => {
       $('s-status').textContent = `in progress ${msg.status[0]}, done ${msg.status[1]}, impossible ${msg.status[2]}`;
       break;
     case 'preview': $('preview').src = msg.url; break;
-    case 'summary': log(`${msg.steps} steps, median ${msg.medianMs ?? '–'} ms, ${msg.seconds} s`); break;
-    case 'ended': log(`ended: ${msg.reason}`); setRunning(false); break;
+    case 'summary': log(`${msg.steps} steps, median ${msg.medianMs ?? '–'} ms${msg.motion === 'smooth' ? `, smooth (a row takes ${msg.tickMs} ms)` : ''}, ${msg.seconds} s, waits for a clean frame: median ${msg.deferMedianMs ?? '–'} ms, max ${msg.deferMaxMs ?? '–'} ms`); break;
+    case 'instruction': {
+      markPlan(msg.index, 'now'); if (msg.total > 1) log(`line ${msg.index + 1} of ${msg.total}: "${msg.text}"`);
+      const kind = scriptLine(msg.text)?.kind;
+      mood(kind === 'type' || kind === 'press' ? 'typing' : kind === 'wait' || kind === 'dance' ? 'wait' : 'think');
+      break;
+    }
+    case 'pose': react(msg.clip, msg.ms); break;
+    case 'ended': {
+      log(`ended: ${msg.reason}`); setRunning(false);
+      const now = [...$('plan').children].findIndex(li => li.className === 'now');
+      if (now >= 0) markPlan(now, /^(clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/.test(msg.reason) ? 'done' : 'failed');
+      mood('wait');
+      if (msg.dance) react(msg.dance, REACT_MS); else if (msg.failed) react('facepalm', REACT_MS);
+      break;
+    }
   }
 });
+// the service worker writes the history; another browser's sync may change the data
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local') return;
+  if (changes.history && !$('history').hidden) renderHistory();
+  if (changes.scenarios) { saved = changes.scenarios.newValue || []; fillScenarios(); }
+  if (changes.settings && JSON.stringify(changes.settings.newValue) !== JSON.stringify(settings)) applySettings({ ...DEFAULTS, ...changes.settings.newValue });
+});
 
-weightsInfo();
-send({ to: 'background', type: 'state' }).then(s => setRunning(!!s?.running)).catch(() => {});
+// ---------- Start ----------
+(async () => {
+  await pull().catch(() => {});
+  applySettings(await loadSettings());
+  saved = await loadScenarios(); fillScenarios();
+  const text = (await chrome.storage.local.get('instruction')).instruction;
+  if (text != null) box.value = text;
+  $('url').value = MODEL.url;
+  const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);
+  loaded = !!status?.loaded;
+  if (loaded) $('engine').textContent = 'ready';
+  if (await weightsInfo()) showApp(); else showOnboarding();
+  send({ to: 'background', type: 'state' }).then(s => setRunning(!!s?.running)).catch(() => {});
+})();

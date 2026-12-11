@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Keys and wheel test</title>
+<!-- A page for the lines that the extension runs without the model (extension/lines.js):
+     node bench/extension-test.mjs --page bench/keys-test.html --text 'Type "Hello, мир!"|Press Ctrl+A|Press Backspace|Type "mother of all demos"|Press Enter|Scroll down 5'
+     The search field has the focus; the list sits under the pointer's start, the view centre. The
+     result (window.__report) counts the key events and whether they were trusted, and tells which
+     element scrolled: the list under the pointer or the page. -->
+<style>
+  body { margin: 0; font: 18px system-ui, sans-serif; height: 2400px; background: #f6f3ee; }
+  form { position: fixed; left: 40px; top: 40px; display: flex; gap: 8px; }
+  input { font: inherit; width: 420px; padding: 8px 10px; }
+  #box { position: absolute; left: 440px; top: 200px; width: 400px; height: 320px; overflow: auto; background: #fff; border: 1px solid #ccc; }
+  #box li { padding: 10px 14px; border-bottom: 1px solid #eee; }
+</style>
+<form id="form"><input id="q" placeholder="Search" autocomplete="off" autofocus><button>Search</button></form>
+<div id="box"><ol id="list"></ol></div>
+<script>
+  for (let i = 1; i <= 60; i++) { const li = document.createElement('li'); li.textContent = `Result ${i}`; list.appendChild(li); }
+  const counts = {}, untrusted = [], submitted = [];
+  for (const type of ['keydown', 'keypress', 'beforeinput', 'input', 'keyup']) {
+    q.addEventListener(type, e => { counts[type] = (counts[type] || 0) + 1; if (!e.isTrusted) untrusted.push(type); });
+  }
+  form.addEventListener('submit', e => { e.preventDefault(); submitted.push(q.value); });
+  window.__report = () => ({ value: q.value, counts, untrusted, submitted, boxScrollTop: box.scrollTop, pageScrollY: scrollY, focused: document.activeElement?.id || null });
+</script>

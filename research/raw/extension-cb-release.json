@@ -1,0 +1,982 @@
+{
+ "weights": ".cache/model/dexter-tcq3.bin",
+ "capture": "tab",
+ "frames": "jpeg50",
+ "endRule": "release",
+ "cursor": "dexter",
+ "theme": "pink",
+ "motion": "real",
+ "lock": true,
+ "tasks": [
+  {
+   "task": "context_menu-antd-v2-T01",
+   "scene": null,
+   "url": "https://www.interfacegym.com/task/context_menu-antd-v2-T01?mode=benchmark&bench=v2",
+   "instruction": "Right-click the \"20\" Total cell in the \"Gamma\" row / Click \"Export as CSV\" in the context menu",
+   "box": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "started": "ok",
+   "reason": "time limit 30 s",
+   "success": 0,
+   "bannerBefore": null,
+   "bannerAfter": null,
+   "line": 2,
+   "lines": 2,
+   "clicked": false,
+   "hit": null,
+   "clicks": [],
+   "lineHits": [],
+   "steps": 23,
+   "stepMs": [
+    939,
+    1212,
+    1313,
+    1270,
+    1201,
+    1142,
+    1146,
+    1169,
+    1182,
+    1203,
+    1166,
+    1162,
+    1179,
+    1132,
+    1134,
+    1138,
+    1132,
+    1127,
+    1135,
+    1131,
+    1177,
+    1191,
+    1149
+   ],
+   "medianMs": 1162,
+   "hostMs": [
+    27.7,
+    48.1,
+    5.1,
+    3.1,
+    3.5,
+    7.2,
+    2.2,
+    2.6,
+    2.7,
+    2.7,
+    8.4,
+    2.8,
+    2.1,
+    2.4,
+    2.6,
+    1.9,
+    8.3,
+    2.5,
+    2.2,
+    2,
+    2,
+    1.9,
+    8.8
+   ],
+   "deferMs": [
+    0,
+    112,
+    0,
+    0,
+    11,
+    0,
+    0,
+    1,
+    1,
+    11,
+    27,
+    0,
+    0,
+    128,
+    103,
+    109,
+    126,
+    113,
+    111,
+    109,
+    10,
+    0,
+    0
+   ],
+   "tickMs": 33,
+   "seconds": 31,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0,
+   "frameLatencyMs": null,
+   "lastStatus": [
+    0.804,
+    0.007,
+    0.189
+   ],
+   "gestures": [
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pointers": [
+    [
+     0.6487,
+     0.5786
+    ],
+    [
+     0.6488,
+     0.5776
+    ],
+    [
+     0.649,
+     0.579
+    ],
+    [
+     0.6495,
+     0.5799
+    ],
+    [
+     0.6497,
+     0.5818
+    ],
+    [
+     0.6502,
+     0.5832
+    ],
+    [
+     0.6503,
+     0.5847
+    ],
+    [
+     0.6503,
+     0.5861
+    ],
+    [
+     0.6503,
+     0.5878
+    ],
+    [
+     0.6502,
+     0.5893
+    ],
+    [
+     0.6502,
+     0.5908
+    ],
+    [
+     0.6502,
+     0.5922
+    ],
+    [
+     0.6501,
+     0.5947
+    ],
+    [
+     0.6501,
+     0.5975
+    ],
+    [
+     0.6502,
+     0.5999
+    ],
+    [
+     0.6503,
+     0.6033
+    ],
+    [
+     0.6502,
+     0.6052
+    ],
+    [
+     0.65,
+     0.6087
+    ],
+    [
+     0.6501,
+     0.6117
+    ],
+    [
+     0.6501,
+     0.6132
+    ],
+    [
+     0.65,
+     0.6144
+    ],
+    [
+     0.65,
+     0.6158
+    ],
+    [
+     0.6501,
+     0.6178
+    ]
+   ],
+   "logs": [
+    "tab 1226328152 \"ComponentBench — Scalable UI Agent Evaluation\" 1280x720 css px (dpr 1), capture tab",
+    "first frame 1280x720, viewport 1280x720",
+    "instruction 1 of 2: clicked (button released)",
+    "ended: time limit 30 s; {\"reason\":\"time limit 30 s\",\"motion\":\"real\",\"tickMs\":33,\"instruction\":2,\"instructions\":2,\"steps\":23,\"medianMs\":1162,\"frames\":228,\"seconds\":31,\"deferMedianMs\":11,\"deferMaxMs\":128,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+   ]
+  },
+  {
+   "task": "drag_drop_between_lists-mantine-v2-T31",
+   "scene": null,
+   "url": "https://www.interfacegym.com/task/drag_drop_between_lists-mantine-v2-T31?mode=benchmark&bench=v2",
+   "instruction": "Click the \"Edit integrations\" button / Drag \"Slack\" into \"Connected integrations\" / Click the \"Cancel\" button / Click \"Discard changes\"",
+   "box": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "started": "ok",
+   "reason": "time limit 30 s",
+   "success": 0,
+   "bannerBefore": null,
+   "bannerAfter": null,
+   "line": 2,
+   "lines": 4,
+   "clicked": false,
+   "hit": null,
+   "click": [
+    500,
+    385,
+    1
+   ],
+   "clicks": [
+    [
+     500,
+     385,
+     1
+    ]
+   ],
+   "lineHits": [],
+   "steps": 24,
+   "stepMs": [
+    897,
+    1269,
+    1363,
+    1219,
+    1179,
+    1149,
+    1112,
+    1133,
+    1148,
+    1163,
+    1142,
+    1132,
+    1145,
+    1153,
+    1126,
+    1122,
+    1127,
+    1148,
+    1130,
+    1113,
+    1140,
+    1160,
+    1143,
+    1164
+   ],
+   "medianMs": 1145,
+   "hostMs": [
+    18.8,
+    26.8,
+    15.7,
+    2.8,
+    2.6,
+    8.2,
+    2.4,
+    1.8,
+    9.3,
+    2.3,
+    2.1,
+    8.3,
+    2.3,
+    1.9,
+    7.8,
+    2.4,
+    1.9,
+    9.6,
+    2.5,
+    3.2,
+    8.2,
+    2.5,
+    8.2,
+    2.6
+   ],
+   "deferMs": [
+    0,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "tickMs": 33,
+   "seconds": 31,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0,
+   "frameLatencyMs": null,
+   "lastStatus": [
+    0.556,
+    0.443,
+    0.001
+   ],
+   "gestures": [
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pointers": [
+    [
+     0.3905,
+     0.5344
+    ],
+    [
+     0.391,
+     0.5349
+    ],
+    [
+     0.3909,
+     0.5353
+    ],
+    [
+     0.3901,
+     0.5331
+    ],
+    [
+     0.3903,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5327
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5327
+    ],
+    [
+     0.391,
+     0.5327
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5327
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5327
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.391,
+     0.5327
+    ],
+    [
+     0.391,
+     0.5326
+    ],
+    [
+     0.3909,
+     0.5319
+    ],
+    [
+     0.3909,
+     0.5318
+    ],
+    [
+     0.3909,
+     0.5318
+    ],
+    [
+     0.3909,
+     0.5318
+    ],
+    [
+     0.391,
+     0.5318
+    ]
+   ],
+   "logs": [
+    "tab 1226328152 \"ComponentBench — Scalable UI Agent Evaluation\" 1280x720 css px (dpr 1), capture tab",
+    "first frame 1280x720, viewport 1280x720",
+    "instruction 1 of 4: clicked (button released)",
+    "ended: time limit 30 s; {\"reason\":\"time limit 30 s\",\"motion\":\"real\",\"tickMs\":33,\"instruction\":2,\"instructions\":4,\"steps\":24,\"medianMs\":1145,\"frames\":105,\"seconds\":31,\"deferMedianMs\":0,\"deferMaxMs\":10,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+   ]
+  },
+  {
+   "task": "transfer_list-mui-v2-T10",
+   "scene": null,
+   "url": "https://www.interfacegym.com/task/transfer_list-mui-v2-T10?mode=benchmark&bench=v2",
+   "instruction": "Click the \"Customize columns\" button / Click the \"Profit margin\" checkbox / Click the \">\" button / Click the \"Notes\" checkbox / Click the \"<\" button / Click the \"Save columns\" button",
+   "box": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "success": 1,
+   "bannerBefore": null,
+   "bannerAfter": {
+    "text": "✅ Task completed",
+    "shown": true
+   },
+   "line": 6,
+   "lines": 6,
+   "clicked": true,
+   "hit": null,
+   "click": [
+    587,
+    392,
+    1
+   ],
+   "clicks": [
+    [
+     587,
+     392,
+     1
+    ],
+    [
+     788,
+     135,
+     1
+    ],
+    [
+     999,
+     183,
+     1
+    ],
+    [
+     1084,
+     272,
+     1
+    ],
+    [
+     1001,
+     223,
+     1
+    ],
+    [
+     925,
+     385,
+     1
+    ]
+   ],
+   "lineHits": [],
+   "steps": 13,
+   "stepMs": [
+    892,
+    1192,
+    1304,
+    1233,
+    1137,
+    1136,
+    1101,
+    1286,
+    1108,
+    1185,
+    1149,
+    1171,
+    1146
+   ],
+   "medianMs": 1149,
+   "hostMs": [
+    7.5,
+    25.5,
+    3.5,
+    10.6,
+    3.2,
+    11.7,
+    11,
+    13.1,
+    9.3,
+    14.9,
+    3.2,
+    21.1,
+    2.9
+   ],
+   "deferMs": [
+    0,
+    123,
+    0,
+    141,
+    128,
+    99,
+    124,
+    165,
+    129,
+    117,
+    112,
+    102,
+    114
+   ],
+   "tickMs": 33,
+   "seconds": 17.6,
+   "dirtyNewest": 1,
+   "dirtyEarlier": 1,
+   "frameLatencyMs": null,
+   "lastStatus": [
+    0.281,
+    0.718,
+    0.001
+   ],
+   "gestures": [
+    2,
+    0,
+    0,
+    0,
+    2,
+    0,
+    2,
+    0,
+    2,
+    0,
+    2,
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.4586,
+     0.545
+    ],
+    [
+     0.4588,
+     0.5443
+    ],
+    [
+     0.5976,
+     0.2603
+    ],
+    [
+     0.6156,
+     0.1873
+    ],
+    [
+     0.6153,
+     0.1873
+    ],
+    [
+     0.7775,
+     0.268
+    ],
+    [
+     0.7807,
+     0.2537
+    ],
+    [
+     0.8469,
+     0.3781
+    ],
+    [
+     0.8469,
+     0.3782
+    ],
+    [
+     0.7817,
+     0.3097
+    ],
+    [
+     0.7821,
+     0.3092
+    ],
+    [
+     0.7225,
+     0.5336
+    ],
+    [
+     0.7225,
+     0.5344
+    ]
+   ],
+   "logs": [
+    "tab 1226328152 \"ComponentBench — Scalable UI Agent Evaluation\" 1280x720 css px (dpr 1), capture tab",
+    "first frame 1280x720, viewport 1280x720",
+    "instruction 1 of 6: clicked (button released)",
+    "instruction 2 of 6: clicked (button released)",
+    "instruction 3 of 6: clicked (button released)",
+    "instruction 4 of 6: clicked (button released)",
+    "instruction 5 of 6: clicked (button released)",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"motion\":\"real\",\"tickMs\":33,\"instruction\":6,\"instructions\":6,\"steps\":13,\"medianMs\":1149,\"frames\":157,\"seconds\":17.6,\"deferMedianMs\":117,\"deferMaxMs\":165,\"dirtyNewest\":1,\"dirtyEarlier\":1,\"frameLatencyMs\":null}"
+   ]
+  },
+  {
+   "task": "slider_range-mantine-v2-T44",
+   "scene": null,
+   "url": "https://www.interfacegym.com/task/slider_range-mantine-v2-T44?mode=benchmark&bench=v2",
+   "instruction": "Drag the left handle of the \"Release window\" slider to the 35 mark / Drag the right handle of the \"Release window\" slider to the 80 mark",
+   "box": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "success": 0,
+   "bannerBefore": null,
+   "bannerAfter": null,
+   "line": 2,
+   "lines": 2,
+   "clicked": true,
+   "hit": null,
+   "click": [
+    553,
+    294,
+    1
+   ],
+   "clicks": [
+    [
+     553,
+     294,
+     1
+    ],
+    [
+     601,
+     294,
+     1
+    ]
+   ],
+   "lineHits": [],
+   "steps": 7,
+   "stepMs": [
+    903,
+    1160,
+    1297,
+    1227,
+    1186,
+    1113,
+    1129
+   ],
+   "medianMs": 1160,
+   "hostMs": [
+    22.6,
+    3.8,
+    12.6,
+    2.5,
+    2.4,
+    10.2,
+    2.3
+   ],
+   "deferMs": [
+    0,
+    97,
+    105,
+    117,
+    20,
+    168,
+    120
+   ],
+   "tickMs": 33,
+   "seconds": 9.3,
+   "dirtyNewest": 1,
+   "dirtyEarlier": 0,
+   "frameLatencyMs": null,
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    1,
+    1,
+    0,
+    0,
+    1,
+    1,
+    0
+   ],
+   "pointers": [
+    [
+     0.423,
+     0.411
+    ],
+    [
+     0.4382,
+     0.4099
+    ],
+    [
+     0.4321,
+     0.4082
+    ],
+    [
+     0.431,
+     0.4092
+    ],
+    [
+     0.4304,
+     0.4101
+    ],
+    [
+     0.4572,
+     0.409
+    ],
+    [
+     0.4693,
+     0.4078
+    ]
+   ],
+   "logs": [
+    "tab 1226328152 \"ComponentBench — Scalable UI Agent Evaluation\" 1280x720 css px (dpr 1), capture tab",
+    "first frame 1280x720, viewport 1280x720",
+    "instruction 1 of 2: clicked (button released)",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"motion\":\"real\",\"tickMs\":33,\"instruction\":2,\"instructions\":2,\"steps\":7,\"medianMs\":1160,\"frames\":72,\"seconds\":9.3,\"deferMedianMs\":105,\"deferMaxMs\":168,\"dirtyNewest\":1,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+   ]
+  },
+  {
+   "task": "date_picker_range-mantine-v2-T18",
+   "scene": null,
+   "url": "https://www.interfacegym.com/task/date_picker_range-mantine-v2-T18?mode=benchmark&bench=v2",
+   "instruction": "Click the \"Pick dates range\" button under \"Outage window\" / Click \"12\" in the May 2027 calendar / Click \"12\" in the May 2027 calendar / Click the \"Save maintenance\" button",
+   "box": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "success": 0,
+   "bannerBefore": null,
+   "bannerAfter": null,
+   "line": 4,
+   "lines": 4,
+   "clicked": true,
+   "hit": null,
+   "click": [
+    633,
+    412,
+    1
+   ],
+   "clicks": [
+    [
+     633,
+     412,
+     1
+    ],
+    [
+     588,
+     258,
+     1
+    ],
+    [
+     594,
+     239,
+     1
+    ],
+    [
+     637,
+     482,
+     1
+    ]
+   ],
+   "lineHits": [],
+   "steps": 7,
+   "stepMs": [
+    794,
+    781,
+    801,
+    836,
+    873,
+    943,
+    939
+   ],
+   "medianMs": 836,
+   "hostMs": [
+    14.5,
+    2.1,
+    6.2,
+    1.4,
+    1.5,
+    12.2,
+    1.5
+   ],
+   "deferMs": [
+    0,
+    120,
+    104,
+    105,
+    98,
+    105,
+    131
+   ],
+   "tickMs": 33,
+   "seconds": 7.2,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0,
+   "frameLatencyMs": null,
+   "lastStatus": [
+    0.927,
+    0.073,
+    0
+   ],
+   "gestures": [
+    2,
+    0,
+    2,
+    0,
+    2,
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.4946,
+     0.5726
+    ],
+    [
+     0.4942,
+     0.5569
+    ],
+    [
+     0.4594,
+     0.358
+    ],
+    [
+     0.4644,
+     0.3305
+    ],
+    [
+     0.4642,
+     0.3315
+    ],
+    [
+     0.4857,
+     0.6451
+    ],
+    [
+     0.4975,
+     0.6694
+    ]
+   ],
+   "logs": [
+    "tab 1226328152 \"ComponentBench — Scalable UI Agent Evaluation\" 1280x720 css px (dpr 1), capture tab",
+    "first frame 1280x720, viewport 1280x720",
+    "instruction 1 of 4: clicked (button released)",
+    "instruction 2 of 4: clicked (button released)",
+    "instruction 3 of 4: clicked (button released)",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"motion\":\"real\",\"tickMs\":33,\"instruction\":4,\"instructions\":4,\"steps\":7,\"medianMs\":836,\"frames\":91,\"seconds\":7.2,\"deferMedianMs\":105,\"deferMaxMs\":131,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+   ]
+  }
+ ],
+ "store": "kept",
+ "load": {
+  "ok": true,
+  "ms": 1618,
+  "wallMs": 1630,
+  "event": {
+   "to": "panel",
+   "type": "loaded",
+   "ms": 1618,
+   "half": true,
+   "adapter": "metal-3",
+   "gpuMB": 1431
+  }
+ },
+ "summary": {
+  "tasks": 5,
+  "hit": 0,
+  "success": 1,
+  "clicked": 3,
+  "medianStepMs": 1146,
+  "medianDeferMs": 1,
+  "maxDeferMs": 168,
+  "dirtyNewest": 2,
+  "dirtyEarlier": 1
+ }
+}

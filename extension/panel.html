@@ -4,39 +4,137 @@
 <title>Dexterity</title>
 <link rel="stylesheet" href="panel.css">
 <body>
-<header><h1>Dexterity</h1><span id="engine" class="muted">model not loaded</span></header>
-
-<section>
-  <h2>Weights</h2>
-  <p id="weights" class="muted">checking…</p>
-  <div class="row"><input id="url" type="url" spellcheck="false" placeholder="https://…/dexter-tcq.bin"><button id="download">Download</button></div>
-  <div class="row"><label class="file">Choose file…<input id="file" type="file" accept=".bin"></label><button id="load">Load model</button></div>
-  <progress id="progress" max="1" value="0" hidden></progress>
-</section>
-
-<section>
-  <h2>Task</h2>
-  <textarea id="instruction" rows="3" placeholder="Click the blue Submit button"></textarea>
-  <div class="grid">
-    <label>Ends <select id="endRule"><option value="release">at the first click</option><option value="status">when the model reports done</option></select></label>
-    <label>Capture <select id="capture"><option value="cdp">screencast (JPEG)</option><option value="tab">tab video</option></select></label>
-    <label>Frames <select id="frames"><option value="jpeg50">JPEG q50 (as the Dexter client)</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>
-    <label>Limit, s <input id="maxSeconds" type="number" min="5" max="600" value="30"></label>
+<header>
+  <div class="brand">
+    <button id="hd-mascot-btn" class="mascot-btn" type="button" title="Dexterity" aria-label="The Dexterity mouse: click it and it dances"><svg id="hd-mascot" class="hd-mascot" width="34" height="38" aria-hidden="true"></svg></button>
+    <h1>Dexterity</h1>
   </div>
-  <button id="start" class="primary">Start on this tab</button>
+  <span id="engine" class="muted">model not loaded</span>
+</header>
+
+<!-- First run: no weights yet -->
+<section id="onboarding" class="onboarding" hidden aria-labelledby="ob-h">
+  <svg id="ob-mouse" class="ob-mouse" width="132" height="112" aria-hidden="true"></svg>
+  <h2 id="ob-h">Welcome to Dexterity</h2>
+  <p>Dexterity runs the Dexter-1 model on this computer and moves the mouse in a tab for you. The tab’s frames and the model stay on this machine.</p>
+  <p>First it needs the model: <b id="ob-name"></b>, <b id="ob-size"></b>. It goes into the extension’s own storage, and you can delete it in Settings.</p>
+  <ul class="checks">
+    <li id="ob-gpu" data-state="wait">Checking WebGPU…</li>
+    <li id="ob-disk" data-state="wait">Checking storage…</li>
+  </ul>
+  <button id="ob-download" class="primary">Download the model</button>
+  <div id="ob-progress" class="progress" hidden>
+    <progress max="1" value="0"></progress>
+    <div class="row"><span id="ob-status" class="muted"></span><button id="ob-cancel" type="button">Cancel</button></div>
+  </div>
+  <p id="ob-error" class="error" role="alert" hidden></p>
+  <details class="other">
+    <summary>Other source</summary>
+    <div class="row"><input id="ob-url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="ob-from-url" type="button">Download</button></div>
+    <label class="file">Choose a local file…<input id="ob-file" type="file" accept=".bin"></label>
+  </details>
+  <p class="hint">The weights are a 3-bit quantization of <a id="ob-base" target="_blank" rel="noopener">SteelmanLabs/Dexter-1-0.8B</a>, Apache 2.0.</p>
 </section>
 
-<section>
-  <h2>Run</h2>
-  <dl class="stats">
-    <dt>Steps</dt><dd id="s-steps">–</dd>
-    <dt>Step, ms</dt><dd id="s-ms">–</dd>
-    <dt>Gesture</dt><dd id="s-gesture">–</dd>
-    <dt>Status</dt><dd id="s-status">–</dd>
-  </dl>
-  <img id="preview" alt="">
-  <ol id="log"></ol>
-</section>
+<div id="app" hidden>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-run" aria-controls="run" aria-selected="true">Run</button>
+    <button role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1">History</button>
+    <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1">Settings</button>
+  </nav>
+
+  <!-- Run: the commands and the run -->
+  <div role="tabpanel" id="run" aria-labelledby="tab-run">
+    <section>
+      <label class="field">Scenario <select id="scenario"><option value="">Choose a scenario…</option></select></label>
+      <p id="task-link" class="hint" hidden>A ComponentBench task: <a id="task-url" target="_blank" rel="noopener">open its live page</a>, then start on that tab.</p>
+      <div id="templates" class="chips" aria-label="Insert a command"></div>
+      <textarea id="instruction" rows="5" spellcheck="false" placeholder="One command per line, for example:&#10;Click the &quot;Sort by&quot; dropdown&#10;Click &quot;Price&quot; in the Sort by menu"></textarea>
+      <p class="hint">One mouse action per line, as concrete as you can: the visible name of the thing and where it is. The lines run in order. A line that starts with “Scroll” or “Double-click” ends when the model reports done.</p>
+      <div class="row"><input id="scenario-name" type="text" spellcheck="false" placeholder="Name for these commands"><button id="save">Save</button><button id="forget" hidden>Delete</button></div>
+      <ol id="plan" hidden></ol>
+      <button id="start" class="primary">Start on this tab</button>
+    </section>
+    <section>
+      <h2>Run</h2>
+      <dl class="stats">
+        <dt>Steps</dt><dd id="s-steps">–</dd>
+        <dt>Step, ms</dt><dd id="s-ms">–</dd>
+        <dt>Gesture</dt><dd id="s-gesture">–</dd>
+        <dt>Status</dt><dd id="s-status">–</dd>
+      </dl>
+      <img id="preview" alt="">
+      <ol id="log"></ol>
+    </section>
+  </div>
+
+  <!-- History: past runs -->
+  <div role="tabpanel" id="history" aria-labelledby="tab-history" hidden>
+    <section>
+      <p id="history-off" class="hint" hidden>History is off. Turn it on in Settings → Data.</p>
+      <div id="history-empty" class="empty" hidden>
+        <svg id="hist-mascot" class="hist-mascot" width="96" height="84" aria-hidden="true"></svg>
+        <p class="hint">No runs yet. A run appears here when it ends.</p>
+      </div>
+      <ol id="runs" class="runs"></ol>
+      <button id="clear-history" type="button" class="quiet" hidden>Clear history</button>
+    </section>
+  </div>
+
+  <!-- Settings: how the mouse looks and behaves, the model, the data -->
+  <div role="tabpanel" id="settings" aria-labelledby="tab-settings" hidden>
+    <section>
+      <h2>Mouse</h2>
+      <div class="mouse-box">
+        <svg id="mouse-preview" class="mouse-preview" aria-hidden="true"></svg>
+        <div class="mouse-controls">
+          <fieldset class="theme" id="theme-field"><legend>Colour <span id="theme-name"></span></legend>
+            <div class="swatches" id="themes"></div>
+          </fieldset>
+          <label class="field" id="size-field">Size <span class="size-row"><input id="size" type="range" min="1" max="4" step="0.5"><output id="size-out"></output></span></label>
+        </div>
+      </div>
+      <label class="field">Cursor <select id="cursor"><option value="dexter">Dexterity mouse</option><option value="arrow">Standard arrow (as the Dexter client)</option><option value="hidden">Hidden (the model still sees the arrow)</option></select></label>
+      <label class="field" id="motion-field">Motion <select id="motion"><option value="smooth">Smooth: the mouse glides, a click lands when it arrives</option><option value="real">Real time: the mouse jumps to each row</option></select></label>
+    </section>
+    <section>
+      <h2>Run</h2>
+      <div class="grid">
+        <label>Each line ends <select id="endRule"><option value="release">at its first click</option><option value="status">when the model reports done</option></select></label>
+        <label>Limit per line, s <input id="maxSeconds" type="number" min="5" max="600"></label>
+        <label class="wide check"><input id="lock" type="checkbox"> Lock the tab: tint its edges and ignore my input</label>
+        <label>Capture <select id="capture"><option value="tab">tab video (raw frames)</option><option value="cdp">screencast (encoded)</option></select></label>
+        <label>Screencast frames <select id="frames"><option value="jpeg50">JPEG q50 (as the Dexter client)</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>
+      </div>
+    </section>
+    <section>
+      <h2>Model</h2>
+      <p id="weights" class="muted">checking…</p>
+      <div class="row">
+        <button id="load" type="button">Load model</button>
+        <button id="delete" type="button" class="danger-quiet">Delete model</button>
+      </div>
+      <div id="delete-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="delete-q">
+        <span id="delete-q">Delete the model from this computer? You can download it again.</span>
+        <div class="row"><button id="delete-yes" type="button" class="danger">Delete</button><button id="delete-no" type="button">Keep</button></div>
+      </div>
+      <details class="other">
+        <summary>Replace the weights</summary>
+        <div class="row"><input id="url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="download" type="button">Download</button></div>
+        <label class="file">Choose a local file…<input id="file" type="file" accept=".bin"></label>
+        <progress id="progress" max="1" value="0" hidden></progress>
+      </details>
+    </section>
+    <section>
+      <h2>Data</h2>
+      <label class="check"><input id="keepHistory" type="checkbox"> Keep a history of runs on this computer</label>
+      <label class="check"><input id="sync" type="checkbox"> Sync settings, saved commands and history with my Google account</label>
+      <p class="hint">Sync uses Chrome sync: it works when you are signed in to Chrome with sync on. It keeps the newest 60 runs.</p>
+    </section>
+  </div>
+</div>
+<script src="mouse.js"></script>
+<script src="mascot.js"></script>
 <script type="module" src="panel.js"></script>
 </body>
 </html>

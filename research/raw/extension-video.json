@@ -1,143 +1,246 @@
 {
- "weights": ".cache/model/dexter-tcq3.bin",
- "capture": "cdp",
- "frames": "jpeg50",
- "endRule": "release",
- "tasks": [
-  {
-   "task": 9,
-   "scene": "shop",
-   "instruction": "Open the shopping cart",
-   "box": [
-    1214,
-    16,
-    50,
-    17
-   ],
-   "started": "ok",
-   "reason": "clicked (button released)",
-   "clicked": true,
-   "hit": 1,
-   "click": [
-    1235,
-    26,
-    1
-   ],
-   "steps": 3,
-   "stepMs": [
-    761,
-    716,
-    643
-   ],
-   "medianMs": 716,
-   "hostMs": [
-    18.7,
-    4.2,
-    2.1
-   ],
-   "lastStatus": [
-    0.64,
-    0.359,
-    0.001
-   ],
-   "gestures": [
-    0,
-    0,
-    2
-   ],
-   "pointers": [
-    [
-     0.7324,
-     0.2476
+ "note": "The runs recorded for docs/media at 2x (EXTRA_FLAGS=--force-device-scale-factor=2, --video-scale 2): r9 = run-shop, r67 = run-settings.",
+ "r9": {
+  "weights": ".cache/model/dexter-tcq3.bin",
+  "capture": "tab",
+  "frames": "jpeg50",
+  "endRule": "release",
+  "cursor": "dexter",
+  "lock": true,
+  "tasks": [
+   {
+    "task": "9",
+    "scene": "shop",
+    "instruction": "Open the shopping cart",
+    "box": [
+     1214,
+     16,
+     50,
+     17
     ],
-    [
-     0.9648,
-     0.0376
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": 1,
+    "click": [
+     1235,
+     26,
+     1
     ],
-    [
-     0.965,
-     0.0329
+    "clicks": [
+     [
+      1235,
+      26,
+      1
+     ]
+    ],
+    "lineHits": [
+     1
+    ],
+    "steps": 3,
+    "stepMs": [
+     512,
+     524,
+     479
+    ],
+    "medianMs": 512,
+    "hostMs": [
+     15.9,
+     3.1,
+     1.8
+    ],
+    "deferMs": [
+     0,
+     100,
+     109
+    ],
+    "seconds": 1.9,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.696,
+     0.303,
+     0.001
+    ],
+    "gestures": [
+     0,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.7323,
+      0.2509
+     ],
+     [
+      0.9648,
+      0.037
+     ],
+     [
+      0.9651,
+      0.0326
+     ]
+    ],
+    "logs": [
+     "tab 1535844116 \"Shop\" 1280x800 css px (dpr 2), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":1,\"instructions\":1,\"steps\":3,\"medianMs\":512,\"frames\":34,\"seconds\":1.9,\"deferMedianMs\":100,\"deferMaxMs\":109,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
     ]
-   ],
-   "logs": [
-    "tab 2101583747 \"Shop\" 1280x800 css px (dpr 1), capture cdp",
-    "first frame 1280x800, viewport 1280x800",
-    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":3,\"medianMs\":716,\"frames\":4,\"seconds\":2.3}"
-   ]
+   }
+  ],
+  "store": "kept",
+  "load": {
+   "ok": true,
+   "ms": 772,
+   "wallMs": 780,
+   "event": {
+    "to": "panel",
+    "type": "loaded",
+    "ms": 772,
+    "half": true,
+    "adapter": "metal-3",
+    "gpuMB": 1431
+   }
   },
-  {
-   "task": 6,
-   "scene": "settings",
-   "instruction": "Turn on the weekly usage summary email",
-   "box": [
-    257,
-    158,
-    13,
-    13
-   ],
-   "started": "ok",
-   "reason": "clicked (button released)",
-   "clicked": true,
+  "summary": {
+   "tasks": 1,
    "hit": 1,
-   "click": [
-    263,
-    164,
-    1
-   ],
-   "steps": 2,
-   "stepMs": [
-    527,
-    483
-   ],
-   "medianMs": 527,
-   "hostMs": [
-    14.8,
-    1.8
-   ],
-   "lastStatus": [
-    0.999,
-    0.001,
-    0
-   ],
-   "gestures": [
-    0,
-    2
-   ],
-   "pointers": [
-    [
-     0.2159,
-     0.2245
-    ],
-    [
-     0.2058,
-     0.2048
-    ]
-   ],
-   "logs": [
-    "tab 2101583747 \"Settings\" 1280x800 css px (dpr 1), capture cdp",
-    "first frame 1280x800, viewport 1280x800",
-    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":527,\"frames\":5,\"seconds\":1.1}"
-   ]
-  }
- ],
- "store": "kept",
- "load": {
-  "ok": true,
-  "ms": 1443,
-  "wallMs": 1452,
-  "event": {
-   "to": "panel",
-   "type": "loaded",
-   "ms": 1443,
-   "half": true,
-   "adapter": "metal-3",
-   "gpuMB": 1431
+   "clicked": 1,
+   "medianStepMs": 512,
+   "medianDeferMs": 100,
+   "maxDeferMs": 109,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0
   }
  },
- "summary": {
-  "tasks": 2,
-  "hit": 2,
-  "clicked": 2,
-  "medianStepMs": 643
+ "r67": {
+  "weights": ".cache/model/dexter-tcq3.bin",
+  "capture": "tab",
+  "frames": "jpeg50",
+  "endRule": "release",
+  "cursor": "dexter",
+  "lock": true,
+  "tasks": [
+   {
+    "task": "6+7",
+    "scene": "settings",
+    "instruction": "Turn on the weekly usage summary email / Save the notification settings",
+    "box": [
+     257,
+     159,
+     13,
+     13
+    ],
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": 1,
+    "click": [
+     263,
+     166,
+     1
+    ],
+    "clicks": [
+     [
+      263,
+      166,
+      1
+     ],
+     [
+      311,
+      332,
+      1
+     ]
+    ],
+    "lineHits": [
+     1,
+     1
+    ],
+    "steps": 4,
+    "stepMs": [
+     512,
+     479,
+     510,
+     516
+    ],
+    "medianMs": 512,
+    "hostMs": [
+     15.9,
+     3.2,
+     13.4,
+     1.4
+    ],
+    "deferMs": [
+     0,
+     116,
+     109,
+     105
+    ],
+    "seconds": 2.6,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.756,
+     0.243,
+     0
+    ],
+    "gestures": [
+     0,
+     2,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.2151,
+      0.2253
+     ],
+     [
+      0.2057,
+      0.2073
+     ],
+     [
+      0.2407,
+      0.4156
+     ],
+     [
+      0.2431,
+      0.4148
+     ]
+    ],
+    "logs": [
+     "tab 1535844263 \"Settings\" 1280x800 css px (dpr 2), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 2: clicked (button released)",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":2,\"instructions\":2,\"steps\":4,\"medianMs\":512,\"frames\":50,\"seconds\":2.6,\"deferMedianMs\":109,\"deferMaxMs\":116,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   }
+  ],
+  "store": "kept",
+  "load": {
+   "ok": true,
+   "ms": 766,
+   "wallMs": 776,
+   "event": {
+    "to": "panel",
+    "type": "loaded",
+    "ms": 766,
+    "half": true,
+    "adapter": "metal-3",
+    "gpuMB": 1431
+   }
+  },
+  "summary": {
+   "tasks": 1,
+   "hit": 1,
+   "clicked": 1,
+   "medianStepMs": 512,
+   "medianDeferMs": 109,
+   "maxDeferMs": 116,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0
+  }
  }
 }

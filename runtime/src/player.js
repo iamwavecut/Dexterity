@@ -29,9 +29,9 @@ function pressesTwice(rows) {
 }
 
 class Step {
-  constructor(start, rows) { this.start = start; this.rows = rows; }
+  constructor(start, rows, offset = ACTION_OFFSET) { this.start = start; this.rows = rows; this.offset = offset; }
   get end() { return this.start + this.rows.length; }
-  get nextRequest() { return pressesTwice(this.rows) ? this.end : this.start + Math.max(1, this.rows.length - ACTION_OFFSET); }
+  get nextRequest() { return pressesTwice(this.rows) ? this.end : this.start + Math.max(1, this.rows.length - this.offset); }
 }
 
 export class MousePolicy {
@@ -59,8 +59,10 @@ export class MousePolicy {
 export class StepPlayer {
   // output.apply(command) moves the pointer and changes buttons; position() is the current pointer
   // in pixels. endRule 'release' ends the play at the first button release, 'status' never here.
-  constructor({ width, height, output, endRule = 'release', play = PLAY }) {
-    this.width = width; this.height = height; this.output = output; this.endRule = endRule;
+  // actionOffset: the next request is due this many rows before the end of a step (smooth motion in
+  // the extension asks one row after the start: its model frames take longer than 1/30 s).
+  constructor({ width, height, output, endRule = 'release', play = PLAY, actionOffset = ACTION_OFFSET }) {
+    this.width = width; this.height = height; this.output = output; this.endRule = endRule; this.actionOffset = actionOffset;
     this.policy = new MousePolicy(play);
     this.deadzone = play.cursorDeadzone; this.held = null;
     this.steps = [];
@@ -71,7 +73,7 @@ export class StepPlayer {
 
   takeStep(rows, frame) {
     const start = Math.max(frame, ...this.steps.map(s => s.end));
-    const step = new Step(start, rows);
+    const step = new Step(start, rows, this.actionOffset);
     this.steps = this.steps.filter(s => s.end > frame).concat(step);
     this.awaitingStep = false;
     this.requestAfter = step.nextRequest;
@@ -113,6 +115,26 @@ export class StepPlayer {
     this.inputSent ||= command.left || command.right || command.scrollTicks !== 0;
   }
 
+  // The commands that frames from..to-1 will give, from the current state (the frames between the
+  // last ticked one and `from` play first; missed frames count as played). Nothing changes here: the
+  // extension plans the path of its cursor ahead with them.
+  preview(from, to) {
+    const policy = Object.assign(new MousePolicy(this.policy.play), this.policy);
+    let commanded = this.commanded;
+    const out = [];
+    for (let f = this.lastTickedFrame + 1; f < to; f++) {
+      const step = this.steps.find(s => s.start <= f && f < s.end);
+      if (!step) continue;
+      const before = [policy.leftDown, policy.rightDown];
+      const { command, released } = policy.decide(step.rows[f - step.start], this.width, this.height);
+      if (released && commanded) { command.x = commanded[0]; command.y = commanded[1]; }
+      commanded = [command.x, command.y];
+      const press = (command.left && !before[0]) || (command.right && !before[1]);
+      if (f >= from) out.push({ frame: f, ...command, press, release: released });
+    }
+    return out;
+  }
+
   observe(frame) {
     if (frame <= this.lastObservedFrame) throw new Error(`frame ${frame} is not after ${this.lastObservedFrame}`);
     this.lastObservedFrame = frame;
@@ -124,6 +146,13 @@ export class StepPlayer {
   }
 
   requestDropped() { this.lastRequestFrame = this.requestBefore; this.awaitingStep = false; }
+
+  // The next instruction on the same stream: the steps of the last one are dropped and a request
+  // goes out at the next observation; the buttons and the frame clock stay.
+  next(endRule = this.endRule) {
+    this.endRule = endRule; this.steps = []; this.released = false;
+    this.lastRequestFrame = null; this.requestBefore = null; this.awaitingStep = false; this.requestAfter = 0;
+  }
 }
 
 // Observation history: states, times, frame ids, and a frame handle per observation.

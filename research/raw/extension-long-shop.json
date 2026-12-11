@@ -1,0 +1,235 @@
+{
+ "note": "Five free lines on the shop scene (--scene shop --text ...), recorded for docs/media/run-long.webm. No targets in this mode: the clicks were checked against the button boxes of tests/scenes/shop.html separately; all five are inside.",
+ "run": {
+  "weights": ".cache/model/dexter-tcq3.bin",
+  "capture": "tab",
+  "frames": "jpeg50",
+  "endRule": "release",
+  "cursor": "dexter",
+  "lock": true,
+  "tasks": [
+   {
+    "task": "shop",
+    "scene": "shop",
+    "instruction": "Click the \"Add to cart\" button under \"Rain jacket\" / Click the \"Add to cart\" button under \"Trekking poles\" / Click the \"Add to cart\" button under \"Headlamp\" / Click the \"Add to cart\" button under \"Camp stove\" / Click \"Cart (2)\" in the top right corner",
+    "box": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "started": "ok",
+    "reason": "clicked (button released)",
+    "clicked": true,
+    "hit": null,
+    "click": [
+     91,
+     307,
+     1
+    ],
+    "clicks": [
+     [
+      91,
+      307,
+      1
+     ],
+     [
+      1030,
+      306,
+      1
+     ],
+     [
+      404,
+      591,
+      1
+     ],
+     [
+      1031,
+      591,
+      1
+     ],
+     [
+      1238,
+      30,
+      1
+     ]
+    ],
+    "lineHits": [],
+    "steps": 15,
+    "stepMs": [
+     512,
+     480,
+     537,
+     479,
+     477,
+     477,
+     482,
+     477,
+     485,
+     515,
+     476,
+     476,
+     495,
+     477,
+     477
+    ],
+    "medianMs": 479,
+    "hostMs": [
+     17.9,
+     4.1,
+     15.1,
+     1.8,
+     1.5,
+     1.6,
+     1.5,
+     1.3,
+     9.6,
+     2,
+     1.4,
+     1.4,
+     7.9,
+     1.5,
+     1.5
+    ],
+    "deferMs": [
+     0,
+     113,
+     108,
+     109,
+     107,
+     105,
+     115,
+     105,
+     105,
+     108,
+     102,
+     102,
+     107,
+     110,
+     98
+    ],
+    "seconds": 10,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "frameLatencyMs": null,
+    "lastStatus": [
+     0.991,
+     0.008,
+     0.001
+    ],
+    "gestures": [
+     0,
+     2,
+     0,
+     0,
+     0,
+     2,
+     0,
+     0,
+     2,
+     0,
+     0,
+     2,
+     0,
+     0,
+     2
+    ],
+    "pointers": [
+     [
+      0.172,
+      0.3858
+     ],
+     [
+      0.0714,
+      0.3842
+     ],
+     [
+      0.3366,
+      0.3749
+     ],
+     [
+      0.5658,
+      0.3717
+     ],
+     [
+      0.7987,
+      0.3833
+     ],
+     [
+      0.8048,
+      0.3824
+     ],
+     [
+      0.5952,
+      0.5179
+     ],
+     [
+      0.3163,
+      0.7351
+     ],
+     [
+      0.3156,
+      0.7382
+     ],
+     [
+      0.5609,
+      0.7237
+     ],
+     [
+      0.7984,
+      0.7377
+     ],
+     [
+      0.8052,
+      0.7391
+     ],
+     [
+      0.8387,
+      0.5475
+     ],
+     [
+      0.8816,
+      0.2425
+     ],
+     [
+      0.9676,
+      0.0372
+     ]
+    ],
+    "logs": [
+     "tab 1535844408 \"Shop\" 1280x800 css px (dpr 2), capture tab",
+     "first frame 1280x800, viewport 1280x800",
+     "instruction 1 of 5: clicked (button released)",
+     "instruction 2 of 5: clicked (button released)",
+     "instruction 3 of 5: clicked (button released)",
+     "instruction 4 of 5: clicked (button released)",
+     "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"instruction\":5,\"instructions\":5,\"steps\":15,\"medianMs\":479,\"frames\":217,\"seconds\":10,\"deferMedianMs\":107,\"deferMaxMs\":115,\"dirtyNewest\":0,\"dirtyEarlier\":0,\"frameLatencyMs\":null}"
+    ]
+   }
+  ],
+  "store": "kept",
+  "load": {
+   "ok": true,
+   "ms": 763,
+   "wallMs": 772,
+   "event": {
+    "to": "panel",
+    "type": "loaded",
+    "ms": 763,
+    "half": true,
+    "adapter": "metal-3",
+    "gpuMB": 1431
+   }
+  },
+  "summary": {
+   "tasks": 1,
+   "hit": 0,
+   "clicked": 1,
+   "medianStepMs": 479,
+   "medianDeferMs": 107,
+   "maxDeferMs": 115,
+   "dirtyNewest": 0,
+   "dirtyEarlier": 0
+  }
+ }
+}

@@ -3,228 +3,283 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Dexterity: Dexter-1 in your browser</title>
-<meta name="description" content="A Chrome extension that runs the Dexter-1 0.8B computer-use model locally on WebGPU. It watches the tab and moves the mouse; nothing leaves the machine.">
+<title>Dexterity: Dexter-1 in your own tab</title>
+<meta name="description" content="A Chrome extension that runs Steelman Labs’ Dexter-1 0.8B computer-use model on WebGPU in your own tab. You watch a pink mouse; the model sees the standard arrow. No frame leaves the machine.">
 <meta name="color-scheme" content="dark">
 <link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="site.css">
 <script>
   document.documentElement.classList.add('js');
   // if the page script never runs, show everything after 2.5 s
   setTimeout(function () { document.documentElement.classList.add('in-all'); }, 2500);
 </script>
+<script src="mouse.js" defer></script>
 <script src="site.js" defer></script>
 </head>
 <body>
 
 <header class="hero" id="top">
-  <nav class="nav" aria-label="Sections">
-    <a class="wordmark" href="#top"><svg class="arrow-icon" viewBox="-1 -1 14 22" aria-hidden="true"><polygon points="0,0 0,17 4,13 7,20 9,19 6,12 12,12"/></svg>Dexterity</a>
-    <ul>
-      <li><a href="#tasks">Try it</a></li>
-      <li><a href="#size">Size</a></li>
-      <li><a href="#speed">Speed</a></li>
-      <li><a href="#install">Install</a></li>
-    </ul>
-  </nav>
-
-  <div class="hero-copy">
-    <h1 data-in style="--i:0">Dexter-1 runs<br>in your browser</h1>
-    <p class="hero-lead" data-in style="--i:1">A Chrome extension runs Steelman Labs’ 0.8B computer-use model on your GPU with WebGPU: it watches the tab, moves the mouse and sends nothing off the machine.</p>
-    <a class="btn bite-btn" href="#install" data-in style="--i:2">Install the extension</a>
-  </div>
-
-  <div class="stage bite" data-in style="--i:2">
-    <div class="panel" data-ui role="img" aria-label="The Dexterity side panel after a recorded run on a shop page: 3 steps, median 716 ms, a click at 1235, 26.">
-      <div class="p-head"><span class="p-name">Dexterity</span><span class="p-muted" id="p-engine">ready · f16 · 1443 ms</span></div>
-      <div class="p-cols">
-        <div class="p-col">
-          <p class="p-h">Weights</p>
-          <p class="p-muted">Stored: 338 MB, dexter-tcq3.bin</p>
-          <div class="p-row"><span class="p-btn">Choose file…</span><span class="p-btn">Load model</span></div>
-          <p class="p-h">Task</p>
-          <p class="p-field">Open the shopping cart</p>
-          <dl class="p-opts">
-            <div><dt>Ends</dt><dd>at the first click</dd></div>
-            <div><dt>Frames</dt><dd>JPEG q50</dd></div>
-            <div><dt>Capture</dt><dd>screencast</dd></div>
-            <div><dt>Limit, s</dt><dd>30</dd></div>
-          </dl>
-          <p class="p-start" id="p-start">Start on this tab</p>
-        </div>
-        <div class="p-col">
-          <p class="p-h">Run</p>
-          <dl class="p-stats">
-            <div><dt>Steps</dt><dd id="p-steps">3</dd></div>
-            <div><dt>Step, ms</dt><dd id="p-ms">643 (median 716, host 2.1)</dd></div>
-            <div><dt>Gesture</dt><dd id="p-gesture">click at (1235, 26)</dd></div>
-            <div><dt>Status</dt><dd id="p-status">in progress 0.64, done 0.36</dd></div>
-          </dl>
-          <img class="p-preview" src="img/panel-preview.webp" width="640" height="400" alt="">
-          <ol class="p-log" id="p-log">
-            <li>ended: clicked (button released)</li>
-            <li>3 steps, median 716 ms, 2.3 s</li>
-            <li>tab “Shop” 1280x800 css px, capture cdp</li>
-            <li>model loaded in 1443 ms, GPU 1431 MB</li>
-          </ol>
-        </div>
+  <div class="hero-dark">
+    <a class="logo" href="#top" aria-label="Dexterity, to the top">
+      <svg class="mouse-mark" viewBox="0 0 12 20" aria-hidden="true"><use href="#mouse-glyph"/></svg>
+      <span>Dexterity</span>
+    </a>
+    <div class="hero-copy">
+      <h1 class="masked"><span class="line"><span>Dexter-1, running</span></span><span class="line"><span>in your own tab</span></span></h1>
+      <p class="hero-lead" data-in style="--i:2">A Chrome extension runs Steelman Labs’ 0.8B computer-use model on your GPU. It watches the tab and moves the mouse, and no frame leaves the machine.</p>
+      <div class="hero-actions" data-in style="--i:3">
+        <a class="btn" href="#install">Install the extension</a>
+        <a class="text-link" href="#model">About the model</a>
       </div>
     </div>
   </div>
+  <div class="hero-light">
+    <a class="top-link" href="https://github.com/iamwavecut/Dexterity">Source on GitHub</a>
+    <figure class="live-wrap" data-in style="--i:1">
+      <div class="live" id="live" data-ui role="img" aria-label="A settings page from the tests with the Dexterity mouse on it. It turns on the weekly summary email and saves, as the extension did in a recorded run. Its eyes follow your pointer; click the page to send it there. The inset shows the model's frame: the page with the mouse, the standard arrow drawn at the pointer, and no tint.">
+        <div class="live-stage" id="live-stage">
+          <img class="live-scene" src="img/live-off.webp" width="260" height="260" alt="">
+          <img class="live-scene" id="live-on" src="img/live-on.webp" width="260" height="260" alt="" hidden>
+          <svg class="live-svg" id="live-svg" width="260" height="260" viewBox="236 112 260 260" aria-hidden="true"></svg>
+        </div>
+        <div class="tint tint-top"></div><div class="tint tint-bottom"></div><div class="tint tint-left"></div><div class="tint tint-right"></div>
+        <div class="inset" aria-hidden="true">
+          <canvas id="live-model" width="160" height="160"></canvas>
+          <p class="inset-label" id="live-model-label">Model frame, 4×</p>
+        </div>
+      </div>
+      <figcaption class="live-read" id="live-read">The mouse turns on the weekly summary and saves. Its eyes follow your pointer.</figcaption>
+    </figure>
+  </div>
 </header>
+
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <defs>
+    <g id="mouse-glyph">
+      <path d="M3.9 9.9C5.2 13 8.6 14 7.4 18.1" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+      <path fill="currentColor" d="M1.8 4.49L1.84 4.43L1.88 4.43L4.59 7.61L4.95 8.24L5 8.6L4.81 9.3L4.3 9.81L3.6 10L2.9 9.81L2.39 9.3L2.2 8.6Z"/>
+      <circle cx="2.7" cy="10.45" r="1.25" fill="currentColor"/><circle cx="5.35" cy="9.25" r="1.25" fill="currentColor"/>
+    </g>
+  </defs>
+</svg>
 
 <main>
 
-<section class="show" id="tasks" aria-labelledby="tasks-h">
-  <div class="show-plate">
-    <figure class="plate bite" data-shutter>
-      <div class="plate-img"><img id="plate-img" src="img/scene-shop.webp" width="1280" height="800" alt="Test scene “shop”: a store page with a cart link at the top right." style="left:-156%;top:0"></div>
-      <span class="target" id="plate-target" style="left:86.8%;top:3.2%;width:10%;height:3.4%"></span>
-      <svg class="marker" id="plate-marker" viewBox="-1 -1 14 22" aria-hidden="true" style="left:91%;top:5.2%"><polygon points="0,0 0,17 4,13 7,20 9,19 6,12 12,12"/></svg>
-    </figure>
-  </div>
-  <div class="show-side">
-    <div class="tabs" role="tablist" aria-label="Which run to show" data-in style="--i:0">
-      <button role="tab" aria-selected="true" data-variant="ext">Extension, JPEG q50</button>
-      <button role="tab" aria-selected="false" data-variant="webp">Extension, WebP q100</button>
-      <button role="tab" aria-selected="false" data-variant="ref">fp32 reference</button>
-    </div>
-    <div class="show-mid">
-      <h2 class="sr-only" id="tasks-h">Sixteen test tasks, three runs each</h2>
-      <p class="title" id="task-title" data-in style="--i:1" aria-live="polite">Open the shopping cart</p>
-      <p class="show-desc" id="task-desc" data-in style="--i:2">The extension clicked at (1235, 26) after 3 steps, inside the target: 50 × 17 px.</p>
-      <p class="show-meta" id="task-meta" data-in style="--i:3">Task 10 of 16 · scene “shop” · the cursor starts at the centre of the page</p>
-    </div>
-    <div class="cells" data-in style="--i:4">
-      <button class="cell cell-ink" id="task-prev" type="button">Previous task</button>
-      <button class="cell cell-tone" id="task-next" type="button">Next task</button>
-    </div>
-  </div>
-</section>
-
-<section class="size" id="size" aria-labelledby="size-h">
-  <h2 id="size-h" data-in style="--i:0">How many bits per weight?</h2>
-  <div class="control" data-ui data-in style="--i:1">
-    <label class="control-label" for="bits"><span>Linear layers</span><output id="bits-out" for="bits">3.05 bits</output></label>
-    <input type="range" id="bits" min="0" max="4" step="1" value="3" aria-describedby="bits-note">
-    <div class="ticks" aria-hidden="true"><span>2.05</span><span>2.22</span><span>2.38</span><span>3.05</span><span>4.04</span></div>
-    <p class="control-note" id="bits-note"><span id="bits-config">3 bits in every layer: the file the extension loads.</span> Median pointer gap from fp32: <span id="bits-px">2.24 px</span>; <span id="bits-changed">0 of 32 closed-loop episodes end differently from fp32</span>.</p>
-  </div>
-  <div class="size-foot">
-    <p class="figure" data-in style="--i:2"><span id="mb">338</span><span class="unit">MB</span></p>
-    <p class="working" data-in style="--i:3">Size is 594.5 M linear weights × bits ÷ 8, plus 111 MB of 3-bit embeddings, norms and heads. Only the 3-bit file is built; the f16 file is 1.7 GB.</p>
-  </div>
-</section>
-
-<section class="speed" id="speed" aria-labelledby="speed-h">
-  <h2 id="speed-h" data-in style="--i:0">One step: 437 ms</h2>
-  <ol class="bar" data-ui aria-label="Time of one model step, by stage">
-    <li class="seg seg-1" style="--grow:7.3" data-in data-i="1"><div class="block"><span class="dur">7 ms</span></div><p class="clause">First, the host lays out the token rows and the GPU resizes both frames.</p></li>
-    <li class="seg seg-2" style="--grow:93.7" data-in data-i="2"><div class="block"><span class="dur">94 ms</span><span class="pair"><img src="img/frame-earlier.webp" width="400" height="250" alt="Captured frame of the shop page with the cursor at the centre." loading="lazy"><img src="img/frame-newest.webp" width="400" height="250" alt="A later frame: the cursor has moved toward the products." loading="lazy"></span></div><p class="clause">Second, the vision tower encodes two frames taken 200 ms apart.</p></li>
-    <li class="seg seg-3" style="--grow:87.2" data-in data-i="3"><div class="block"><span class="dur">87 ms</span><img class="fov" src="img/fovea.webp" width="336" height="336" alt="The fovea: a 224 px square of the frame around the cursor, enlarged." loading="lazy"></div><p class="clause">Third, it encodes the fovea: a 224 px crop at the cursor, drawn at 672 px.</p></li>
-    <li class="seg seg-4" style="--grow:244.5" data-in data-i="4"><div class="block"><span class="dur">245 ms</span></div><p class="clause">Last, 24 decoder layers and four heads return four rows of mouse actions.</p></li>
-  </ol>
-  <p class="speed-note" data-in style="--i:5">Median GPU profile on an Apple M2 Max with f16 weights. The goal is 133 ms, so that one step fits in its four 33 ms rows; this build is 3.3 times slower.</p>
-</section>
-
-<section class="checks" id="checks" aria-labelledby="checks-h">
-  <div class="board">
-    <div class="tile tile-head bite" data-in style="--i:0"><h2 id="checks-h">Checked against fp32</h2></div>
-    <div class="tile bite" data-in style="--i:1"><p class="mark">15 of 16</p><p>test targets hit by the extension from the page centre; the fp32 reference hits 13.</p></div>
-    <div class="tile bite" data-in style="--i:2"><p class="mark">0.02 px</p><p>pointer gap between this WebGPU runtime and the MLX fp32 reference, f16 weights.</p></div>
-    <div class="tile bite" data-in style="--i:3"><p class="mark">0.16 px</p><p>largest pointer gap of the 3-bit weights against f16 on the same steps.</p></div>
-    <div class="tile bite" data-in style="--i:4"><p class="mark">1 of 255</p><p>largest pixel error of the GPU resize; 0.07 % of the values differ.</p></div>
-    <div class="tile bite" data-in style="--i:5"><p class="mark">1 of 48</p><p>episodes that end differently with JPEG q50 frames than with near-lossless ones.</p></div>
-    <div class="tile bite" data-in style="--i:6"><p class="mark">1.4 s</p><p>to read the 338 MB file from browser storage and decode it on the GPU.</p></div>
-  </div>
-</section>
-
-<section class="runs" id="runs" aria-labelledby="runs-h">
-  <div class="runs-head">
-    <h2 id="runs-h" data-in style="--i:0"><span class="soft">Two recorded runs,</span><br>step by step</h2>
-    <a class="btn bite-btn" href="https://github.com/iamwavecut/Dexterity/blob/main/research/README.md" data-in style="--i:1">Read the full report</a>
-  </div>
-  <div class="runs-body">
-    <div class="day-tabs" role="tablist" aria-label="Recorded runs" data-in style="--i:1">
-      <button role="tab" aria-selected="true" data-run="0"><span>Shop</span><small>Open the shopping cart</small></button>
-      <button role="tab" aria-selected="false" data-run="1"><span>Settings</span><small>Weekly summary email</small></button>
-    </div>
-    <ol class="bands" id="bands" data-in style="--i:2">
-      <li><span class="b-time">761 ms</span><span class="b-what"><b>Pointer to (937, 198)</b><small>Buttons up, 348 px from the cart link.</small></span><span class="b-gesture">up</span></li>
-      <li><span class="b-time">716 ms</span><span class="b-what"><b>Pointer to (1235, 30)</b><small>Buttons up, 7 px from the link centre.</small></span><span class="b-gesture">up</span></li>
-      <li><span class="b-time">643 ms</span><span class="b-what"><b>Click at (1235, 26)</b><small>Inside the 50 × 17 px link; the run ends.</small></span><span class="b-gesture">click</span></li>
-    </ol>
-    <figure class="video bite" data-in style="--i:3">
-      <video id="run-video" src="media/run-shop.webm" poster="media/run-shop.webp" width="1280" height="800" muted loop autoplay playsinline aria-label="Recording of the run: the black arrow moves to the cart link and clicks it."></video>
-      <figcaption id="run-caption">Recorded with a second screencast in Chrome for Testing 151, 3-bit weights, Low Power mode. The black arrow is the cursor the extension draws into the page; it is the only cursor the model sees.</figcaption>
+<section class="sec promo" id="promo" aria-labelledby="promo-h">
+  <div class="col">
+    <h2 id="promo-h" data-in>Dexterity in one minute</h2>
+    <p class="lead" data-in style="--i:1">How to set it up, what to write, and three runs: a test shop page, Wikipedia and a web app. The runs are real, recorded with the extension and the 3-bit weights; the slow motion shows the clicks. The music is an original funk track made for the video.</p>
+    <figure class="promo-video" data-in style="--i:2">
+      <video src="media/promo.mp4" poster="media/promo.webp" width="1280" height="720" controls preload="none" playsinline aria-label="A one-minute video: the four steps of setting up Dexterity, then the pink mouse runs lines on a shop page, on Wikipedia and in a web app, with a dancing mascot at the end."></video>
     </figure>
   </div>
 </section>
 
-<section class="cta" id="install" aria-labelledby="install-h">
-  <div class="cta-row">
-    <figure class="flank flank-left bite" data-in style="--i:0"><img src="img/scene-search.webp" width="1280" height="800" alt="Test scene “search”: a page of search results." loading="lazy"></figure>
-    <div class="cta-tile" data-in style="--i:1">
-      <h2 id="install-h">Run it on your machine</h2>
-      <p>Export the 3-bit weights with <code>tools/export_tcq.py</code>, build with <code>node tools/build_extension.mjs</code>, load <code>dist/extension</code> unpacked and choose the weights file in the side panel.</p>
-      <p>Needs Chrome 124 or later with WebGPU and about 1.5 GB of GPU memory, or 3.1 GB on GPUs without shader-f16.</p>
-      <a class="btn btn-dark bite-btn" href="https://github.com/iamwavecut/Dexterity">Get the source</a>
+<section class="sec model" id="model" aria-labelledby="model-h">
+  <div class="col">
+    <h2 id="model-h" data-in>The model: Dexter-1 0.8B</h2>
+    <p class="lead" data-in style="--i:1">Steelman Labs released Dexter-1 on 10 December 2026: open weights, a client, a server and an MCP interface. It is a vision-language-action model that looks at the screen as video and answers with mouse actions. Dexterity runs those same weights in Chrome, without the server.</p>
+    <dl class="figures" data-in style="--i:2">
+      <div><dt>0.8B</dt><dd>parameters on the Qwen 3.5 architecture, started from Holo 3.1 0.8B and trained to output mouse actions instead of text.</dd></div>
+      <div><dt>200 ms</dt><dd>between the two screen frames of one prediction, plus a magnified crop at the cursor and two seconds of mouse history.</dd></div>
+      <div><dt>1.5B</dt><dd>tokens of training: hundreds of hours of people using computers, and synthetic trajectories.</dd></div>
+      <div><dt>98.9%</dt><dd>on ComponentBench at 9.1 s per task, with gpt-6.2-sol as the planner in Steelman Labs’ harness.</dd></div>
+      <div><dt>92.1%</dt><dd>on Hardbench at 120 s per task, with the same planner.</dd></div>
+    </dl>
+    <p class="note" data-in style="--i:3">The figures in this list are from the release post. Everything further down is measured in this project.</p>
+    <ul class="links" data-in style="--i:4">
+      <li><a href="https://steelmanlabs.com/blog/dexter-1-08b">Release post</a></li>
+      <li><a href="https://huggingface.co/SteelmanLabs/Dexter-1-0.8B">Weights on Hugging Face</a></li>
+      <li><a href="https://github.com/Steelman-Labs/dexter">Client and server on GitHub</a></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec how" id="how" aria-labelledby="how-h">
+  <div class="col">
+    <h2 id="how-h" data-in>From source to a click</h2>
+
+    <div class="exchange" data-in style="--i:1">
+      <p class="say">First, build it and load it.</p>
+      <div class="call code" data-ui>
+        <pre><code id="build-code">node tools/build_extension.mjs
+# chrome://extensions → Load unpacked → dist/extension</code></pre>
+        <button class="copy" type="button" data-copy="build-code">Copy</button>
+      </div>
+      <div class="response" data-ui>
+        <div class="p-row"><span class="p-k">Weights</span><span>Stored: 338 MB, dexter-tcq3.bin</span></div>
+        <div class="p-row"><span class="p-k">Engine</span><span>ready · f16 · 753 ms</span></div>
+        <div class="p-row"><span class="p-k">GPU</span><span>1431 MB, metal-3</span></div>
+      </div>
+      <p class="aside">The panel downloads the 3-bit weights, 338 MB, from <a href="https://huggingface.co/WaveCut/Dexterity">Hugging Face</a> on first run; <code>tools/export_tcq.py</code> makes the same file from the original checkpoint. Chrome 124 or later with WebGPU; about 1.5 GB of GPU memory, or 3.1 GB without shader-f16.</p>
     </div>
-    <div class="flank flank-right" data-in style="--i:2"></div>
+
+    <div class="exchange" data-in style="--i:2">
+      <p class="say">Then write what to do, one action per line.</p>
+      <div class="call field" data-ui>
+        <ol class="cmd-lines" id="p-lines">
+          <li>Turn on the weekly usage summary email</li>
+          <li>Save the notification settings</li>
+        </ol>
+        <span class="field-btn" id="p-start">Start on this tab</span>
+      </div>
+      <div class="response" data-ui>
+        <div class="p-row"><span class="p-k">Line</span><span id="p-line">2 of 2</span></div>
+        <div class="p-row"><span class="p-k">Steps</span><span id="p-steps">4</span></div>
+        <div class="p-row"><span class="p-k">Step, ms</span><span id="p-ms">485 (median 519)</span></div>
+        <div class="p-row"><span class="p-k">Gesture</span><span id="p-gesture">click at (311, 332)</span></div>
+      </div>
+      <p class="aside">The panel has a template for each gesture and 17 scenarios: 10 from the Dexter-1 demos and 7 everyday ones. The lines run on one stream, as the Dexter client takes prompts from its planner. Concrete words work: “Open the shopping cart” missed after a click on the boots; “Click "Cart (2)" in the top right corner” hit.</p>
+    </div>
+
+    <div class="exchange exchange-last" data-in style="--i:3">
+      <p class="say">It runs on live pages, and it clicks.</p>
+      <div class="runs" data-ui>
+        <div class="run-tabs" role="tablist" aria-label="Tasks in the recording">
+          <button role="tab" aria-selected="true" data-run="0">Transfer list</button>
+          <button role="tab" aria-selected="false" tabindex="-1" data-run="1">Date range</button>
+          <button role="tab" aria-selected="false" tabindex="-1" data-run="2">Two lists</button>
+          <button role="tab" aria-selected="false" tabindex="-1" data-run="3">Range slider</button>
+        </div>
+        <video id="run-video" src="media/bench-tasks.webm" poster="media/bench-tasks.webp" width="1280" height="800" muted loop autoplay playsinline aria-label="Recording of four ComponentBench tasks on their live pages: the pink mouse glides to each target and clicks or drags; a band under the page names the line being run."></video>
+        <ol class="bands" id="bands">
+          <li><span class="b-t">1 step</span><span class="b-w">Click the "Customize columns" button</span></li>
+          <li><span class="b-t">2 steps</span><span class="b-w">Click the "Profit margin" checkbox</span></li>
+          <li><span class="b-t">2 steps</span><span class="b-w">Click the "&gt;" button</span></li>
+          <li><span class="b-t">2 steps</span><span class="b-w">Click the "Notes" checkbox</span></li>
+          <li><span class="b-t">3 steps</span><span class="b-w">Click the "&lt;" button</span></li>
+          <li><span class="b-t">3 steps</span><span class="b-w">Click the "Save columns" button</span></li>
+        </ol>
+      </div>
+      <p class="aside" id="run-caption">Recorded in Chrome for Testing with the 3-bit weights, at 2×, on the live ComponentBench v2 pages at 1280 × 720. All four passed: each page showed its “Task completed” banner. The mouse glides while it travels, and a click lands when it arrives. A drag by pixels runs without the model, as the planner of the Dexter-1 release ran it. The fifth component demo of the release, the context menu, did not pass: the model stays at the menu’s corner and does not scroll it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec views" id="views" aria-labelledby="views-h">
+  <div class="col">
+    <h2 id="views-h" data-in>Two frames, one moment</h2>
+    <p class="lead" data-in style="--i:1">Both crops show a run on the shop test page right after the click on “Add to cart”, enlarged four times. You see the mouse, its whiskers flying apart, and the tinted edges. The model gets the same frame with the tint subtracted and the standard arrow drawn at the pointer, as the Dexter client records the system cursor.</p>
+    <div class="pair" data-in style="--i:2">
+      <figure><img src="img/pair-you.webp" width="640" height="400" alt="Crop of the page as a person sees it: the pink mouse on the Add to cart button, its nose at the pointer, its tail behind it, six whiskers flying apart." loading="lazy"><figcaption>What you see</figcaption></figure>
+      <figure><img class="pixels" src="img/pair-model.webp" width="640" height="400" alt="The same crop in the model’s frame: the same mouse with a black arrow drawn over its nose at the pointer." loading="lazy"><figcaption>What the model sees</figcaption></figure>
+    </div>
+    <p class="note" data-in style="--i:3">The mouse is larger than the arrow, so the model sees it beside the arrow. On the 16 test tasks that changed no hit and no step count, and moved the clicks by 1.4 px in the median, 5.7 px at most. While the mouse glides, its frames do not go to the model: at the first row of each step that travels it stops for a beat of about 130 ms, and the next request takes its frame from that beat.</p>
+  </div>
+</section>
+
+<section class="sec tasks" id="tasks" aria-labelledby="tasks-h">
+  <div class="col">
+    <h2 id="tasks-h" data-in>Sixteen test tasks</h2>
+    <p class="lead" data-in style="--i:1">Each task starts with the pointer at the centre of a synthetic page and ends at the first click. The extension hits 15 of the 16 targets; the fp32 reference in Python hits 13.</p>
+  </div>
+  <div class="demo" data-ui data-in style="--i:2">
+    <div class="demo-view">
+      <div class="plate">
+        <img id="plate-img" src="img/scene-shop.webp" width="1280" height="800" alt="Test scene “shop”: a store page with a cart link at the top right." style="left:-156%;top:0">
+        <span class="target" id="plate-target" style="left:86.8%;top:3.2%;width:10%;height:3.4%"></span>
+        <svg class="marker" id="plate-marker" viewBox="-1 -1 14 22" aria-hidden="true" style="left:91%;top:5.2%"><polygon points="0,0 0,17 4,13 7,20 9,19 6,12 12,12"/></svg>
+      </div>
+    </div>
+    <div class="demo-controls">
+      <div class="row row-task">
+        <span class="row-k">Task</span>
+        <span class="stepper"><button type="button" id="task-prev" aria-label="Previous task">‹</button><output id="task-n">10 of 16</output><button type="button" id="task-next" aria-label="Next task">›</button></span>
+      </div>
+      <div class="row row-run" role="radiogroup" aria-label="Which run to show">
+        <span class="row-k">Run</span>
+        <span class="seg">
+          <button type="button" role="radio" aria-checked="true" data-variant="tab">Raw frames</button>
+          <button type="button" role="radio" aria-checked="false" data-variant="jpeg">JPEG q50</button>
+          <button type="button" role="radio" aria-checked="false" data-variant="ref">fp32</button>
+        </span>
+      </div>
+      <p class="row-title" id="task-title" aria-live="polite">Open the shopping cart</p>
+      <div class="row"><span class="row-k">Scene</span><span id="task-scene">shop</span></div>
+      <div class="row"><span class="row-k">Steps</span><span id="task-steps">3</span></div>
+      <div class="row"><span class="row-k">Click</span><span id="task-click">1235, 26</span></div>
+      <div class="row"><span class="row-k">Target</span><span id="task-box">50 × 17 px</span></div>
+      <div class="row"><span class="row-k">Result</span><span id="task-result">inside the target</span></div>
+      <a class="text-link demo-link" href="https://github.com/iamwavecut/Dexterity/tree/main/tests">The scenes and the test</a>
+    </div>
+  </div>
+  <p class="col under" data-in style="--i:3" id="task-desc">Raw frames: tab video, no encoding, the default capture. JPEG q50: the CDP screencast, as the Dexter client sends frames. fp32: the Python reference on still screenshots.</p>
+</section>
+
+<section class="sec size" id="size" aria-labelledby="size-h">
+  <div class="col">
+    <h2 id="size-h" data-in><span id="mb">338</span> MB at <span id="bits-h">3</span> bits</h2>
+    <p class="lead" data-in style="--i:1">The linear layers are trellis-coded, as in <a href="https://arxiv.org/abs/2406.11235">QTIP</a>; embeddings, norms and heads add 111 MB. Only the 3-bit file is built: the f16 file is 1.7 GB.</p>
+    <div class="control" data-ui data-in style="--i:2">
+      <label class="control-label" for="bits"><span>Bits per weight in the linear layers</span><output id="bits-out" for="bits">3.05</output></label>
+      <input type="range" id="bits" min="0" max="4" step="1" value="3" aria-describedby="bits-note">
+      <div class="ticks" aria-hidden="true"><span>2.05</span><span>2.22</span><span>2.38</span><span>3.05</span><span>4.04</span></div>
+      <p class="control-note" id="bits-note"><span id="bits-config">3 bits in every layer: the file the extension loads.</span> Median pointer gap from fp32: <span id="bits-px">2.24 px</span>. <span id="bits-changed">0 of 32 closed-loop episodes end differently from fp32.</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="sec speed" id="speed" aria-labelledby="speed-h">
+  <div class="col">
+    <h2 id="speed-h" data-in>One step: 437 ms</h2>
+    <p class="lead" data-in style="--i:1">Median GPU profile on an Apple M2 Max with f16 weights. The goal is 133 ms, so that one step fits in its four 33 ms rows of actions; this build is 3.3 times slower.</p>
+    <dl class="figures stages" data-in style="--i:2">
+      <div><dt>7 ms</dt><dd>The host lays out the token rows, and the GPU resizes both frames.</dd></div>
+      <div><dt>94 ms</dt><dd>The vision tower encodes the two frames, taken 200 ms apart.
+        <span class="frames"><img src="img/frame-earlier.webp" width="400" height="250" alt="Captured frame of the shop page with the arrow at the centre." loading="lazy"><img src="img/frame-newest.webp" width="400" height="250" alt="A later frame: the arrow has moved toward the products." loading="lazy"></span></dd></div>
+      <div><dt>87 ms</dt><dd>It encodes the fovea: a 224 px crop at the cursor, drawn at 672 px.
+        <img class="fovea" src="img/fovea.webp" width="336" height="336" alt="The fovea: a square of the frame around the cursor, enlarged." loading="lazy"></dd></div>
+      <div><dt>245 ms</dt><dd>24 decoder layers and four heads return four rows of mouse actions.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec checks" id="checks" aria-labelledby="checks-h">
+  <h2 class="col stepped" id="checks-h" data-in><span>Checked</span><span>against fp32</span></h2>
+  <div class="table-wrap" data-in style="--i:1">
+    <table>
+      <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Compared with</th></tr></thead>
+      <tbody>
+        <tr><td>Test targets hit from the page centre</td><td>15 of 16</td><td>the fp32 reference: 13 of 16</td></tr>
+        <tr><td>Pointer gap of this WebGPU runtime, f16 weights</td><td>0.02 px</td><td>the MLX fp32 reference, same inputs</td></tr>
+        <tr><td>Largest pointer gap of the 3-bit weights</td><td>0.16 px</td><td>f16 weights on the same steps</td></tr>
+        <tr><td>Largest pixel error of the GPU resize</td><td>1 of 255</td><td>0.07 % of the values differ</td></tr>
+        <tr><td>Episodes that end differently with JPEG q50 frames</td><td>1 of 48</td><td>near-lossless frames</td></tr>
+        <tr><td>Clicks with raw tab frames</td><td>15 of 16 within 1 px</td><td>the JPEG q50 screencast; the other click is 7 px away, in the same target</td></tr>
+        <tr><td>Pixels of the resting mouse left after the arrow is drawn</td><td>0</td><td>4 page colours, 1× and 2×: at rest, pressed, after a click, eyes at both ends</td></tr>
+        <tr><td>Model frames painted before the mouse was back at rest</td><td>0 of 58</td><td>all frames of the 16 tasks, mouse and lock on</td></tr>
+        <tr><td>Two-line runs with both clicks in their targets</td><td>3 of 3</td><td>2 of 3 with the test wording; the cart line needed its visible name</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec cta" id="install" aria-labelledby="install-h">
+  <div class="col">
+    <h2 class="sr-only" id="install-h">Install</h2>
+    <p class="cta-line" data-in>Build it from source, load it unpacked, and give it one instruction.</p>
+    <div class="cta-actions" data-in style="--i:1">
+      <a class="btn" href="https://github.com/iamwavecut/Dexterity">Get the source</a>
+      <a class="text-link" href="https://github.com/iamwavecut/Dexterity/blob/main/research/README.md">Read the report</a>
+    </div>
   </div>
 </section>
 
 </main>
 
 <footer class="foot">
-  <p class="sr-only">Dexterity</p>
-  <div class="mark-row" aria-hidden="true">
-    <svg class="mark-arrow" viewBox="0 0 12 20" preserveAspectRatio="xMinYMax meet"><polygon points="0,0 0,17 4,13 7,20 9,19 6,12 12,12"/></svg>
-    <span style="--h:0.92">D</span><span style="--h:0.70">E</span><span style="--h:1">X</span><span style="--h:0.64">T</span><span style="--h:0.84">E</span><i class="mark-break"></i><span style="--h:0.60">R</span><span style="--h:0.96">I</span><span style="--h:0.74">T</span><span style="--h:0.88">Y</span>
-  </div>
-  <div class="foot-grid">
-    <div class="foot-col">
-      <p class="foot-h">Project</p>
-      <ul>
-        <li><a href="https://github.com/iamwavecut/Dexterity/blob/main/research/README.md">Research report</a></li>
-        <li><a href="https://github.com/iamwavecut/Dexterity/tree/main/extension">Extension</a></li>
-        <li><a href="https://github.com/iamwavecut/Dexterity/tree/main/runtime/src">WebGPU runtime</a></li>
-        <li><a href="https://github.com/iamwavecut/Dexterity/tree/main/tools">Export tools</a></li>
-      </ul>
-    </div>
-    <div class="foot-col">
-      <p class="foot-h">Model</p>
-      <ul>
-        <li><a href="https://huggingface.co/SteelmanLabs/Dexter-1-0.8B">Dexter-1-0.8B</a></li>
-        <li><a href="https://github.com/Steelman-Labs/dexter">Steelman-Labs/dexter</a></li>
-        <li><a href="https://huggingface.co/Hcompany/Holo-3.1-0.8B">Holo-3.1-0.8B</a></li>
-      </ul>
-    </div>
-    <div class="foot-col">
-      <p class="foot-h">Methods</p>
-      <ul>
-        <li><a href="https://arxiv.org/abs/2406.11235">QTIP trellis coding</a></li>
-        <li><a href="https://arxiv.org/abs/2307.13304">QuIP and LDLQ</a></li>
-        <li><a href="https://www.w3.org/TR/webgpu/">WebGPU</a></li>
-      </ul>
-    </div>
-    <div class="foot-col">
-      <p class="foot-h">Chrome</p>
-      <ul>
-        <li><a href="https://developer.chrome.com/docs/extensions/reference/api/debugger">chrome.debugger</a></li>
-        <li><a href="https://developer.chrome.com/docs/extensions/reference/api/offscreen">chrome.offscreen</a></li>
-        <li><a href="https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-startScreencast">Page.startScreencast</a></li>
-      </ul>
-    </div>
-    <div class="foot-notes">
-      <p>Tested on macOS arm64 in Chrome for Testing 151. On Linux arm64 the GPU kernels pass under SwiftShader; Windows is not tested yet.</p>
-      <p>Dexter-1 is by Steelman Labs, under Apache 2.0. This project is not affiliated with Steelman Labs.</p>
-    </div>
-  </div>
-  <div class="foot-last">
-    <p>Dexterity, 2026. A research prototype.</p>
-    <a class="btn btn-small bite-btn" href="#top">Back to top</a>
-  </div>
+  <p class="foot-what">Dexterity, a research prototype</p>
+  <ul class="foot-links">
+    <li><a href="https://github.com/iamwavecut/Dexterity/blob/main/research/README.md">Report</a></li>
+    <li><a href="https://github.com/iamwavecut/Dexterity/tree/main/extension">Extension</a></li>
+    <li><a href="https://github.com/iamwavecut/Dexterity/tree/main/runtime/src">Runtime</a></li>
+    <li><a href="https://steelmanlabs.com/blog/dexter-1-08b">Dexter-1</a></li>
+    <li><a href="privacy.html">Privacy</a></li>
+  </ul>
+  <p class="foot-legal">2026 · Apache 2.0 · not affiliated with Steelman Labs</p>
 </footer>
 
 </body>
