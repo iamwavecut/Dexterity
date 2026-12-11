@@ -9,13 +9,14 @@ Status: research prototype. One step takes 437 ms on an Apple M2 Max; the target
 
 ## Install
 
-- Chrome Web Store: [Dexterity](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml). Version 0.1.0 is in review; until Google approves it, the store page stays empty.
-- ZIP of the same package: [dexterity-0.1.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.0.zip) (2.9 MB).
-  1. Unzip it and keep the folder: Chrome loads the extension from it.
-  2. Open `chrome://extensions` and turn on Developer mode.
-  3. Click "Load unpacked" and choose the unzipped folder, the one with `manifest.json` in it.
+- Chrome Web Store: [Dexterity](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml). Version 0.1.0 is in review, which can take days or weeks; until Google approves it, the store page stays empty.
+- ZIP of the same package: [dexterity-0.1.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.0.zip) (2.9 MB). The site has the same steps: [Install from the ZIP](https://iamwavecut.github.io/Dexterity/#zip).
+  1. Open `chrome://extensions` and turn on Developer mode.
+  2. Drag the ZIP onto that page. Chrome unpacks it and adds Dexterity.
 
-  A ZIP install does not update itself: for a new version, replace the folder and click the reload arrow on the extension's card. Chrome on Windows and macOS takes extensions from outside the Web Store only as an unpacked folder, so there is no `.crx` file.
+  Another way: unzip the file, click "Load unpacked" and choose the folder with `manifest.json` in it. Keep that folder: Chrome loads the extension from it.
+
+  A ZIP install does not update itself. For a new version, remove Dexterity in `chrome://extensions` and drop the new ZIP; the panel then downloads the model again. For an unpacked folder, replace the folder and click the reload arrow on the extension's card. Chrome on Windows and macOS takes extensions from outside the Web Store only unpacked, so there is no `.crx` file.
 - From source: see [Run it](#run-it).
 
 ## Layout
