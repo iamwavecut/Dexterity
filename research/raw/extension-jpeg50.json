@@ -1,0 +1,870 @@
+{
+ "weights": ".cache/model/dexter-tcq3.bin",
+ "capture": "cdp",
+ "endRule": "release",
+ "tasks": [
+  {
+   "task": 0,
+   "scene": "login",
+   "instruction": "Click the Sign in button",
+   "box": [
+    487,
+    368,
+    306,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    640,
+    384,
+    1
+   ],
+   "steps": 1,
+   "stepMs": [
+    880
+   ],
+   "medianMs": 880,
+   "hostMs": [
+    19.1
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    2
+   ],
+   "pointers": [
+    [
+     0.5001,
+     0.4798
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Sign in\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":1,\"medianMs\":880,\"frames\":1,\"seconds\":0.9}"
+   ]
+  },
+  {
+   "task": 1,
+   "scene": "login",
+   "instruction": "Click the email address field",
+   "box": [
+    487,
+    219,
+    306,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    635,
+    235,
+    1
+   ],
+   "steps": 1,
+   "stepMs": [
+    1008
+   ],
+   "medianMs": 1008,
+   "hostMs": [
+    4.2
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    2
+   ],
+   "pointers": [
+    [
+     0.4962,
+     0.2936
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Sign in\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":1,\"medianMs\":1008,\"frames\":3,\"seconds\":1.1}"
+   ]
+  },
+  {
+   "task": 2,
+   "scene": "dialog",
+   "instruction": "Cancel the deletion",
+   "box": [
+    648,
+    426,
+    74,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    684,
+    442,
+    1
+   ],
+   "steps": 1,
+   "stepMs": [
+    1034
+   ],
+   "medianMs": 1034,
+   "hostMs": [
+    16.1
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    2
+   ],
+   "pointers": [
+    [
+     0.5341,
+     0.5525
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Delete project\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":1,\"medianMs\":1034,\"frames\":2,\"seconds\":1.1}"
+   ]
+  },
+  {
+   "task": 3,
+   "scene": "dialog",
+   "instruction": "Delete the project",
+   "box": [
+    732,
+    426,
+    121,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    789,
+    442,
+    1
+   ],
+   "steps": 1,
+   "stepMs": [
+    956
+   ],
+   "medianMs": 956,
+   "hostMs": [
+    1.8
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    2
+   ],
+   "pointers": [
+    [
+     0.6162,
+     0.5531
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Delete project\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":1,\"medianMs\":956,\"frames\":3,\"seconds\":1}"
+   ]
+  },
+  {
+   "task": 4,
+   "scene": "menu",
+   "instruction": "Switch to full screen",
+   "box": [
+    113,
+    209,
+    186,
+    29
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    201,
+    222,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    911,
+    932
+   ],
+   "medianMs": 932,
+   "hostMs": [
+    10,
+    6.4
+   ],
+   "lastStatus": [
+    0.999,
+    0,
+    0
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.2026,
+     0.3117
+    ],
+    [
+     0.1573,
+     0.2775
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Editor\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":932,\"frames\":4,\"seconds\":2}"
+   ]
+  },
+  {
+   "task": 5,
+   "scene": "menu",
+   "instruction": "Open the Help menu",
+   "box": [
+    333,
+    2,
+    50,
+    25
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 0,
+   "click": [
+    353,
+    30,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    1012,
+    925
+   ],
+   "medianMs": 1012,
+   "hostMs": [
+    2.2,
+    1.8
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.3597,
+     0.2032
+    ],
+    [
+     0.276,
+     0.0375
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Editor\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":1012,\"frames\":4,\"seconds\":2.1}"
+   ]
+  },
+  {
+   "task": 6,
+   "scene": "settings",
+   "instruction": "Turn on the weekly usage summary email",
+   "box": [
+    257,
+    158,
+    13,
+    13
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    264,
+    164,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    922,
+    980
+   ],
+   "medianMs": 980,
+   "hostMs": [
+    9.4,
+    2
+   ],
+   "lastStatus": [
+    0.999,
+    0.001,
+    0
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.2159,
+     0.2245
+    ],
+    [
+     0.2059,
+     0.2054
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Settings\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":980,\"frames\":5,\"seconds\":2}"
+   ]
+  },
+  {
+   "task": 7,
+   "scene": "settings",
+   "instruction": "Save the notification settings",
+   "box": [
+    253,
+    315,
+    120,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    312,
+    333,
+    1
+   ],
+   "steps": 1,
+   "stepMs": [
+    930
+   ],
+   "medianMs": 930,
+   "hostMs": [
+    1.8
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    2
+   ],
+   "pointers": [
+    [
+     0.2434,
+     0.4167
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Settings\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":1,\"medianMs\":930,\"frames\":2,\"seconds\":1}"
+   ]
+  },
+  {
+   "task": 8,
+   "scene": "shop",
+   "instruction": "Add the hiking boots to the cart",
+   "box": [
+    352,
+    290,
+    102,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    402,
+    309,
+    1
+   ],
+   "steps": 1,
+   "stepMs": [
+    987
+   ],
+   "medianMs": 987,
+   "hostMs": [
+    1.6
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    2
+   ],
+   "pointers": [
+    [
+     0.3144,
+     0.3858
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Shop\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":1,\"medianMs\":987,\"frames\":3,\"seconds\":1}"
+   ]
+  },
+  {
+   "task": 9,
+   "scene": "shop",
+   "instruction": "Open the shopping cart",
+   "box": [
+    1214,
+    16,
+    50,
+    17
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    1235,
+    26,
+    1
+   ],
+   "steps": 3,
+   "stepMs": [
+    915,
+    908,
+    1037
+   ],
+   "medianMs": 915,
+   "hostMs": [
+    1.5,
+    8.2,
+    2.2
+   ],
+   "lastStatus": [
+    0.458,
+    0.54,
+    0.002
+   ],
+   "gestures": [
+    0,
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.7324,
+     0.2476
+    ],
+    [
+     0.9649,
+     0.0372
+    ],
+    [
+     0.965,
+     0.0329
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Shop\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":3,\"medianMs\":915,\"frames\":5,\"seconds\":3.1}"
+   ]
+  },
+  {
+   "task": 10,
+   "scene": "files",
+   "instruction": "Open roadmap.pdf",
+   "box": [
+    16,
+    215,
+    644,
+    39
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    80,
+    237,
+    1
+   ],
+   "steps": 3,
+   "stepMs": [
+    1730,
+    1595,
+    1592
+   ],
+   "medianMs": 1595,
+   "hostMs": [
+    11.4,
+    1.7,
+    1.5
+   ],
+   "lastStatus": [
+    0.999,
+    0.001,
+    0
+   ],
+   "gestures": [
+    0,
+    0,
+    3
+   ],
+   "pointers": [
+    [
+     0.1877,
+     0.3354
+    ],
+    [
+     0.0674,
+     0.301
+    ],
+    [
+     0.0622,
+     0.2957
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Files\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":3,\"medianMs\":1595,\"frames\":4,\"seconds\":5.2}"
+   ]
+  },
+  {
+   "task": 11,
+   "scene": "files",
+   "instruction": "Create a new folder",
+   "box": [
+    1070,
+    9,
+    100,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    1119,
+    36,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    1673,
+    1541
+   ],
+   "medianMs": 1673,
+   "hostMs": [
+    9.6,
+    2.9
+   ],
+   "lastStatus": [
+    0.993,
+    0.004,
+    0.003
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.7341,
+     0.2113
+    ],
+    [
+     0.8743,
+     0.0446
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Files\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":1673,\"frames\":3,\"seconds\":3.4}"
+   ]
+  },
+  {
+   "task": 12,
+   "scene": "calendar",
+   "instruction": "Go to the next month",
+   "box": [
+    245,
+    9,
+    36,
+    31
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    255,
+    30,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    1770,
+    1685
+   ],
+   "medianMs": 1770,
+   "hostMs": [
+    9.8,
+    7.8
+   ],
+   "lastStatus": [
+    1,
+    0,
+    0
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.3158,
+     0.2047
+    ],
+    [
+     0.1989,
+     0.0381
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Calendar\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":1770,\"frames\":2,\"seconds\":3.6}"
+   ]
+  },
+  {
+   "task": 13,
+   "scene": "calendar",
+   "instruction": "Open the Dentist appointment",
+   "box": [
+    18,
+    329,
+    167,
+    19
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    102,
+    338,
+    1
+   ],
+   "steps": 3,
+   "stepMs": [
+    1700,
+    1610,
+    1668
+   ],
+   "medianMs": 1668,
+   "hostMs": [
+    2.5,
+    1.5,
+    1.8
+   ],
+   "lastStatus": [
+    0.76,
+    0.236,
+    0.004
+   ],
+   "gestures": [
+    0,
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.152,
+     0.43
+    ],
+    [
+     0.085,
+     0.4213
+    ],
+    [
+     0.0798,
+     0.4231
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Calendar\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":3,\"medianMs\":1668,\"frames\":5,\"seconds\":5.3}"
+   ]
+  },
+  {
+   "task": 14,
+   "scene": "search",
+   "instruction": "Open the Greenway del Lago di Como result",
+   "box": [
+    160,
+    204,
+    225,
+    21
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    288,
+    219,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    1674,
+    1615
+   ],
+   "medianMs": 1674,
+   "hostMs": [
+    9.9,
+    1.6
+   ],
+   "lastStatus": [
+    0.955,
+    0.045,
+    0
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.2282,
+     0.2773
+    ],
+    [
+     0.2247,
+     0.274
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Search\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":1674,\"frames\":3,\"seconds\":3.5}"
+   ]
+  },
+  {
+   "task": 15,
+   "scene": "search",
+   "instruction": "Go to the next page of results",
+   "box": [
+    160,
+    308,
+    76,
+    17
+   ],
+   "started": "ok",
+   "reason": "clicked (button released)",
+   "clicked": true,
+   "hit": 1,
+   "click": [
+    197,
+    317,
+    1
+   ],
+   "steps": 2,
+   "stepMs": [
+    1688,
+    1588
+   ],
+   "medianMs": 1688,
+   "hostMs": [
+    11.3,
+    6.2
+   ],
+   "lastStatus": [
+    0.99,
+    0.01,
+    0
+   ],
+   "gestures": [
+    0,
+    2
+   ],
+   "pointers": [
+    [
+     0.1625,
+     0.4057
+    ],
+    [
+     0.1541,
+     0.3966
+    ]
+   ],
+   "logs": [
+    "tab 2101583305 \"Search\" 1280x800 css px (dpr 1), capture cdp",
+    "first frame 1280x800, viewport 1280x800",
+    "ended: clicked (button released); {\"reason\":\"clicked (button released)\",\"steps\":2,\"medianMs\":1688,\"frames\":3,\"seconds\":3.5}"
+   ]
+  }
+ ],
+ "store": "kept",
+ "load": {
+  "ok": true,
+  "ms": 1226,
+  "wallMs": 1237,
+  "event": {
+   "to": "panel",
+   "type": "loaded",
+   "ms": 1226,
+   "half": true,
+   "adapter": "metal-3",
+   "gpuMB": 1431
+  }
+ },
+ "summary": {
+  "tasks": 16,
+  "hit": 15,
+  "clicked": 16,
+  "medianStepMs": 1037
+ }
+}
