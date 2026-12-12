@@ -1,7 +1,7 @@
 // The person's data: settings, saved command lists and the run history. They live in
-// chrome.storage.local. With sync on, they also go to chrome.storage.sync, which Chrome keeps in the
+// B.storage.local. With sync on, they also go to B.storage.sync, which Chrome keeps in the
 // person's Google account when Chrome sync is on, and other browsers of that account bring them back.
-// chrome.storage.sync holds at most 100 KB and 8 KB per item, so it gets one item per setting set,
+// B.storage.sync holds at most 100 KB and 8 KB per item, so it gets one item per setting set,
 // per saved list and per run, and only the newest SYNC_RUNS runs.
 //
 // local: settings { ...DEFAULTS, updatedAt }, scenarios [{ name, lines, updatedAt }],
@@ -10,12 +10,13 @@
 // run: { id, at (epoch ms), url, title, lines: [text], done (lines finished), reason, steps,
 //        seconds, medianMs }
 
+const B = globalThis.browser ?? globalThis.chrome;
 export const DEFAULTS = {
   cursor: 'dexter', theme: 'pink', size: 2.5, motion: 'smooth', inference: 'full', endRule: 'release', lock: true,
   capture: 'tab', frames: 'jpeg50', maxSeconds: 30, keepHistory: true, sync: false,
 };
 const KEEP_RUNS = 300, SYNC_RUNS = 60, MAX_LINE = 300;
-const local = chrome.storage.local, sync = chrome.storage.sync;
+const local = B.storage.local, sync = B.storage.sync;
 
 // settings saved before there was one 'settings' item
 const OLD_KEYS = ['endRule', 'cursor', 'motion', 'lock', 'capture', 'frames', 'maxSeconds', 'theme'];

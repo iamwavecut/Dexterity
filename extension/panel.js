@@ -7,10 +7,11 @@ import { scriptLine } from './lines.js';
 import { DANCES } from './fun.js';
 import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
 import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
+const B = globalThis.browser ?? globalThis.chrome;
 
 const GESTURES = ['up', 'hold', 'click', 'double click', 'right click', 'scroll up', 'scroll down'];
 const $ = id => document.getElementById(id);
-const send = msg => chrome.runtime.sendMessage(msg);
+const send = msg => B.runtime.sendMessage(msg);
 let running = false, loaded = false;
 let settings = { ...DEFAULTS };
 
@@ -279,7 +280,7 @@ $('delete-yes').onclick = async () => {
 
 // ---------- Commands ----------
 const box = $('instruction');
-const saveText = () => chrome.storage.local.set({ instruction: box.value });
+const saveText = () => B.storage.local.set({ instruction: box.value });
 box.addEventListener('change', saveText);
 // replace the selection (keeps the textarea's undo history), then select the first "…" after it
 function insert(text, from = box.selectionStart, to = box.selectionEnd) {
@@ -374,7 +375,7 @@ $('start').onclick = async () => {
   const lines = linesOf(box.value);
   if (!lines.length) { log('enter a command first'); return; }
   const instructions = lines.map(text => ({ text, endRule: endRuleFor(text, settings.endRule) }));
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const [tab] = await B.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab) { log('no active tab'); return; }
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
@@ -417,7 +418,7 @@ $('clear-history').onclick = async () => { await clearHistory(); renderHistory()
 
 // ---------- Messages ----------
 globalThis.events = []; // read by bench/extension-test.mjs
-chrome.runtime.onMessage.addListener(msg => {
+B.runtime.onMessage.addListener(msg => {
   if (msg.to !== 'panel') return;
   globalThis.events.push(msg.type === 'preview' ? { type: 'preview' } : msg);
   if (msg.type === 'model-frames') return;
@@ -459,7 +460,7 @@ chrome.runtime.onMessage.addListener(msg => {
   }
 });
 // the service worker writes the history; another browser's sync may change the data
-chrome.storage.onChanged.addListener(async (changes, area) => {
+B.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local') return;
   if (changes.history && !$('history').hidden) renderHistory();
   if (changes.scenarios) { saved = changes.scenarios.newValue || []; fillScenarios(); }
@@ -471,7 +472,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   await pull().catch(() => {});
   applySettings(await loadSettings());
   saved = await loadScenarios(); fillScenarios();
-  const text = (await chrome.storage.local.get('instruction')).instruction;
+  const text = (await B.storage.local.get('instruction')).instruction;
   if (text != null) box.value = text;
   $('url').value = MODEL.url;
   const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);

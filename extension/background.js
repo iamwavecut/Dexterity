@@ -6,6 +6,7 @@
 import { addRun, pull, onSyncChanged } from './data.js';
 import { keysOf, keyEvents, WHEEL_LINE_PX } from './lines.js';
 import { pickDance } from './fun.js';
+const B = globalThis.browser ?? globalThis.chrome;
 
 const LINE_PX = 40; // CSS pixels per scroll tick (one wheel line)
 // the reasons with which the last line of a run ends done; the ends that make the mouse facepalm
@@ -25,12 +26,19 @@ const CURSORS = ['dexter', 'arrow', 'hidden'];
 const TINT = { color: [232, 80, 143], stops: [[0, 0.38], [6, 0.24], [14, 0.1], [24, 0.03], [32, 0]] };
 let run = null; // { tabId, capture, cursor, lock, mouse, queue, record, show, pointer }
 
-chrome.runtime.onInstalled.addListener(() => chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
-chrome.runtime.onStartup.addListener(() => chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
-chrome.runtime.onStartup.addListener(() => pull().catch(() => {}));
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'sync') onSyncChanged(changes).catch(() => {}); });
+if (B.sidePanel?.setPanelBehavior) {
+  B.runtime.onInstalled.addListener(() => B.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
+  B.runtime.onStartup.addListener(() => B.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
+} else if (B.sidebarAction) {
+  // Firefox: open the sidebar when the toolbar button is clicked
+  const toggleSidebar = () => { if (B.sidebarAction.open) B.sidebarAction.open(); };
+  B.action?.onClicked?.addListener(toggleSidebar);
+  B.browserAction?.onClicked?.addListener(toggleSidebar);
+}
+B.runtime.onStartup.addListener(() => pull().catch(() => {}));
+B.storage.onChanged.addListener((changes, area) => { if (area === 'sync') onSyncChanged(changes).catch(() => {}); });
 
-const post = msg => chrome.runtime.sendMessage(msg).catch(() => {});
+const post = msg => B.runtime.sendMessage(msg).catch(() => {});
 const log = text => post({ to: 'panel', type: 'log', text });
 
 // The toolbar icon blinks now and then while a run goes on, as the mouse does (icons/: made by
@@ -39,25 +47,26 @@ const ICON = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' }, ICON_BLINK = 
 let blinkTimer = 0;
 function blinkIcon(on) {
   clearTimeout(blinkTimer); blinkTimer = 0;
-  if (!on) { chrome.action.setIcon({ path: ICON }).catch(() => {}); return; }
+  if (!on) { (B.action?.setIcon || B.browserAction?.setIcon)?.({ path: ICON }).catch(() => {}); return; }
   const next = () => {
     blinkTimer = setTimeout(() => {
-      chrome.action.setIcon({ path: ICON_BLINK }).catch(() => {});
-      blinkTimer = setTimeout(() => { chrome.action.setIcon({ path: ICON }).catch(() => {}); next(); }, 160);
+      (B.action?.setIcon || B.browserAction?.setIcon)?.({ path: ICON_BLINK }).catch(() => {});
+      blinkTimer = setTimeout(() => { (B.action?.setIcon || B.browserAction?.setIcon)?.({ path: ICON }).catch(() => {}); next(); }, 160);
     }, 2500 + Math.random() * 2500);
   };
   next();
 }
 
 async function ensureOffscreen() {
-  if (await chrome.offscreen.hasDocument?.()) return;
-  await chrome.offscreen.createDocument({
+  if (!B.offscreen?.createDocument) throw new Error('This build needs the offscreen document API (Chrome). On Firefox this is not available yet.');
+  if (await B.offscreen.hasDocument?.()) return;
+  await B.offscreen.createDocument({
     url: 'offscreen.html', reasons: ['USER_MEDIA', 'WORKERS'],
     justification: 'Runs the Dexter-1 model on WebGPU and reads the captured tab video.',
   });
 }
 
-const cdp = (method, params = {}) => chrome.debugger.sendCommand({ tabId: run.tabId }, method, params);
+const cdp = (method, params = {}) => B.debugger.sendCommand({ tabId: run.tabId }, method, params);
 
 // A locked tab ignores all input, the person's and ours (Input.setIgnoreInputEvents), so the lock
 // opens only while our events go out.
@@ -106,7 +115,7 @@ function applyMouse(c) {
     if (run.cursor !== 'hidden') {
       const press = c.left && !m.left ? 'left' : c.right && !m.right ? 'right' : null;
       const release = !c.left && m.left ? 'left' : !c.right && m.right ? 'right' : null;
-      chrome.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', x: c.x, y: c.y, until: c.until, rest: c.rest, popUntil: c.popUntil, burstUntil: c.burstUntil, press, release, glide: !!c.glide }).catch(() => {});
+      B.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', x: c.x, y: c.y, until: c.until, rest: c.rest, popUntil: c.popUntil, burstUntil: c.burstUntil, press, release, glide: !!c.glide }).catch(() => {});
     }
     run.pointer = [c.x, c.y];
     const held = m.left ? 'left' : m.right ? 'right' : 'none';
@@ -143,14 +152,15 @@ const FRAME_FORMATS = { jpeg50: { format: 'jpeg', quality: 50, mime: 'image/jpeg
 async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', inference = 'full', lock = true, debugFrames = false }) {
   if (run) throw new Error('a run is already active');
   if (!CURSORS.includes(cursor)) throw new Error(`cursor must be one of ${CURSORS.join(', ')}`);
-  const tab = await chrome.tabs.get(tabId);
+  const tab = await B.tabs.get(tabId);
   const fmt = FRAME_FORMATS[frames] || FRAME_FORMATS.jpeg50;
   const lines = (instructions?.length ? instructions.map(i => i.text) : [instruction]).filter(Boolean);
   // the entry of the run history (data.js); the offscreen document's messages fill in the rest
   const record = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), url: tab.url || '', title: tab.title || '', lines, done: 0 };
   run = { tabId, capture, cursor, lock, mime: fmt.mime, mouse: { left: false, right: false }, queue: Promise.resolve(), record };
   try {
-    await chrome.debugger.attach({ tabId }, '1.3');
+    if (!B.debugger?.attach) throw new Error('This build needs the debugger API to control the tab (Chrome). Firefox does not expose trusted input to extensions yet; see issue #7.');
+    await B.debugger.attach({ tabId }, '1.3');
     // attaching shows the "started debugging" bar, which shrinks the view: wait until the size holds
     if (lock) await cdp('Input.setIgnoreInputEvents', { ignore: true });
     const measure = async () => JSON.parse((await cdp('Runtime.evaluate', { expression: 'JSON.stringify([innerWidth, innerHeight, devicePixelRatio])', returnByValue: true })).result.value);
@@ -164,13 +174,16 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
       [width, height, dpr] = [w, h, d];
     }
     const overlay = cursor !== 'hidden' || lock;
-    if (overlay) for (const file of OVERLAY_FILES) await chrome.scripting.executeScript({ target: { tabId }, files: [file] });
+    if (overlay) for (const file of OVERLAY_FILES) await B.scripting.executeScript({ target: { tabId }, files: [file] });
     await ensureOffscreen();
     let streamId = null;
     if (capture === 'tab') {
       // raw frames, nothing encodes or decodes them; needs the extension to be invoked on this tab
       // (the toolbar icon that opens the side panel); fall back to the screencast
-      try { streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }); }
+      try {
+        if (!B.tabCapture?.getMediaStreamId) throw new Error('tabCapture API is not available');
+        streamId = await B.tabCapture.getMediaStreamId({ targetTabId: tabId });
+      }
       catch (e) { log(`tab video unavailable (${e.message || e}); using the CDP screencast`); capture = run.capture = 'cdp'; }
     }
     // Page events tell when a new document replaces the overlay (see reshow)
@@ -184,10 +197,10 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     // and removes the tint.
     const startXY = [Math.round(width / 2), Math.round(height / 2)];
     const tint = lock ? TINT : null;
-    const shown = overlay ? await chrome.tabs.sendMessage(tabId, { type: 'dexter-cursor', mode: cursor === 'hidden' ? 'none' : cursor, theme, size, x: startXY[0], y: startXY[1], tint }).catch(() => null) : null;
+    const shown = overlay ? await B.tabs.sendMessage(tabId, { type: 'dexter-cursor', mode: cursor === 'hidden' ? 'none' : cursor, theme, size, x: startXY[0], y: startXY[1], tint }).catch(() => null) : null;
     if (tint && !shown?.view) log('the tint did not show (no overlay in this page)');
     if (overlay) Object.assign(run, { show: { mode: cursor === 'hidden' ? 'none' : cursor, theme, size, tint: shown?.view ? tint : null }, pointer: startXY });
-    const answer = await chrome.runtime.sendMessage({ to: 'offscreen', type: 'run', instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
+    const answer = await B.runtime.sendMessage({ to: 'offscreen', type: 'run', instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
     if (!answer?.ok) throw new Error(answer?.error || 'the offscreen document did not answer');
     blinkIcon(true);
   } catch (e) {
@@ -212,9 +225,9 @@ async function cleanup(reason) {
     // the mouse dances (or facepalms) where it stopped, then fades; an arrow stays a moment after a
     // click, so the person sees where it clicked
     const now = Date.now();
-    if (cursor === 'dexter' && (ok || failed)) chrome.tabs.sendMessage(tabId, { type: 'dexter-cursor', pose: { clip: dance || 'facepalm', from: now, until: now + (ok ? END_DANCE_MS : END_FACEPALM_MS), then: 'hide' } }).catch(() => {});
-    else chrome.tabs.sendMessage(tabId, { type: 'dexter-cursor', hide: true, linger: /^clicked/.test(reason) ? 1500 : 0 }).catch(() => {});
-    await chrome.debugger.detach({ tabId }).catch(() => {});
+    if (cursor === 'dexter' && (ok || failed)) B.tabs.sendMessage(tabId, { type: 'dexter-cursor', pose: { clip: dance || 'facepalm', from: now, until: now + (ok ? END_DANCE_MS : END_FACEPALM_MS), then: 'hide' } }).catch(() => {});
+    else B.tabs.sendMessage(tabId, { type: 'dexter-cursor', hide: true, linger: /^clicked/.test(reason) ? 1500 : 0 }).catch(() => {});
+    await B.debugger.detach({ tabId }).catch(() => {});
     const record = run.record;
     run = null;
     if (record) addRun({ ...record, reason, done: LINE_DONE.test(reason) ? record.lines.length : record.done }).catch(e => log(`history: ${e.message || e}`));
@@ -229,18 +242,18 @@ async function reshow() {
   const r = run;
   if (!r?.show) return;
   try {
-    for (const file of OVERLAY_FILES) await chrome.scripting.executeScript({ target: { tabId: r.tabId }, files: [file] });
+    for (const file of OVERLAY_FILES) await B.scripting.executeScript({ target: { tabId: r.tabId }, files: [file] });
     if (run !== r) return;
-    const shown = await chrome.tabs.sendMessage(r.tabId, { type: 'dexter-cursor', ...r.show, x: r.pointer[0], y: r.pointer[1] });
+    const shown = await B.tabs.sendMessage(r.tabId, { type: 'dexter-cursor', ...r.show, x: r.pointer[0], y: r.pointer[1] });
     if (shown?.view) post({ to: 'offscreen', type: 'view', ...shown.view });
     log('new page: the overlay is back');
   } catch (e) { log(`new page: no overlay (${e.message || e})`); }
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+if (B.debugger?.onEvent) B.debugger.onEvent.addListener((source, method, params) => {
   if (!run || source.tabId !== run.tabId) return;
   if (method === 'Page.screencastFrame') {
-    chrome.debugger.sendCommand(source, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+    B.debugger.sendCommand(source, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
     post({ to: 'offscreen', type: 'frame', data: params.data, mime: run.mime, time: params.metadata?.timestamp });
   } else if (method === 'Page.frameNavigated' && !params.frame.parentId) {
     if (run.show?.tint) post({ to: 'offscreen', type: 'view', w: 0, h: 0, at: Date.now() });
@@ -248,7 +261,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   } else if (method === 'Page.domContentEventFired') reshow();
 });
 
-chrome.debugger.onDetach.addListener((source, reason) => {
+if (B.debugger?.onDetach) B.debugger.onDetach.addListener((source, reason) => {
   if (run && source.tabId === run.tabId) {
     blinkIcon(false);
     post({ to: 'offscreen', type: 'stop', reason: `debugger detached: ${reason}` });
@@ -257,7 +270,7 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+B.runtime.onMessage.addListener((msg, sender, reply) => {
   // the offscreen document's reports to the panel also fill in the history entry of the run
   if (msg.to === 'panel' && run?.record) {
     if (msg.type === 'instruction') run.record.done = msg.index;
@@ -277,13 +290,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const r = run;
     (msg.clip === 'pick' ? pickDance() : Promise.resolve(msg.clip)).then(clip => {
       if (run !== r) return;
-      if (r.cursor === 'dexter') chrome.tabs.sendMessage(r.tabId, { type: 'dexter-cursor', pose: { clip, from: msg.from, until: msg.until, then: 'cursor' } }).catch(() => {});
+      if (r.cursor === 'dexter') B.tabs.sendMessage(r.tabId, { type: 'dexter-cursor', pose: { clip, from: msg.from, until: msg.until, then: 'cursor' } }).catch(() => {});
       post({ to: 'panel', type: 'pose', clip, ms: msg.until - msg.from });
     });
     return;
   }
-  if (msg.type === 'path' && run) { if (run.cursor === 'dexter') chrome.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', path: msg.path, cut: msg.cut }).catch(() => {}); return; }
-  if (msg.type === 'theme') { if (run && run.cursor === 'dexter') chrome.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', theme: msg.theme, size: msg.size }).catch(() => {}); return; }
+  if (msg.type === 'path' && run) { if (run.cursor === 'dexter') B.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', path: msg.path, cut: msg.cut }).catch(() => {}); return; }
+  if (msg.type === 'theme') { if (run && run.cursor === 'dexter') B.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', theme: msg.theme, size: msg.size }).catch(() => {}); return; }
   if (msg.type === 'ended') { cleanup(msg.reason); return; }
   if (msg.type === 'ensure-offscreen') { ensureOffscreen().then(() => reply({ ok: true }), e => reply({ ok: false, error: String(e) })); return true; }
   if (msg.type === 'state') { reply({ running: !!run, tabId: run?.tabId ?? null }); return; }

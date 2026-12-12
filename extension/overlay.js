@@ -18,6 +18,7 @@
 // Tint: four edge gradients of one colour with a known alpha profile. The offscreen document removes
 // them from the model frames ((frame - colour * a) / (1 - a)); it needs the size of the layout
 // viewport that the strips cover, so the overlay reports it.
+const B = globalThis.browser ?? globalThis.chrome;
 (() => {
   if (window.__dexterityOverlay) return;
   window.__dexterityOverlay = true;
@@ -155,13 +156,13 @@
     const v = view();
     if (`${v.w}x${v.h}` === reported) return;
     reported = `${v.w}x${v.h}`;
-    chrome.runtime.sendMessage({ to: 'offscreen', type: 'view', ...v }).catch(() => {});
+    B.runtime.sendMessage({ to: 'offscreen', type: 'view', ...v }).catch(() => {});
     nudge();
   }
   const sizes = new ResizeObserver(report);
   sizes.observe(strips[0]); sizes.observe(strips[2]);
 
-  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  B.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type !== 'dexter-cursor') return;
     if (!host.isConnected) attach();
     const t = Date.now();
