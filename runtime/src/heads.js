@@ -81,3 +81,19 @@ export function crossedStatus(probabilities, completeThreshold = 0.9, impossible
   if (c && (!i || complete >= impossible)) return TaskStatus.COMPLETE;
   return i ? TaskStatus.IMPOSSIBLE : null;
 }
+
+// A second crop can refine a proposed click, but it cannot request another action.
+export function needsClickCheck(read, leftHeld) {
+  return !leftHeld && !read.usedFovea &&
+    [StepGesture.CLICK, StepGesture.DOUBLE_CLICK, StepGesture.RIGHT_CLICK].includes(read.gesture);
+}
+
+export function confirmClick(first, zoom, width, height, crop) {
+  const distance = Math.hypot((zoom.pointer[0] - first.pointer[0]) * width,
+    (zoom.pointer[1] - first.pointer[1]) * height);
+  if (zoom.usedFovea && zoom.gesture === first.gesture && zoom.done === first.done && distance <= crop / 4) {
+    return zoom;
+  }
+  // Move to the first estimate and let the next live observation decide.
+  return { ...first, gesture: StepGesture.UP, done: null, rows: first.rows.map(([x, y]) => [x, y, 0, 0, 0]) };
+}

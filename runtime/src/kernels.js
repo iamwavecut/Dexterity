@@ -13,7 +13,7 @@ const f16 = 'enable f16;\n';
 // K a multiple of 16. In 'nn' mode, rows of W at or beyond kValid read as the last valid row.
 export const MATMUL_TILE = { BM: 64, BN: 64, BK: 16, TM: 4, TN: 4 };
 
-export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false }) {
+export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false, causal = false }) {
   const { BM, BN, BK, TM, TN } = MATMUL_TILE;
   const threads = (BM / TM) * (BN / TN);
   const outF32 = epilogue === 'f32' || epilogue === 'add_f32';
@@ -70,7 +70,7 @@ export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false }) {
 struct U { M: u32, N: u32, K: u32, kValid: u32,
   xOff: u32, xStride: u32, xBatch: u32, wOff: u32,
   wStride: u32, wBatch: u32, yOff: u32, yStride: u32,
-  yBatch: u32, group: u32, alpha: f32, pad: u32 };
+  yBatch: u32, group: u32, alpha: f32, shift: u32 };
 @group(0) @binding(0) var<storage, read> X: array<vec4<f16>>;
 @group(0) @binding(1) var<storage, read> W: array<vec4<f16>>;
 @group(0) @binding(2) var<storage, read_write> Y: array<${outType}>;
@@ -92,8 +92,9 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let yBase = u.yOff + b * u.yBatch;
   let row0 = wg.y * ${BM}u; let col0 = wg.x * ${BN}u;
   let tr = (li / ${BN / TN}u) * ${TM}u; let tc = (li % ${BN / TN}u) * ${TN}u;
+  ${causal && mode === 'nt' ? `if (col0 >= u.shift + row0 + ${BM}u) { return; }` : ''}
   var acc: array<array<f32, ${TN}>, ${TM}>;
-  for (var k0 = 0u; k0 < u.K; k0 += ${BK}u) {
+  for (var k0 = 0u; k0 < ${causal && mode === 'nn' ? `min(u.K, u.shift + row0 + ${BM}u)` : 'u.K'}; k0 += ${BK}u) {
     for (var i = li; i < ${BM * BK / 4}u; i += ${threads}u) {
       let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
       let m = min(row0 + r, u.M - 1u);
@@ -257,24 +258,39 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 // Gated DeltaNet: causal depthwise conv (kernel 4) + SiLU over the q|k|v channels, then L2
 // normalisation of each q and k head (q also scaled by 1/sqrt(dk)). One workgroup per (t, head
 // group of 128 channels). With a conv state, the 3 rows before t=0 come from it.
-export function gdnConvKernel({ withState = false }) {
+export function gdnConvKernel() {
   return `${f16}
-struct U { L: u32, ldIn: u32, C: u32, keyGroups: u32, qGroups: u32, qScale: f32, p0: u32, p1: u32 };
-@group(0) @binding(0) var<storage, read> Xin: array<f32>;
+struct U { L: u32, ldIn: u32, C: u32, keyGroups: u32, qGroups: u32, qScale: f32, cut: u32, resume: u32 };
+@group(0) @binding(0) var<storage, read_write> Xin: array<f32>;
 @group(0) @binding(1) var<storage, read> Wc: array<f32>;
 @group(0) @binding(2) var<storage, read_write> Y: array<f32>;
-${withState ? '@group(0) @binding(3) var<storage, read> St: array<f32>;\n@group(0) @binding(4) var<uniform> u: U;' : '@group(0) @binding(3) var<uniform> u: U;'}
+@group(0) @binding(3) var<storage, read_write> St: array<f32>;
+@group(0) @binding(4) var<uniform> u: U;
+@group(0) @binding(5) var<storage, read> Alog: array<f32>;
+@group(0) @binding(6) var<storage, read> DtBias: array<f32>;
 var<workgroup> red: array<f32, 128>;
 @compute @workgroup_size(128)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let t = wg.x; let g = wg.y;
+  // The last two projection slices are disjoint from the convolution and z.
+  // Compute each head's beta and decay once, before the value rows fan out.
+  if (g == u.keyGroups && li < u.qGroups) {
+    let b = (t + 1u) * u.ldIn - 2u * u.qGroups + li;
+    let a = Xin[b + u.qGroups] + DtBias[li];
+    let sp = select(log(1.0 + exp(a)), a, a > 20.0);
+    Xin[b + u.qGroups] = exp(-exp(Alog[li]) * sp);
+    Xin[b] = 1.0 / (1.0 + exp(-Xin[b]));
+  }
   let c = g * 128u + li;
+  if (u.resume == 0u && t < u.cut && t + 3u >= u.cut) {
+    St[(t + 3u - u.cut) * u.C + c] = Xin[t * u.ldIn + c];
+  }
   var acc = 0.0;
   for (var j = 0u; j < 4u; j++) {
     let tt = i32(t) + i32(j) - 3;
     var x = 0.0;
     if (tt >= 0) { x = Xin[u32(tt) * u.ldIn + c]; }
-    ${withState ? 'else { x = St[u32(tt + 3) * u.C + c]; }' : ''}
+    else if (u.resume != 0u) { x = St[u32(tt + 3) * u.C + c]; }
     acc += Wc[c * 4u + j] * x;
   }
   var y = acc / (1.0 + exp(-acc));
@@ -290,18 +306,16 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 
 // Gated delta rule recurrence over t, one subgroup of 32 lanes per (head, value row); each lane
 // keeps dk/32 state entries. Decay and beta come from the a/b projections.
-export function gdnRecurrenceKernel({ subgroups = true, withState = false, saveState = true }) {
+export function gdnRecurrenceKernel({ subgroups = true }) {
   const reduce = subgroups ? 'subgroupAdd(x)' : 'wg_sum(x, lane, row)';
   return `${f16}
 ${subgroups ? 'enable subgroups;' : ''}
-struct U { L: u32, ldQKV: u32, ldProj: u32, aOff: u32, bOff: u32, kOff: u32, vOff: u32, heads: u32 };
+struct U { L: u32, ldQKV: u32, ldProj: u32, aOff: u32, bOff: u32, kOff: u32, vOff: u32, heads: u32, cut: u32, resume: u32 };
 @group(0) @binding(0) var<storage, read> QKV: array<f32>;
 @group(0) @binding(1) var<storage, read> Proj: array<f32>;
-@group(0) @binding(2) var<storage, read> Alog: array<f32>;
-@group(0) @binding(3) var<storage, read> DtBias: array<f32>;
-@group(0) @binding(4) var<storage, read_write> Out: array<f32>;
-@group(0) @binding(5) var<storage, read_write> State: array<f32>;
-@group(0) @binding(6) var<uniform> u: U;
+@group(0) @binding(2) var<storage, read_write> Out: array<f32>;
+@group(0) @binding(3) var<storage, read_write> State: array<f32>;
+@group(0) @binding(4) var<uniform> u: U;
 ${subgroups ? '' : `var<workgroup> red: array<f32, 128>;
 fn wg_sum(x: f32, lane: u32, row: u32) -> f32 {
   let i = row * 32u + lane;
@@ -313,14 +327,14 @@ fn wg_sum(x: f32, lane: u32, row: u32) -> f32 {
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u) {
   let lane = lid.x; let row = lid.y;
   let h = wg.y; let dv = wg.x * 4u + row;
-  let negA = -exp(Alog[h]); let dtb = DtBias[h];
   let sBase = (h * 128u + dv) * 128u + lane * 4u;
-  var s = ${withState ? 'vec4<f32>(State[sBase], State[sBase + 1u], State[sBase + 2u], State[sBase + 3u])' : 'vec4<f32>(0.0)'};
+  var s = vec4f(0.0);
+  if (u.resume != 0u) {
+    s = vec4f(State[sBase], State[sBase + 1u], State[sBase + 2u], State[sBase + 3u]);
+  }
   for (var t = 0u; t < u.L; t++) {
-    let a = Proj[t * u.ldProj + u.aOff + h] + dtb;
-    let sp = select(log(1.0 + exp(a)), a, a > 20.0);
-    let decay = exp(negA * sp);
-    let beta = 1.0 / (1.0 + exp(-Proj[t * u.ldProj + u.bOff + h]));
+    let decay = Proj[t * u.ldProj + u.aOff + h];
+    let beta = Proj[t * u.ldProj + u.bOff + h];
     let qb = t * u.ldQKV + h * 128u + lane * 4u;
     let q = vec4<f32>(QKV[qb], QKV[qb + 1u], QKV[qb + 2u], QKV[qb + 3u]);
     let kb = qb + u.kOff;
@@ -334,8 +348,11 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec
     x = dot(s, q);
     let o = ${reduce};
     if (lane == 0u) { Out[t * (u.heads * 128u) + h * 128u + dv] = o; }
+    if (t + 1u == u.cut) {
+      State[sBase] = s.x; State[sBase + 1u] = s.y;
+      State[sBase + 2u] = s.z; State[sBase + 3u] = s.w;
+    }
   }
-  ${saveState ? 'State[sBase] = s.x; State[sBase + 1u] = s.y; State[sBase + 2u] = s.z; State[sBase + 3u] = s.w;' : ''}
 }`;
 }
 
@@ -366,7 +383,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 // same with k_norm; v heads are copied. qkv rows are [q0 g0 q1 g1 ... q7 g7 | k0 k1 | v0 v1].
 export function attnPrepKernel() {
   return `${f16}
-struct U { L: u32, ld: u32, heads: u32, kvHeads: u32, headDim: u32, rotary: u32, eps: f32, p0: u32 };
+struct U { L: u32, ld: u32, heads: u32, kvHeads: u32, headDim: u32, rotary: u32, eps: f32, start: u32 };
 @group(0) @binding(0) var<storage, read> QKV: array<f32>;
 @group(0) @binding(1) var<storage, read> Qn: array<f32>;
 @group(0) @binding(2) var<storage, read> Kn: array<f32>;
@@ -385,7 +402,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let isQ = slot < u.heads; let isK = !isQ && slot < u.heads + u.kvHeads;
   if (!isQ && !isK) {
     let kv = slot - u.heads - u.kvHeads;
-    V[(t * u.kvHeads + kv) * u.headDim + li] = f16(QKV[row + u.heads * 2u * u.headDim + (u.kvHeads + kv) * u.headDim + li]);
+    V[((u.start + t) * u.kvHeads + kv) * u.headDim + li] = f16(QKV[row + u.heads * 2u * u.headDim + (u.kvHeads + kv) * u.headDim + li]);
     return;
   }
   var src: u32; var w: f32;
@@ -399,11 +416,11 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   var r = y;
   let half = u.rotary / 2u;
   if (li < u.rotary) {
-    let c = C[t * u.rotary + li]; let s = Sn[t * u.rotary + li];
+    let c = C[(u.start + t) * u.rotary + li]; let s = Sn[(u.start + t) * u.rotary + li];
     if (li < half) { r = y * c - vals[li + half] * s; } else { r = y * c + vals[li - half] * s; }
   }
   if (isQ) { Q[(t * u.heads + slot) * u.headDim + li] = f16(r); }
-  else { K[(t * u.kvHeads + slot - u.heads) * u.headDim + li] = f16(r); }
+  else { K[((u.start + t) * u.kvHeads + slot - u.heads) * u.headDim + li] = f16(r); }
 }`;
 }
 
@@ -441,16 +458,56 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }`;
 }
 
+// The pointer head projects all image rows with the same 256 x 1026 matrix.
+// A workgroup shares a 16 x 64 output tile. Accumulate in the original order,
+// including the two unaligned position columns after the hidden dimensions.
+export function pointerKeysKernel() {
+  return `
+@group(0) @binding(0) var<storage, read> X: array<f32>;
+@group(0) @binding(1) var<storage, read> W: array<f32>;
+@group(0) @binding(2) var<storage, read> Bias: array<f32>;
+@group(0) @binding(3) var<storage, read_write> Y: array<vec4f>;
+@group(0) @binding(4) var<storage, read> Pos: array<vec2f>;
+var<workgroup> xs: array<f32, 256>;
+var<workgroup> ws: array<f32, 1024>;
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let r = wg.y * 16u + li / 16u;
+  let c = li % 16u * 4u;
+  let n = wg.x * 64u + c;
+  let rows = arrayLength(&X) / 1024u;
+  var s = vec4f(Bias[n], Bias[n+1], Bias[n+2], Bias[n+3]);
+  for (var p = 0u; p < 1024u; p += 16u) {
+    xs[li] = X[min(r, rows - 1u) * 1024u + p + li % 16u];
+    for (var i = li; i < 1024u; i += 256u) {
+      ws[(i % 16u) * 64u + i / 16u] = W[(wg.x * 64u + i / 16u) * 1026u + p + i % 16u];
+    }
+    workgroupBarrier();
+    for (var j = 0u; j < 16u; j++) {
+      let b = j * 64u + c;
+      s += xs[li / 16u * 16u + j] * vec4f(ws[b], ws[b+1], ws[b+2], ws[b+3]);
+    }
+    workgroupBarrier();
+  }
+  if (r >= rows) { return; }
+  for (var j = 0u; j < 4u; j++) {
+    let b = (n + j) * 1026u + 1024u;
+    s[j] += W[b] * Pos[r].x + W[b+1] * Pos[r].y;
+  }
+  Y[r * 64u + n / 4u] = s;
+}`;
+}
+
 // Small f32 dense layer for the heads: Y[r, n] = sum_k X[xOff + r*xStride + k] * W[n*ldW + k]
-// (+ extra positional columns) + b[n]. One thread per output.
-export function denseF32Kernel({ posCols = false }) {
+// + b[n]. One thread per output.
+export function denseF32Kernel() {
   return `
 struct U { R: u32, N: u32, K: u32, ldW: u32, xOff: u32, xStride: u32, yOff: u32, p0: u32 };
 @group(0) @binding(0) var<storage, read> X: array<f32>;
 @group(0) @binding(1) var<storage, read> W: array<f32>;
 @group(0) @binding(2) var<storage, read> Bv: array<f32>;
 @group(0) @binding(3) var<storage, read_write> Y: array<f32>;
-${posCols ? '@group(0) @binding(4) var<storage, read> Pxy: array<f32>;\n@group(0) @binding(5) var<uniform> u: U;' : '@group(0) @binding(4) var<uniform> u: U;'}
+@group(0) @binding(4) var<uniform> u: U;
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let n = gid.x; let r = gid.y;
@@ -458,7 +515,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var s = Bv[n];
   let xb = u.xOff + r * u.xStride; let wb = n * u.ldW;
   for (var k = 0u; k < u.K; k++) { s += X[xb + k] * W[wb + k]; }
-  ${posCols ? 's += W[wb + u.K] * Pxy[r * 2u] + W[wb + u.K + 1u] * Pxy[r * 2u + 1u];' : ''}
   Y[u.yOff + r * u.N + n] = s;
 }`;
 }
@@ -498,5 +554,25 @@ struct U { n: u32, p0: u32, p1: u32, p2: u32 };
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x + gid.y * 65535u * 256u;
   if (i < u.n) { Y[i] = f16(X[i]); }
+}`;
+}
+
+
+// Compare both temporal slices after resize and normalization. Only one flag
+// crosses the device boundary. Every invocation owns one previous-frame word.
+export function compareFrameKernel() {
+  return `
+@group(0) @binding(0) var<storage, read> current: array<vec4u>;
+@group(0) @binding(1) var<storage, read_write> previous: array<vec4u>;
+@group(0) @binding(2) var<storage, read_write> changed: atomic<u32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&current)) { return; }
+  let x = current[i];
+  if (any(x != previous[i])) {
+    atomicStore(&changed, 1u);
+    previous[i] = x;
+  }
 }`;
 }

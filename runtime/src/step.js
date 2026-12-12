@@ -1,13 +1,13 @@
 // Host side of one Dexter step: from the instruction, the screen size, two frames and the cursor
 // history to the inputs of a runtime Plan (model.js), and from its outputs to action rows.
 //   prompt   "Device: pc. Screen: {W}x{H}. Task: {instruction}\n" (BPE, tokenizer.js)
-//   states   60 rows [x, y, left, right, scroll] (unit xy, buttons 0/1, scroll -1/0/1) at 30 Hz,
+//   states   up to 60 rows [x, y, left, right, scroll] (unit xy, buttons 0/1, scroll -1/0/1) at 30 Hz,
 //            normalized as 2s - 1, xy mapped to pixels around pixel_mean_xy / pixel_scale_px
 //   rows     embeddings of the text, state and head slots (image slots come from the vision tower)
 
 import { buildLayout, foveaBox, rowTimestamps, Segment } from './layout.js';
 import { textRopeTables } from './model.js';
-import { FOVEA_RENDER, PATCH, pixelTable, prepareFrames, smartResize } from './preprocess.js';
+import { frameSize, PATCH, pixelTable, prepareFrames, PROFILES } from './preprocess.js';
 import { crossedStatus, decodeStep, globalFirstPointer, softmax } from './heads.js';
 
 export const HISTORY_ROWS = 60;
@@ -19,7 +19,7 @@ export function promptText(instruction, width, height, device = 'pc') {
   return `Device: ${device}. Screen: ${width}x${height}. Task: ${instruction}\n`;
 }
 
-// Float32Array(60 * 5) of the state_proj inputs.
+// Float32Array(states.length * 5) of the state_proj inputs.
 export function projectStates(states, width, height) {
   const out = new Float32Array(states.length * 5);
   const wh = [f(width), f(height)];
@@ -55,19 +55,22 @@ export class StepBuilder {
   // earlier/newest: interleaved uint8 frames (channels 3 or 4) of size width x height, prepared on
   // the CPU; without them the patches are left to GpuPixels (inputs.patches is null and
   // foveaOrigin says where to crop). states/times: the newest 60 cursor rows and their capture
-  // times in seconds.
-  build({ instruction, width, height, channels = 4, earlier, newest, states, times }) {
+  // times in seconds. A focus point changes only the crop, never the state history.
+  build({ instruction, width, height, channels = 4, earlier, newest, states, times, focus, profile = PROFILES.full }) {
     if (states.length !== HISTORY_ROWS || times.length !== HISTORY_ROWS) throw new Error(`expected ${HISTORY_ROWS} history rows`);
+    states = states.slice(-profile.history);
+    times = times.slice(-profile.history);
     const H = this.H;
     const newestState = states[states.length - 1];
-    const fb = foveaBox(newestState, width, height);
-    const pixels = earlier && newest ? prepareFrames(earlier, newest, width, height, channels, newestState, this.table) : {
-      frame: { patches: null, grid: smartResize(height, width).map(x => x / PATCH) },
-      fovea: { patches: null, grid: [FOVEA_RENDER / PATCH, FOVEA_RENDER / PATCH] },
+    const fb = foveaBox(focus ?? newestState, width, height, profile.crop);
+    const pixels = earlier && newest ? prepareFrames(earlier, newest, width, height, channels, focus ?? newestState, this.table, profile) : {
+      frame: { patches: null, grid: frameSize(height, width, profile).map(x => x / PATCH) },
+      fovea: { patches: null, grid: [profile.render / PATCH, profile.render / PATCH] },
     };
     const merge = this.config.vision_config.spatial_merge_size;
+    const prefixKey = promptText(instruction, width, height);
     const layout = buildLayout({
-      promptIds: this.promptIds(promptText(instruction, width, height)),
+      promptIds: this.promptIds(prefixKey),
       frameGrid: pixels.frame.grid.map(x => x / merge), foveaGrid: pixels.fovea.grid.map(x => x / merge),
       foveaBox: fb.box, cursors: states.map(s => [s[0], s[1]]), timestamps: rowTimestamps(times),
       timestampIds: text => this.promptIds(text),
@@ -102,8 +105,8 @@ export class StepBuilder {
       imageRows: Uint32Array.from(imageRows), imagePositions, scatterRows: scatter.length,
     };
     return {
-      shape, key: `${L}:${pixels.frame.grid}:${layout.promptLength}`,
-      inputs: { patches: pixels.frame.patches ? [pixels.frame.patches, pixels.fovea.patches] : null, rows, rowIndex: Uint32Array.from(scatter), cos: rope.cos, sin: rope.sin },
+      shape, profile, key: `${L}:${pixels.frame.grid}:${pixels.fovea.grid}:${profile.crop}:${layout.promptLength}`,
+      inputs: { prefixKey, patches: pixels.frame.patches ? [pixels.frame.patches, pixels.fovea.patches] : null, rows, imagePositions, rowIndex: Uint32Array.from(scatter), cos: rope.cos, sin: rope.sin },
       foveaOrigin: fb.origin,
       readout: { imagePositions, imageSizes, isCrop, leftHeld: newestState[2] > 0.5 },
       layout, projection,

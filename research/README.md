@@ -2,12 +2,14 @@
 
 A report on the first two stages: measurements of runtimes in the browser and compression of the weights. Raw results are in `research/raw/`, scripts in `bench/` and `tools/`.
 
+For the subsequent WebGPU changes, prefix cache and optional Fast profile, see [Inference profiles](inference.md).
+
 ## Summary
 
 - **Runtime:** our own, in WGSL on WebGPU (`runtime/src/`). It matches the MLX float32 reference: the pointer differs by 0.02 px, the status and the gesture agree to the third decimal place. A step on the M2 Max takes 437 ms (median). ORT-web, the best ready-made runtime, takes 910–926 ms for the same step.
 - **Compression:** trellis quantization with LDLQ, 3 bits per weight for the linear layers and the embeddings. The bundle is 338 MB instead of 4.4 GB in float32 and 1.7 GB in f16. In the closed loop, none of the 32 episodes changed its outcome compared with float32. Details are in "Weight compression".
 - **Extension:** the MV3 prototype in `extension/` clicks the tasks of the synthetic scenes: 15 of 16 hits with the TCQ weights on a live page (tab video, mouse and lock, median step 505 ms). Commands come as a list, one action per line. Loading the model from OPFS takes 1.8–2.2 s. Details are in "MV3 extension".
-- **The target of 133 ms per step cannot be reached without approximations.** A step is a prefill of about 1100 tokens plus vision on 3668 patches, about 1.9 TFLOP. The MLX bf16 reference in native code on the same Mac takes 330 ms.
+- **The original full step exceeded the 133 ms target.** A step is a prefill of about 1100 tokens plus vision on 3668 patches, about 1.9 TFLOP. The MLX bf16 reference in native code on the same Mac takes 330 ms.
 
 ## Test setup
 

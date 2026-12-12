@@ -5,7 +5,7 @@
 // The fovea crop reads outside the frame as zero, as crop_clamped pads.
 
 import { Program } from './gpu.js';
-import { FOVEA_CROP, FOVEA_RENDER, PATCH, smartResize } from './preprocess.js';
+import { frameSize, PATCH, PROFILES } from './preprocess.js';
 
 const HORIZONTAL = /* wgsl */`
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -85,10 +85,11 @@ const grid2d = n => (n > 65535 ? [65535, Math.ceil(n / 65535)] : [n, 1]);
 
 export class GpuPixels {
   // targets: [frame patches buffer, fovea patches buffer] (Plan.v.patches)
-  constructor(gpu, width, height, targets) {
+  constructor(gpu, width, height, targets, profile = PROFILES.full) {
+    const { crop: FOVEA_CROP, render: FOVEA_RENDER } = profile;
     this.gpu = gpu;
     this.width = width; this.height = height;
-    const [h, w] = smartResize(height, width);
+    const [h, w] = frameSize(height, width, profile);
     this.frameSize = [h, w];
     this.frameGrid = [h / PATCH, w / PATCH];
     this.foveaGrid = [FOVEA_RENDER / PATCH, FOVEA_RENDER / PATCH];

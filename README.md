@@ -5,7 +5,7 @@ Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
 
-Status: research prototype. One step takes 437 ms on an Apple M2 Max; the target is 133 ms. Tested on macOS arm64 in Chrome for Testing 151.
+Research prototype. The source build offers **Settings → Model → Inference → Fast (experimental)**. On an M2 Max the extension took 190 ms per step in Fast and 502 ms in Full detail (median). Each mode hit 15 of 16 targets and missed a different one. Full detail remains the default. See the [measurements and limitations](research/inference.md). The published 0.1.0 ZIP predates this option.
 
 ## Install
 
