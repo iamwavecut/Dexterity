@@ -12,8 +12,10 @@ import { StepBuilder } from '/runtime/src/step.js';
 try {
   const params = new URLSearchParams(location.search);
   const runs = Number(params.get('runs') || 7);
-  const { DexterModel: Reference } = await import('/.cache/inference-base/model.js');
-  const { GpuPixels: ReferencePixels } = await import('/.cache/inference-base/pixels.js');
+  const attention = params.has('attention');
+  const base = attention ? '/.cache/vision-ab/base' : '/.cache/inference-base';
+  const { DexterModel: Reference } = await import(base + '/model.js');
+  const { GpuPixels: ReferencePixels } = await import(base + '/pixels.js');
   // ?portable uses only the default WebGPU limits and no optional features.
   const adapter = params.has('portable') && await navigator.gpu.requestAdapter();
   const gpu = adapter ? new Gpu(await adapter.requestDevice(), adapter, new Set()) : await createDevice();
@@ -36,12 +38,19 @@ try {
   baseline.compileKernels();
   const cachePrefix = profile === PROFILES.fast;
   function setup(m, Pixels, step) {
-    const plan = m.plan(step.shape, { cachePrefix, reserve: m === model ? 32 : 0 });
+    const start = gpu.allocated;
+    const plan = m.plan(step.shape, { cachePrefix, reserve: attention || m === model ? 32 : 0 });
+    const bytes = gpu.allocated - start;
     const pixels = new Pixels(gpu, width, height, plan.v.patches, profile);
     for (const name of ['earlier', 'newest']) pixels.writeFrame(pixels[name], px.get(name), 3);
-    return { plan, pixels };
+    return { plan, pixels, bytes };
   }
   const plans = [setup(baseline, ReferencePixels, initial), setup(model, GpuPixels, initial)];
+  const planBytes = plans.map(p => p.bytes);
+  if (attention) {
+    const { v, l } = plans[1].plan;
+    if (v.S !== l.S || v.P !== l.P || planBytes[1] >= planBytes[0]) throw Error('Expected shared attention buffers and a smaller plan');
+  }
   await gpu.checkPipelines();
   const checks = { heatmap: 0, status: 0, gesture: 0, hidden: 0 };
   const times = { before: { frame: [], crop: [] }, after: { frame: [], crop: [] } };
@@ -52,7 +61,7 @@ try {
       const start = performance.now();
       pixels.setFovea(step.foveaOrigin);
       let result;
-      if (crop && i === 1) result = await plan.runCrop(pixels, step.inputs);
+      if (crop && (attention || i === 1)) result = await plan.runCrop(pixels, step.inputs);
       else {
         plan.write(step.inputs);
         result = await plan.run([pixels]);
@@ -113,7 +122,7 @@ try {
   if (error) throw Error(error.message);
   window.__result = {
     shape: initial.key, longer: longer.key, half: gpu.half, subgroups: gpu.subgroups, visionBatch: current.visionBatch,
-    reshapeBytes, checks, times,
+    planBytes, reshapeBytes, checks, times,
   };
 } catch (e) { window.__result = { error: e.stack || String(e) }; }
 </script>
