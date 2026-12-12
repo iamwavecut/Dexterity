@@ -2,6 +2,32 @@
 
 Both profiles run in WebGPU with the same TCQ-3 weights. Full detail remains the default. Select **Settings → Model → Inference → Fast (experimental)** in a source build to try the smaller input.
 
+## Shared attention buffers
+
+[neolite](https://github.com/neolite) identified a large allocation in vision attention and proposed a fused kernel in [PR #8](https://github.com/iamwavecut/Dexterity/pull/8). With that kernel from `40c6ce7` and the current matrix code on an M2 Max, median Full detail time rose from 309.64 to 324.03 ms across three paired steps. The largest absolute difference in the pointer heatmap was 0.01236. The fused kernel accumulates weighted values before normalization. The original implementation rounds normalized probabilities to float16 before the value product.
+
+We kept the existing kernels and reduced six temporary buffers to two. Vision runs before the decoder. Each decoder layer uses either attention or Gated DeltaNet. This lets vision and decoder attention share their score and probability buffers with the projection and convolution in Gated DeltaNet. The cache keeps keys, values, convolution history and recurrent state separate.
+
+The plan groups vision heads to target 32 MiB for scores, with room for at least one head and the decoder's attention matrix. The crop can use more heads per group when its grid is smaller.
+
+On the same calendar fixture as below, both versions reserved 32 extra rows and used the same crop path. The table shows initial plan allocations in decimal MB, excluding model weights and textures. These are buffer requests, not measured peak GPU residency. Times are median WebGPU steps. Full detail used three pairs per configuration and Fast used seven. All 19,846,032 comparisons matched bit for bit. [Raw measurements](raw/vision-attention.json)
+
+| Profile | Plan before | Plan after | Step before | Step after |
+|---|---:|---:|---:|---:|
+| Full detail | 519.26 MB | 199.42 MB | 309.34 ms | 315.80 ms |
+| Fast | 167.36 MB | 106.98 MB | 96.25 ms | 96.50 ms |
+| Full detail, default limits and float32 | 607.89 MB | 281.01 MB | 510.78 ms | 516.83 ms |
+
+The second Fast crop took 22.09 ms, up from 21.83 ms. The sample is too small to establish a speed change. To reproduce the buffer comparison against the previous runtime, use the fixtures listed under [Reproduce](#reproduce).
+
+```sh
+mkdir -p .cache/vision-ab/base
+git archive f8c9218:runtime/src | tar -xf - -C .cache/vision-ab/base
+node bench/run-page.mjs 'bench/inference-ab.html?attention&profile=full&runs=3' 90000
+node bench/run-page.mjs 'bench/inference-ab.html?attention&profile=fast' 90000
+node bench/run-page.mjs 'bench/inference-ab.html?attention&profile=full&portable&runs=3' 90000
+```
+
 ## Same inputs, different kernels
 
 On December 12, 2026, Chrome 158 ran the calendar fixture on an Apple M2 Max under macOS arm64. The reference was the previous profile implementation at `f296208`. The two runtimes shared the decoded weights and used separate textures, programs and scratch buffers. The benchmark alternated execution order. Each measured frame changed one of the two temporal inputs. Fast also ran a second crop on the same pair.
@@ -17,7 +43,7 @@ Each median uses seven paired trials after warmup, except the last row which use
 
 All 24,412,684 comparisons across the three runs matched bit for bit. These include the last hidden layer, pointer heatmaps, status and gesture logits, warmup and two additional changes of prompt length per run. A 43-token prompt exercised a second block of queries and changed the attention stride. The test switched back to the original 24-token prompt and checked both layouts against fresh reference plans. [Raw timings and checks](raw/webgpu-inference.json) include the allocation counters.
 
-The default-limits test used float32 storage and processed nine vision heads, then three. On SwiftShader, the subgroup size was four. Small float32 kernel tests used the shared-memory fallback. Vectorizing the error function in the merger changed 370 of 3,552 test outputs by up to 2.24 × 10⁻⁸. The scalar implementation matched all 3,552. SwiftShader covered individual kernels only. Physical GPUs from other vendors still need tests.
+In this earlier test, the default-limits run used float32 storage and processed nine vision heads, then three. On SwiftShader, the subgroup size was four. Small float32 kernel tests used the shared-memory fallback. Vectorizing the error function in the merger changed 370 of 3,552 test outputs by up to 2.24 × 10⁻⁸. The scalar implementation matched all 3,552. SwiftShader covered individual kernels only. Physical GPUs from other vendors still need tests.
 
 ## How the runtime saves work
 

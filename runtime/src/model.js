@@ -169,15 +169,27 @@ class Plan {
     const maxNp = Math.ceil(maxN / 16) * 16;
     const B = (bytes, label) => g.buffer(bytes, undefined, label);
     const HB = g.halfBytes;
-    // A single scores binding can exceed the device limit even at 1280 x 800.
-    // Heads are independent. Reuse the same S/P scratch for each group.
-    this.visionBatch = Math.min(vh, Math.floor(limit / (maxN * maxNp * 4)));
-    if (!this.visionBatch) throw new Error('One vision attention head exceeds the GPU buffer limit');
+    // Vision runs before the decoder. Each decoder layer uses either attention
+    // or Gated DeltaNet. Their temporary matrices never overlap, including on
+    // a prefix hit. K/V, convolution history and recurrent state stay separate.
+    // Aim for 8M scores (32 MiB), or use the decoder's space if it needs more.
+    const perHead = maxN * maxNp;
+    const decoder = 8 * L * stride;
+    const budget = Math.min(Math.floor(limit / 4), Math.max(8 * 1024 * 1024, decoder, perHead));
+    const fit = Math.floor(budget / perHead);
+    if (!fit) throw new Error('One vision attention head exceeds the GPU buffer limit');
+    // Balance the groups. If nine heads fit, two groups of six use less space.
+    this.visionBatch = Math.ceil(vh / Math.ceil(vh / fit));
+    this.attentionElements = Math.max(this.visionBatch * perHead, decoder);
+    const scratch = {
+      S: B(Math.max(this.attentionElements, L * this.projW) * 4, 'scores / projection'),
+      P: B(Math.max(this.attentionElements * HB, L * 6144 * 4), 'probabilities / convolution'),
+    };
     // vision scratch (shared by both images)
     this.v = {
       patches: images.map(([a, b], i) => B(a * b * 1536 * HB, `patches${i}`)),
       h: B(maxN * hd * 4, 'v.h'), x: B(maxN * hd * HB, 'v.x'), qkv: B(maxN * 3 * hd * HB, 'v.qkv'),
-      S: B(this.visionBatch * maxN * maxNp * 4, 'v.S'), P: B(this.visionBatch * maxN * maxNp * HB, 'v.P'), O: B(maxN * hd * HB, 'v.O'),
+      ...scratch, O: B(maxN * hd * HB, 'v.O'),
       mlp: B(maxN * v.intermediate_size * HB, 'v.mlp'), merge: B((maxN / 4) * hd * 4 * HB, 'v.merge'),
       tables: images.map(([a, b]) => {
         const tb = visionTables(v, a, b);
@@ -188,10 +200,10 @@ class Plan {
     const H = t.hidden_size;
     this.l = {
       h: B(L * H * 4, 'l.h'), x: B(L * H * HB, 'l.x'),
-      proj: B(L * this.projW * 4, 'l.proj'), conv: B(L * 6144 * 4, 'l.conv'), rec: B(L * 2048 * 4, 'l.rec'),
+      proj: scratch.S, conv: scratch.P, rec: B(L * 2048 * 4, 'l.rec'),
       gn: B(L * 2048 * HB, 'l.gn'),
       qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * HB, 'l.Q'),
-      S: B(8 * L * stride * 4, 'l.S'), P: B(8 * L * stride * HB, 'l.P'), O: B(L * 2048 * HB, 'l.O'),
+      ...scratch, O: B(L * 2048 * HB, 'l.O'),
       mlp: B(L * t.intermediate_size * HB, 'l.mlp'), out: B(L * H * 4, 'l.out'),
       cos: B(L * 64 * 4, 'l.cos'), sin: B(L * 64 * 4, 'l.sin'),
       rows: B(L * 4, 'l.rows'), src: B(L * H * 4, 'l.src'),
@@ -278,6 +290,8 @@ class Plan {
     const N = gh * gw, D = v.hidden_size, heads = v.num_heads, hd = D / heads, Np = Math.ceil(N / 16) * 16;
     const prog = new Program(g);
     const tb = s.tables[i];
+    // A small crop can fit all heads in the same space as a few frame heads.
+    const batchSize = Math.min(heads, Math.floor(this.attentionElements / (N * Np)));
     const tag = i === 0 ? 'frame' : 'fovea';
     this.mm(prog, k.mm.f32b, { M: N, N: D, K: 1536, x: s.patches[i], w: w['v.patch.w'], y: s.h, bias: w['v.patch.b'] }, `${tag}.vision:patch`);
     prog.add(k.pos, [s.h, w['v.pos'], tb.idx, tb.wt, this.params([N, D, 0, 0])], Math.ceil(N * D / 256), `${tag}.vision:pos`);
@@ -287,8 +301,8 @@ class Plan {
       prog.add(k.ln16, [s.h, s.x, w[p + 'norm1.w'], w[p + 'norm1.b'], lnU], this.rows(N), `${tag}.vision:ln`);
       this.mm(prog, k.mm.f16b, { M: N, N: 3 * D, K: D, x: s.x, w: w[p + 'qkv.w'], y: s.qkv, bias: w[p + 'qkv.b'] }, `${tag}.vision:qkv`);
       prog.add(k.vrope, [s.qkv, tb.cos, tb.sin, this.params([N, heads, hd, 3 * D, D, 0, 0, 0])], Math.ceil(N * heads * (hd / 2) / 64), `${tag}.vision:rope`);
-      for (let h = 0; h < heads; h += this.visionBatch) {
-        const batch = Math.min(heads - h, this.visionBatch), offset = h * hd;
+      for (let h = 0; h < heads; h += batchSize) {
+        const batch = Math.min(heads - h, batchSize), offset = h * hd;
         this.mm(prog, k.mm.f32, { M: N, N, K: hd, x: s.qkv, w: s.qkv, y: s.S, xOff: offset, xStride: 3 * D, wOff: D + offset, wStride: 3 * D, yStride: Np, batch, xBatch: hd, wBatch: hd, yBatch: N * Np }, `${tag}.vision:scores`);
         prog.add(k.softmax, [s.S, s.P, this.params([N, N, Np, 0, F(1 / Math.sqrt(hd)), 0, 0, 0])], this.rows(batch * N), `${tag}.vision:softmax`);
         this.mm(prog, k.mm.nn16, { M: N, N: hd, K: Np, kValid: N, x: s.P, w: s.qkv, y: s.O, xStride: Np, wOff: 2 * D + offset, yOff: offset, wStride: 3 * D, yStride: D, batch, xBatch: N * Np, wBatch: hd, yBatch: hd }, `${tag}.vision:pv`);

@@ -1,0 +1,139 @@
+{
+ "reference": "f8c9218",
+ "hardware": "Apple M2 Max, Chrome 158.0.8127.108",
+ "fixture": "scene_12_near, TCQ-3, 1280x800. Matched exactly. Times in ms exclude warmup and layout changes. Plan bytes exclude weights and textures.",
+ "paired": {
+  "Full": {
+   "shape": "1114:34,56:42,42:224:24",
+   "longer": "1133:34,56:42,42:224:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 2,
+   "planBytes": [
+    519258080,
+    199421664
+   ],
+   "reshapeBytes": 3264,
+   "checks": {
+    "heatmap": 5502,
+    "status": 18,
+    "gesture": 42,
+    "hidden": 6863872
+   },
+   "times": {
+    "before": {
+     "frame": [
+      309.34,
+      308.95,
+      314.08
+     ],
+     "crop": []
+    },
+    "after": {
+     "frame": [
+      316.35,
+      315.8,
+      312.73
+     ],
+     "crop": []
+    }
+   }
+  },
+  "Fast": {
+   "shape": "330:24,40:12,12:128:24",
+   "longer": "349:24,40:12,12:128:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 6,
+   "planBytes": [
+    167355328,
+    106978624
+   ],
+   "reshapeBytes": 3072,
+   "checks": {
+    "heatmap": 4968,
+    "status": 54,
+    "gesture": 126,
+    "hidden": 6102016
+   },
+   "times": {
+    "before": {
+     "frame": [
+      96.7,
+      95.21,
+      96.64,
+      94.74,
+      97.14,
+      95.5,
+      96.25
+     ],
+     "crop": [
+      21.96,
+      21.83,
+      22.14,
+      21.69,
+      21.46,
+      21.67,
+      21.84
+     ]
+    },
+    "after": {
+     "frame": [
+      95.47,
+      96.55,
+      95.68,
+      96.81,
+      95.59,
+      96.5,
+      97.84
+     ],
+     "crop": [
+      21.75,
+      22.1,
+      21.83,
+      22.22,
+      22.09,
+      22.14,
+      22.02
+     ]
+    }
+   }
+  },
+  "Full portable": {
+   "shape": "1114:34,56:42,42:224:24",
+   "longer": "1133:34,56:42,42:224:43",
+   "half": false,
+   "subgroups": false,
+   "visionBatch": 2,
+   "planBytes": [
+    607885536,
+    281007840
+   ],
+   "reshapeBytes": 3264,
+   "checks": {
+    "heatmap": 5502,
+    "status": 18,
+    "gesture": 42,
+    "hidden": 6863872
+   },
+   "times": {
+    "before": {
+     "frame": [
+      510.78,
+      506.49,
+      512.08
+     ],
+     "crop": []
+    },
+    "after": {
+     "frame": [
+      515.08,
+      516.83,
+      517.13
+     ],
+     "crop": []
+    }
+   }
+  }
+ }
+}
