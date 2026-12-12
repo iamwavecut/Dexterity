@@ -169,8 +169,9 @@ class Plan {
     const maxNp = Math.ceil(maxN / 16) * 16;
     const B = (bytes, label) => g.buffer(bytes, undefined, label);
     const HB = g.halfBytes;
-    // Vision finishes before the decoder uses S and P, even on a prefix hit.
-    // The checkpoint keeps its own K/V buffers.
+    // Vision runs before the decoder. Each decoder layer uses either attention
+    // or Gated DeltaNet. Their temporary matrices never overlap, including on
+    // a prefix hit. K/V, convolution history and recurrent state stay separate.
     // Aim for 8M scores (32 MiB), or use the decoder's space if it needs more.
     const perHead = maxN * maxNp;
     const decoder = 8 * L * stride;
@@ -179,8 +180,11 @@ class Plan {
     if (!fit) throw new Error('One vision attention head exceeds the GPU buffer limit');
     // Balance the groups. If nine heads fit, two groups of six use less space.
     this.visionBatch = Math.ceil(vh / Math.ceil(vh / fit));
-    const elements = Math.max(this.visionBatch * perHead, decoder);
-    const scratch = { S: B(elements * 4, 'attention.scores'), P: B(elements * HB, 'attention.probabilities') };
+    this.attentionElements = Math.max(this.visionBatch * perHead, decoder);
+    const scratch = {
+      S: B(Math.max(this.attentionElements, L * this.projW) * 4, 'scores / projection'),
+      P: B(Math.max(this.attentionElements * HB, L * 6144 * 4), 'probabilities / convolution'),
+    };
     // vision scratch (shared by both images)
     this.v = {
       patches: images.map(([a, b], i) => B(a * b * 1536 * HB, `patches${i}`)),
@@ -196,7 +200,7 @@ class Plan {
     const H = t.hidden_size;
     this.l = {
       h: B(L * H * 4, 'l.h'), x: B(L * H * HB, 'l.x'),
-      proj: B(L * this.projW * 4, 'l.proj'), conv: B(L * 6144 * 4, 'l.conv'), rec: B(L * 2048 * 4, 'l.rec'),
+      proj: scratch.S, conv: scratch.P, rec: B(L * 2048 * 4, 'l.rec'),
       gn: B(L * 2048 * HB, 'l.gn'),
       qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * HB, 'l.Q'),
       ...scratch, O: B(L * 2048 * HB, 'l.O'),
@@ -287,7 +291,7 @@ class Plan {
     const prog = new Program(g);
     const tb = s.tables[i];
     // A small crop can fit all heads in the same space as a few frame heads.
-    const batchSize = Math.min(heads, Math.floor(s.S.size / (4 * N * Np)));
+    const batchSize = Math.min(heads, Math.floor(this.attentionElements / (N * Np)));
     const tag = i === 0 ? 'frame' : 'fovea';
     this.mm(prog, k.mm.f32b, { M: N, N: D, K: 1536, x: s.patches[i], w: w['v.patch.w'], y: s.h, bias: w['v.patch.b'] }, `${tag}.vision:patch`);
     prog.add(k.pos, [s.h, w['v.pos'], tb.idx, tb.wt, this.params([N, D, 0, 0])], Math.ceil(N * D / 256), `${tag}.vision:pos`);

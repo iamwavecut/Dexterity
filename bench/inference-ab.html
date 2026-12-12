@@ -49,7 +49,8 @@ try {
   const planBytes = plans.map(p => p.bytes);
   if (attention) {
     const { v, l } = plans[1].plan;
-    if (v.S !== l.S || v.P !== l.P || planBytes[1] >= planBytes[0]) throw Error('Expected shared attention buffers and a smaller plan');
+    if (v.S !== l.S || v.P !== l.P || l.S !== l.proj || l.P !== l.conv) throw Error('Expected two shared scratch buffers');
+    if (planBytes[1] >= planBytes[0]) throw Error('Expected a smaller plan');
   }
   await gpu.checkPipelines();
   const checks = { heatmap: 0, status: 0, gesture: 0, hidden: 0 };

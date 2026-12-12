@@ -4,19 +4,21 @@ Both profiles run in WebGPU with the same TCQ-3 weights. Full detail remains the
 
 ## Shared attention buffers
 
-[PR #8](https://github.com/iamwavecut/Dexterity/pull/8) proposed a fused vision kernel to eliminate the score and probability buffers. We tested the kernel from `40c6ce7` with the current matrix code on an M2 Max. Across three paired steps, median Full detail time rose from 309.64 to 324.03 ms. The largest absolute difference in the pointer heatmap was 0.01236. The fused kernel accumulates probabilities before normalization. The original implementation rounds normalized probabilities to float16 before the value product.
+[neolite](https://github.com/neolite) identified a large allocation in vision attention and proposed a fused kernel in [PR #8](https://github.com/iamwavecut/Dexterity/pull/8). With that kernel from `40c6ce7` and the current matrix code on an M2 Max, median Full detail time rose from 309.64 to 324.03 ms across three paired steps. The largest absolute difference in the pointer heatmap was 0.01236. The fused kernel accumulates weighted values before normalization. The original implementation rounds normalized probabilities to float16 before the value product.
 
-We kept the existing kernels. Vision runs before the decoder, so both can use the same two buffers. The plan groups vision heads to target 32 MiB for scores, with room for at least one head and the decoder's attention matrix. The crop can use more heads per group when its grid is smaller. The cache stores keys, values and recurrent state separately.
+We kept the existing kernels and reduced six temporary buffers to two. Vision runs before the decoder. Each decoder layer uses either attention or Gated DeltaNet. This lets vision and decoder attention share their score and probability buffers with the projection and convolution in Gated DeltaNet. The cache keeps keys, values, convolution history and recurrent state separate.
+
+The plan groups vision heads to target 32 MiB for scores, with room for at least one head and the decoder's attention matrix. The crop can use more heads per group when its grid is smaller.
 
 On the same calendar fixture as below, both versions reserved 32 extra rows and used the same crop path. The table shows initial plan allocations in decimal MB, excluding model weights and textures. These are buffer requests, not measured peak GPU residency. Times are median WebGPU steps. Full detail used three pairs per configuration and Fast used seven. All 19,846,032 comparisons matched bit for bit. [Raw measurements](raw/vision-attention.json)
 
 | Profile | Plan before | Plan after | Step before | Step after |
 |---|---:|---:|---:|---:|
-| Full detail | 519.26 MB | 258.24 MB | 311.89 ms | 314.83 ms |
-| Fast | 167.36 MB | 127.78 MB | 96.23 ms | 96.90 ms |
-| Full detail, default limits and float32 | 607.89 MB | 346.87 MB | 513.76 ms | 515.17 ms |
+| Full detail | 519.26 MB | 199.42 MB | 309.34 ms | 315.80 ms |
+| Fast | 167.36 MB | 106.98 MB | 96.25 ms | 96.50 ms |
+| Full detail, default limits and float32 | 607.89 MB | 281.01 MB | 510.78 ms | 516.83 ms |
 
-The second Fast crop took 21.65 ms, down from 21.82 ms. The sample is too small to establish a speed change. To reproduce the buffer comparison against the previous runtime, use the fixtures listed under [Reproduce](#reproduce).
+The second Fast crop took 22.09 ms, up from 21.83 ms. The sample is too small to establish a speed change. To reproduce the buffer comparison against the previous runtime, use the fixtures listed under [Reproduce](#reproduce).
 
 ```sh
 mkdir -p .cache/vision-ab/base
