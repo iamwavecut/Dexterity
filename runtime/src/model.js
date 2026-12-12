@@ -70,7 +70,10 @@ export class DexterModel {
     k.vrope = g.pipeline(K.visionRopeKernel(), 'vision-rope');
     k.pos = g.pipeline(K.posEmbedKernel(), 'pos-embed');
     k.conv = g.pipeline(K.gdnConvKernel({}), 'gdn-conv');
+    k.convWithState = g.pipeline(K.gdnConvKernel({ withState: true }), 'gdn-conv-state');
+    k.saveConvState = g.pipeline(K.saveConvStateKernel(), 'gdn-save-conv-state');
     k.rec = g.pipeline(K.gdnRecurrenceKernel({ subgroups: g.subgroups }), 'gdn-recurrence');
+    k.recWithState = g.pipeline(K.gdnRecurrenceKernel({ subgroups: g.subgroups, withState: true, saveState: false }), 'gdn-recurrence-state');
     k.gdnNorm = g.pipeline(K.gdnNormKernel(), 'gdn-norm');
     k.attnPrep = g.pipeline(K.attnPrepKernel(), 'attn-prep');
     k.attnGate = g.pipeline(K.attnGateKernel(), 'attn-gate');
@@ -195,7 +198,77 @@ class Plan {
       promptLN: B(P * 1024 * 4, 'h.promptLN'), actLN: B(2048 * 4, 'h.actLN'),
       queries: B((P + 1) * 256 * 4, 'h.queries'), heat: B(I * 4, 'h.heat'), logits: B(16 * 4, 'h.logits'),
     };
+    this.prefixLen = shape.foveaRow > 0 && shape.foveaRow < L ? shape.foveaRow : 0;
+    this.cache = null;
     this.programs = { vision: images.map((grid, i) => this.buildVision(i, grid)), language: this.buildLanguage(), heads: this.buildHeads() };
+  }
+
+  // Lazily allocate and build the split [prompt+frame] prefix / [fovea+states+heads] suffix
+  // programs so default full-step plans pay zero extra GPU memory unless prefix caching is used.
+  ensurePrefixCache() {
+    if (this.cache) return this.cache;
+    const P = this.prefixLen;
+    if (P <= 0) throw new Error('Prefix cache requires foveaRow > 0');
+    const g = this.gpu, t = this.model.text, L = this.shape.L, HB = g.halfBytes;
+    const B = (bytes, label) => g.buffer(bytes, undefined, label);
+    const gdnConv = [], gdnState = [], attnK = [], attnV = [];
+    t.layer_types.forEach((kind, i) => {
+      if (kind === 'linear_attention') {
+        gdnConv.push(B(3 * 6144 * 4, `c.conv${i}`));
+        gdnState.push(B(16 * 128 * 128 * 4, `c.state${i}`));
+      } else {
+        attnK.push(B(L * 2 * 256 * HB, `c.K${i}`));
+        attnV.push(B(L * 2 * 256 * HB, `c.V${i}`));
+      }
+    });
+    this.cache = {
+      gdnConv, gdnState, attnK, attnV,
+      prefixProg: this.buildLanguageSlice(0, P, { gdnConv, gdnState, attnK, attnV, isPrefix: true }),
+      suffixProg: this.buildLanguageSlice(P, L - P, { gdnConv, gdnState, attnK, attnV, isPrefix: false }),
+    };
+    return this.cache;
+  }
+
+  buildLanguageSlice(t0, count, { gdnConv, gdnState, attnK, attnV, isPrefix }) {
+    const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.l, t = m.text;
+    const H = t.hidden_size, totalN = t0 + count, totalNp = Math.ceil(totalN / 16) * 16;
+    const prog = new Program(g);
+    const rmsInU = g.uniform(words([H, t0 * H, H, 0, H, F(t.rms_norm_eps), 0, 0]));
+    const rmsOutU = g.uniform(words([H, t0 * H, H, t0 * H, H, F(t.rms_norm_eps), 0, 0]));
+    const tag = isPrefix ? 'lm.pre' : 'lm.suf';
+    let gi = 0, ai = 0;
+    t.layer_types.forEach((kind, i) => {
+      const p = `l${i}.`;
+      prog.add(k.rms16, [s.h, w[p + 'in_norm'], s.x, rmsInU], this.rows(count), `${tag}:norm`);
+      if (kind === 'linear_attention') {
+        const cBuf = gdnConv[gi], stBuf = gdnState[gi++];
+        this.mm(prog, k.mm.f32, { M: count, N: this.projW, K: H, x: s.x, w: w[p + 'in_proj.w'], y: s.proj }, `${tag}:gdn.proj`);
+        if (isPrefix) {
+          prog.add(k.saveConvState, [s.proj, cBuf, g.uniform(words([count, this.projW, 6144, 0]))], Math.ceil(3 * 6144 / 256), `${tag}:gdn.save_conv`);
+          prog.add(k.conv, [s.proj, w[p + 'conv.w'], s.conv, g.uniform(words([count, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), 0, 0]))], [count, 48], `${tag}:gdn.conv`);
+          prog.add(k.rec, [s.conv, s.proj, w[p + 'A_log'], w[p + 'dt_bias'], s.rec, stBuf, g.uniform(words([count, 6144, this.projW, 8208, 8192, 2048, 4096, 16]))], [32, 16], `${tag}:gdn.rec`);
+        } else {
+          prog.add(k.convWithState, [s.proj, w[p + 'conv.w'], s.conv, cBuf, g.uniform(words([count, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), 0, 0]))], [count, 48], `${tag}:gdn.conv`);
+          prog.add(k.recWithState, [s.conv, s.proj, w[p + 'A_log'], w[p + 'dt_bias'], s.rec, stBuf, g.uniform(words([count, 6144, this.projW, 8208, 8192, 2048, 4096, 16]))], [32, 16], `${tag}:gdn.rec`);
+        }
+        prog.add(k.gdnNorm, [s.rec, s.proj, w[p + 'gdn_norm'], s.gn, g.uniform(words([count, 16, this.projW, 6144, F(t.rms_norm_eps), 0, 0, 0]))], [count, 16], `${tag}:gdn.norm`);
+        this.mm(prog, k.mm.add, { M: count, N: H, K: 2048, x: s.gn, w: w[p + 'out_proj.w'], y: s.h, yOff: t0 * H }, `${tag}:gdn.out`);
+      } else {
+        const kBuf = attnK[ai], vBuf = attnV[ai++];
+        this.mm(prog, k.mm.f32, { M: count, N: 5120, K: H, x: s.x, w: w[p + 'qkv.w'], y: s.qkv }, `${tag}:attn.qkv`);
+        prog.add(k.attnPrep, [s.qkv, w[p + 'q_norm'], w[p + 'k_norm'], s.cos, s.sin, s.Q, kBuf, vBuf, g.uniform(words([count, 5120, 8, 2, 256, 64, F(t.rms_norm_eps), t0]))], [count, 12], `${tag}:attn.prep`);
+        this.mm(prog, k.mm.f32, { M: count, N: totalN, K: 256, x: s.Q, w: kBuf, y: s.S, xStride: 2048, wStride: 512, yStride: totalNp, batch: 8, xBatch: 256, wBatch: 256, yBatch: count * totalNp, group: 4 }, `${tag}:attn.scores`);
+        prog.add(k.softmaxCausal, [s.S, s.P, g.uniform(words([count, totalN, totalNp, t0, F(1 / 16), 0, 0, 0]))], this.rows(8 * count), `${tag}:attn.softmax`);
+        this.mm(prog, k.mm.nn16, { M: count, N: 256, K: totalNp, kValid: totalN, x: s.P, w: vBuf, y: s.O, xStride: totalNp, wStride: 512, yStride: 2048, batch: 8, xBatch: count * totalNp, wBatch: 256, yBatch: 256, group: 4 }, `${tag}:attn.pv`);
+        prog.add(k.attnGate, [s.O, s.qkv, g.uniform(words([count, 8, 256, 5120]))], Math.ceil(count * 2048 / 256), `${tag}:attn.gate`);
+        this.mm(prog, k.mm.add, { M: count, N: H, K: 2048, x: s.O, w: w[p + 'o_proj.w'], y: s.h, yOff: t0 * H }, `${tag}:attn.out`);
+      }
+      prog.add(k.rms16, [s.h, w[p + 'post_norm'], s.x, rmsInU], this.rows(count), `${tag}:norm`);
+      this.mm(prog, k.mm.siluMul, { M: count, N: 2 * t.intermediate_size, K: H, x: s.x, w: w[p + 'gate_up.w'], y: s.mlp, yStride: t.intermediate_size }, `${tag}:mlp.up`);
+      this.mm(prog, k.mm.add, { M: count, N: H, K: t.intermediate_size, x: s.mlp, w: w[p + 'down.w'], y: s.h, yOff: t0 * H }, `${tag}:mlp.down`);
+    });
+    prog.add(k.rms32, [s.h, w.norm, s.out, rmsOutU], this.rows(count), `${tag}:final`);
+    return prog;
   }
 
   mm(prog, kernel, { M, N, K: Kd, x, w, y, bias, xOff = 0, xStride = Kd, wOff = 0, wStride = Kd, yOff = 0, yStride = N, batch = 1, xBatch = 0, wBatch = 0, yBatch = 0, group = 1, kValid = 0, alpha = 1 }, label) {
@@ -298,20 +371,34 @@ class Plan {
     q.writeBuffer(this.l.sin, 0, sin);
   }
 
-  encode(encoder) {
+  encode(encoder, { prefixCache = false, reusePrefix = false } = {}) {
     // the language scatter must run before vision writes image rows? No: scatter writes only text
     // rows, vision writes only image rows; order them scatter-first for clarity.
     this.programs.language.encode(encoder, 0, 1);
+    if (prefixCache) {
+      const c = this.ensurePrefixCache();
+      if (!reusePrefix) {
+        this.programs.vision[0].encode(encoder);
+        c.prefixProg.encode(encoder);
+      }
+      this.programs.vision[1].encode(encoder);
+      c.suffixProg.encode(encoder);
+      this.programs.heads.encode(encoder);
+      return;
+    }
     for (const p of this.programs.vision) p.encode(encoder);
     this.programs.language.encode(encoder, 1);
     this.programs.heads.encode(encoder);
   }
 
   // pre: programs encoded before the step in the same submit (e.g. GpuPixels).
-  async run(pre = []) {
+  // Pass { prefixCache: true, reusePrefix: false } on a new (prompt, frame) to populate the
+  // recurrent/KV prefix cache, and { prefixCache: true, reusePrefix: true } on subsequent steps
+  // with the same prompt and frame to skip frame ViT and the [0..foveaRow) decoder prefix.
+  async run(pre = [], opts = {}) {
     const encoder = this.gpu.device.createCommandEncoder();
     for (const p of pre) p.encode(encoder);
-    this.encode(encoder);
+    this.encode(encoder, opts);
     const I = this.shape.imageRows.length;
     const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 16) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     encoder.copyBufferToBuffer(this.hd.heat, 0, readback, 0, I * 4);

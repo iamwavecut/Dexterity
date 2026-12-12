@@ -254,6 +254,25 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }`;
 }
 
+// Copy the last 3 rows of a layer's GDN projection [0..P, ldIn] into a [3, C] conv state buffer.
+export function saveConvStateKernel() {
+  return `
+struct U { P: u32, ldIn: u32, C: u32, pad: u32 };
+@group(0) @binding(0) var<storage, read> Proj: array<f32>;
+@group(0) @binding(1) var<storage, read_write> St: array<f32>;
+@group(0) @binding(2) var<uniform> u: U;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let idx = gid.x;
+  let total = 3u * u.C;
+  if (idx >= total) { return; }
+  let r = idx / u.C;
+  let c = idx % u.C;
+  let srcRow = i32(u.P) - 3 + i32(r);
+  St[idx] = select(0.0, Proj[u32(srcRow) * u.ldIn + c], srcRow >= 0);
+}`;
+}
+
 // Gated DeltaNet: causal depthwise conv (kernel 4) + SiLU over the q|k|v channels, then L2
 // normalisation of each q and k head (q also scaled by 1/sqrt(dk)). One workgroup per (t, head
 // group of 128 channels). With a conv state, the 3 rows before t=0 come from it.
@@ -366,7 +385,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 // same with k_norm; v heads are copied. qkv rows are [q0 g0 q1 g1 ... q7 g7 | k0 k1 | v0 v1].
 export function attnPrepKernel() {
   return `${f16}
-struct U { L: u32, ld: u32, heads: u32, kvHeads: u32, headDim: u32, rotary: u32, eps: f32, p0: u32 };
+struct U { L: u32, ld: u32, heads: u32, kvHeads: u32, headDim: u32, rotary: u32, eps: f32, tOff: u32 };
 @group(0) @binding(0) var<storage, read> QKV: array<f32>;
 @group(0) @binding(1) var<storage, read> Qn: array<f32>;
 @group(0) @binding(2) var<storage, read> Kn: array<f32>;
@@ -381,11 +400,12 @@ var<workgroup> vals: array<f32, 256>;
 @compute @workgroup_size(256)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let t = wg.x; let slot = wg.y;
+  let tPos = t + u.tOff;
   let row = t * u.ld;
   let isQ = slot < u.heads; let isK = !isQ && slot < u.heads + u.kvHeads;
   if (!isQ && !isK) {
     let kv = slot - u.heads - u.kvHeads;
-    V[(t * u.kvHeads + kv) * u.headDim + li] = f16(QKV[row + u.heads * 2u * u.headDim + (u.kvHeads + kv) * u.headDim + li]);
+    V[(tPos * u.kvHeads + kv) * u.headDim + li] = f16(QKV[row + u.heads * 2u * u.headDim + (u.kvHeads + kv) * u.headDim + li]);
     return;
   }
   var src: u32; var w: f32;
@@ -399,11 +419,11 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   var r = y;
   let half = u.rotary / 2u;
   if (li < u.rotary) {
-    let c = C[t * u.rotary + li]; let s = Sn[t * u.rotary + li];
+    let c = C[tPos * u.rotary + li]; let s = Sn[tPos * u.rotary + li];
     if (li < half) { r = y * c - vals[li + half] * s; } else { r = y * c + vals[li - half] * s; }
   }
   if (isQ) { Q[(t * u.heads + slot) * u.headDim + li] = f16(r); }
-  else { K[(t * u.kvHeads + slot - u.heads) * u.headDim + li] = f16(r); }
+  else { K[(tPos * u.kvHeads + slot - u.heads) * u.headDim + li] = f16(r); }
 }`;
 }
 
