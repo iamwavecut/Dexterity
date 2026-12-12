@@ -27,7 +27,7 @@ Dexterity in one minute: how to set it up, what to write, and three real runs (a
 
 Four ComponentBench v2 tasks on their live pages, run by the extension with these weights on an Apple M2 Max. Each line is one mouse action; the pink mouse is what a person sees, and a band under the page names the line being run.
 
-- Install the extension: [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) (version 0.1.0 is in review) or the [ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.0.zip) with the [steps to load it](https://github.com/iamwavecut/Dexterity#install)
+- Install the extension from the [latest ZIP](https://iamwavecut.github.io/Dexterity/#zip). The [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) is reviewing version 0.1.0.
 - Extension, runtime and tools: [github.com/iamwavecut/Dexterity](https://github.com/iamwavecut/Dexterity)
 - Project page: [iamwavecut.github.io/Dexterity](https://iamwavecut.github.io/Dexterity/)
 - Report, with every measurement: [research/README.md](https://github.com/iamwavecut/Dexterity/blob/main/research/README.md)
@@ -69,7 +69,7 @@ Against the float32 model, in MLX, on 27 held-out inputs (8 synthetic test scene
 
 Each column quantizes one part and keeps the other in f16. The closed loop runs 32 episodes (16 tasks × 2 start points) on a still screenshot up to the first press, by the protocol of the reference client's `StepPlayer`; float32 and this variant both reach success 0.75, click 0.844, 4.62 steps. The largest pointer distance, 256 px, is one input where the model chooses between two elements.
 
-In the extension, on an Apple M2 Max (Chrome for Testing 151, tab video):
+The following results cover extension 0.1.0 on an Apple M2 Max with Chrome for Testing 151 and tab video. See the [inference report](https://github.com/iamwavecut/Dexterity/blob/main/research/inference.md) for the current ZIP.
 
 - 16 single-action tasks on synthetic pages: 15 hit their target, in every run so far; the miss is a click 2 px below the "Help" menu item. Median step about 505 ms.
 - ComponentBench v2, the five component demos of the Dexter-1 release on their live pages: 1 of 5 passes with the release prompts word for word. With lines in the style of the release's planner (the column of a date, pixel drags for the lists and a slider correction, which the planner also ran itself), 4 of 5 pass. The context menu does not: the model stops at the menu's corner and does not scroll it.

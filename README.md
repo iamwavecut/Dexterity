@@ -5,12 +5,12 @@ Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
 
-Research prototype. The source build offers **Settings → Model → Inference → Fast (experimental)**. On an M2 Max the extension took 148 ms per step in Fast and 410 ms in Full detail (median). Each mode hit 15 of 16 targets and missed a different one. Full detail remains the default. See the [measurements and limitations](research/inference.md). The published 0.1.0 ZIP predates this option.
+Research prototype. The 0.1.1 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. On an M2 Max the extension took 148 ms per step in Fast and 410 ms in Full detail (median). Each mode hit 15 of 16 targets and missed a different one. Full detail remains the default. See the [measurements and limitations](research/inference.md).
 
 ## Install
 
-- Chrome Web Store: [Dexterity](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml). Version 0.1.0 is in review, which can take days or weeks; until Google approves it, the store page stays empty.
-- ZIP of the same package: [dexterity-0.1.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.0.zip) (2.9 MB). The site has the same steps: [Install from the ZIP](https://iamwavecut.github.io/Dexterity/#zip).
+- The [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) is reviewing version 0.1.0.
+- Download [dexterity-0.1.1.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.1.zip) (2.8 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
   1. Open `chrome://extensions` and turn on Developer mode.
   2. Drag the ZIP onto that page. Chrome unpacks it and adds Dexterity.
 
