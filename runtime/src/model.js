@@ -67,6 +67,7 @@ export class DexterModel {
     k.ln32 = g.pipeline(K.layerNormKernel({ out: 'f32', affine: false }), 'ln32');
     k.softmax = g.pipeline(K.softmaxKernel({ causal: false }), 'softmax');
     k.softmaxCausal = g.pipeline(K.softmaxKernel({ causal: true }), 'softmax-causal');
+    k.vflash = g.pipeline(K.visionFlashAttnKernel({ headDim: this.vision.hidden_size / this.vision.num_heads }), 'vision-flash-attn');
     k.vrope = g.pipeline(K.visionRopeKernel(), 'vision-rope');
     k.pos = g.pipeline(K.posEmbedKernel(), 'pos-embed');
     k.conv = g.pipeline(K.gdnConvKernel({}), 'gdn-conv');
@@ -155,17 +156,16 @@ class Plan {
     const g = this.gpu, v = model.vision, t = model.text;
     const L = shape.L;
     this.Lp = Math.ceil(L / 16) * 16;
-    const hd = v.hidden_size, vh = v.num_heads;
+    const hd = v.hidden_size;
     const images = [shape.frameGrid, shape.foveaGrid];
     const maxN = Math.max(...images.map(([a, b]) => a * b));
-    const maxNp = Math.ceil(maxN / 16) * 16;
     const B = (bytes, label) => g.buffer(bytes, undefined, label);
     const HB = g.halfBytes;
     // vision scratch (shared by both images)
     this.v = {
       patches: images.map(([a, b], i) => B(a * b * 1536 * HB, `patches${i}`)),
       h: B(maxN * hd * 4, 'v.h'), x: B(maxN * hd * HB, 'v.x'), qkv: B(maxN * 3 * hd * HB, 'v.qkv'),
-      S: B(vh * maxN * maxNp * 4, 'v.S'), P: B(vh * maxN * maxNp * HB, 'v.P'), O: B(maxN * hd * HB, 'v.O'),
+      O: B(maxN * hd * HB, 'v.O'),
       mlp: B(maxN * v.intermediate_size * HB, 'v.mlp'), merge: B((maxN / 4) * hd * 4 * HB, 'v.merge'),
       tables: images.map(([a, b]) => {
         const tb = visionTables(v, a, b);
@@ -210,21 +210,20 @@ class Plan {
 
   buildVision(i, [gh, gw]) {
     const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.v, v = m.vision;
-    const N = gh * gw, D = v.hidden_size, heads = v.num_heads, hd = D / heads, Np = Math.ceil(N / 16) * 16;
+    const N = gh * gw, D = v.hidden_size, heads = v.num_heads, hd = D / heads;
     const prog = new Program(g);
     const tb = s.tables[i];
     const tag = i === 0 ? 'frame' : 'fovea';
     this.mm(prog, k.mm.f32b, { M: N, N: D, K: 1536, x: s.patches[i], w: w['v.patch.w'], y: s.h, bias: w['v.patch.b'] }, `${tag}.vision:patch`);
     prog.add(k.pos, [s.h, w['v.pos'], tb.idx, tb.wt, g.uniform(words([N, D, 0, 0]))], Math.ceil(N * D / 256), `${tag}.vision:pos`);
     const lnU = g.uniform(words([D, 0, D, 0, D, F(1e-6), 0, 0]));
+    const attnU = g.uniform(words([N, D, heads, 3 * D, D, 2 * D, F(1 / Math.sqrt(hd)), 0]));
     for (let b = 0; b < v.depth; b++) {
       const p = `v${b}.`;
       prog.add(k.ln16, [s.h, s.x, w[p + 'norm1.w'], w[p + 'norm1.b'], lnU], this.rows(N), `${tag}.vision:ln`);
       this.mm(prog, k.mm.f16b, { M: N, N: 3 * D, K: D, x: s.x, w: w[p + 'qkv.w'], y: s.qkv, bias: w[p + 'qkv.b'] }, `${tag}.vision:qkv`);
       prog.add(k.vrope, [s.qkv, tb.cos, tb.sin, g.uniform(words([N, heads, hd, 3 * D, D, 0, 0, 0]))], Math.ceil(N * heads * (hd / 2) / 64), `${tag}.vision:rope`);
-      this.mm(prog, k.mm.f32, { M: N, N, K: hd, x: s.qkv, w: s.qkv, y: s.S, xOff: 0, xStride: 3 * D, wOff: D, wStride: 3 * D, yStride: Np, batch: heads, xBatch: hd, wBatch: hd, yBatch: N * Np }, `${tag}.vision:scores`);
-      prog.add(k.softmax, [s.S, s.P, g.uniform(words([N, N, Np, 0, F(1 / Math.sqrt(hd)), 0, 0, 0]))], this.rows(heads * N), `${tag}.vision:softmax`);
-      this.mm(prog, k.mm.nn16, { M: N, N: hd, K: Np, kValid: N, x: s.P, w: s.qkv, y: s.O, xStride: Np, wOff: 2 * D, wStride: 3 * D, yStride: D, batch: heads, xBatch: N * Np, wBatch: hd, yBatch: hd }, `${tag}.vision:pv`);
+      prog.add(k.vflash, [s.qkv, s.O, attnU], [Math.ceil(N / 64), heads, 1], `${tag}.vision:attn`);
       this.mm(prog, k.mm.addb, { M: N, N: D, K: D, x: s.O, w: w[p + 'proj.w'], y: s.h, bias: w[p + 'proj.b'] }, `${tag}.vision:proj`);
       prog.add(k.ln16, [s.h, s.x, w[p + 'norm2.w'], w[p + 'norm2.b'], lnU], this.rows(N), `${tag}.vision:ln`);
       this.mm(prog, k.mm.geluTanhB, { M: N, N: v.intermediate_size, K: D, x: s.x, w: w[p + 'fc1.w'], y: s.mlp, bias: w[p + 'fc1.b'] }, `${tag}.vision:fc1`);

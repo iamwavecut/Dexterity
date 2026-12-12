@@ -17,7 +17,7 @@ try {
   const rope = textRopeTables(model.text, golden.get('positions'), L);
   plan.write({ patches: [f16(golden.get('frame_patches')), f16(golden.get('fovea_patches'))], rows: new Float32Array(scatter.length * 1024), rowIndex: Uint32Array.from(scatter), cos: rope.cos, sin: rope.sin });
   const prog = plan.programs.vision[0];
-  const bufs = { h: [plan.v.h, 'f32'], x: [plan.v.x, 'f16'], qkv: [plan.v.qkv, 'f16'], S: [plan.v.S, 'f32'], P: [plan.v.P, 'f16'], O: [plan.v.O, 'f16'], mlp: [plan.v.mlp, 'f16'], patches: [plan.v.patches[0], 'f16'] };
+  const bufs = { h: [plan.v.h, 'f32'], x: [plan.v.x, 'f16'], qkv: [plan.v.qkv, 'f16'], O: [plan.v.O, 'f16'], mlp: [plan.v.mlp, 'f16'], patches: [plan.v.patches[0], 'f16'] };
   const stat = async ([buf, type]) => {
     const raw = await gpu.read(buf);
     const a = type === 'f32' ? new Float32Array(raw) : new Float16Array(raw);

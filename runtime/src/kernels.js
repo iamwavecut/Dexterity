@@ -181,6 +181,152 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 }`;
 }
 
+// Tiled bidirectional FlashAttention for the vision encoder. Reads packed QKV (f16, [N, 3*D])
+// and writes O (f16, [N, D]) in a single pass with online softmax and 2D register tiling,
+// avoiding the [heads, N, N] score and probability buffers. Requires headDim == 64 (multiple of 4).
+// Uses 15.1 KB of workgroup memory with shader-f16 (24.8 KB in f32 fallback).
+export function visionFlashAttnKernel({ headDim = 64, br = 64, bc = 16 } = {}) {
+  const d4 = headDim / 4; // 16 vec4<f16> per head
+  // 8x8 = 64 threads when br == 32 (4x4 QK^T, 4x8 PV with vec4 FMAs; 12.4 KB shared mem),
+  // or 16x16 = 256 threads when br == 64.
+  const wgY = br === 32 ? 8 : 16;
+  const wgX = br === 32 ? 8 : 16;
+  const threads = wgY * wgX;
+  const tm = br / wgY; // 4
+  const tn = bc / wgX; // 4 when br=32,bc=32; 2 when br=64,bc=32; 1 when br=64,bc=16
+  const td4 = d4 / wgX; // 2 vec4s (8 dims) when wgX=8; 1 vec4 (4 dims) when wgX=16
+  return `${f16}
+struct U { N: u32, D: u32, heads: u32, ld: u32, kOff: u32, vOff: u32, scale: f32, pad: u32 };
+@group(0) @binding(0) var<storage, read> QKV: array<vec4<f16>>;
+@group(0) @binding(1) var<storage, read_write> O: array<vec4<f16>>;
+@group(0) @binding(2) var<uniform> u: U;
+var<workgroup> Qs: array<vec4<f16>, ${br * d4}>;
+var<workgroup> KVs: array<vec4<f16>, ${bc * d4}>;
+var<workgroup> Ss: array<f32, ${br * bc}>;
+var<workgroup> mRow: array<f32, ${br}>;
+var<workgroup> lRow: array<f32, ${br}>;
+var<workgroup> alphaRow: array<f32, ${br}>;
+@compute @workgroup_size(${threads})
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let h = wg.y;
+  let row0 = wg.x * ${br}u;
+  let ld4 = u.ld / 4u;
+  let d4Tot = u.D / 4u;
+  let h4 = h * ${d4}u;
+  let kBase4 = u.kOff / 4u + h4;
+  let vBase4 = u.vOff / 4u + h4;
+
+  // Cooperative load of Q tile [br x d4] once per workgroup
+  for (var idx = li; idx < ${br * d4}u; idx += ${threads}u) {
+    let r = idx / ${d4}u;
+    let d = idx % ${d4}u;
+    let gr = row0 + r;
+    Qs[idx] = select(vec4<f16>(0.0), QKV[gr * ld4 + h4 + d], gr < u.N);
+  }
+  if (li < ${br}u) {
+    mRow[li] = -3.4e38;
+    lRow[li] = 0.0;
+  }
+
+  let ty = li / ${wgX}u;
+  let tx = li % ${wgX}u;
+  let rOff = ty * ${tm}u;
+  let cOff = tx * ${tn}u;
+  let d4Off = tx * ${td4}u;
+
+  var acc: array<array<vec4<f32>, ${td4}>, ${tm}>;
+  workgroupBarrier();
+
+  for (var kv0 = 0u; kv0 < u.N; kv0 += ${bc}u) {
+    // Load K tile [bc x d4] into shared KVs
+    for (var idx = li; idx < ${bc * d4}u; idx += ${threads}u) {
+      let c = idx / ${d4}u;
+      let d = idx % ${d4}u;
+      let gc = kv0 + c;
+      KVs[idx] = select(vec4<f16>(0.0), QKV[gc * ld4 + kBase4 + d], gc < u.N);
+    }
+    workgroupBarrier();
+
+    // 1. Q * K^T -> Ss [br x bc] with vectorized vec4 dot products
+    var sc: array<array<f32, ${tn}>, ${tm}>;
+    for (var d = 0u; d < ${d4}u; d++) {
+      var qv: array<vec4<f32>, ${tm}>;
+      var kv: array<vec4<f32>, ${tn}>;
+      for (var i = 0u; i < ${tm}u; i++) { qv[i] = vec4<f32>(Qs[(rOff + i) * ${d4}u + d]); }
+      for (var j = 0u; j < ${tn}u; j++) { kv[j] = vec4<f32>(KVs[(cOff + j) * ${d4}u + d]); }
+      for (var i = 0u; i < ${tm}u; i++) {
+        for (var j = 0u; j < ${tn}u; j++) {
+          sc[i][j] += dot(qv[i], kv[j]);
+        }
+      }
+    }
+    for (var i = 0u; i < ${tm}u; i++) {
+      for (var j = 0u; j < ${tn}u; j++) {
+        let gc = kv0 + cOff + j;
+        Ss[(rOff + i) * ${bc}u + cOff + j] = select(-3.4e38, sc[i][j] * u.scale, gc < u.N);
+      }
+    }
+    workgroupBarrier();
+
+    // 2. Load V tile [bc x d4] into KVs while computing online softmax over Ss
+    for (var idx = li; idx < ${bc * d4}u; idx += ${threads}u) {
+      let c = idx / ${d4}u;
+      let d = idx % ${d4}u;
+      let gc = kv0 + c;
+      KVs[idx] = select(vec4<f16>(0.0), QKV[gc * ld4 + vBase4 + d], gc < u.N);
+    }
+    if (li < ${br}u) {
+      let rowBase = li * ${bc}u;
+      var tMax = -3.4e38;
+      for (var j = 0u; j < ${bc}u; j++) { tMax = max(tMax, Ss[rowBase + j]); }
+      let mOld = mRow[li];
+      let mNew = max(mOld, tMax);
+      let alpha = exp(mOld - mNew);
+      var tSum = 0.0;
+      for (var j = 0u; j < ${bc}u; j++) {
+        let p = select(0.0, exp(Ss[rowBase + j] - mNew), kv0 + j < u.N);
+        Ss[rowBase + j] = p;
+        tSum += p;
+      }
+      mRow[li] = mNew;
+      lRow[li] = lRow[li] * alpha + tSum;
+      alphaRow[li] = alpha;
+    }
+    workgroupBarrier();
+
+    // 3. Rescale acc once per tile, then acc += P * V with vectorized vec4 FMAs
+    for (var i = 0u; i < ${tm}u; i++) {
+      let a = alphaRow[rOff + i];
+      for (var j = 0u; j < ${td4}u; j++) { acc[i][j] *= a; }
+    }
+    for (var k = 0u; k < ${bc}u; k++) {
+      var pv: array<f32, ${tm}>;
+      var vv: array<vec4<f32>, ${td4}>;
+      for (var i = 0u; i < ${tm}u; i++) { pv[i] = Ss[(rOff + i) * ${bc}u + k]; }
+      for (var j = 0u; j < ${td4}u; j++) { vv[j] = vec4<f32>(KVs[k * ${d4}u + d4Off + j]); }
+      for (var i = 0u; i < ${tm}u; i++) {
+        let p4 = vec4<f32>(pv[i]);
+        for (var j = 0u; j < ${td4}u; j++) {
+          acc[i][j] = fma(vv[j], p4, acc[i][j]);
+        }
+      }
+    }
+    workgroupBarrier();
+  }
+
+  // Write normalized O [N x d4Tot]
+  for (var i = 0u; i < ${tm}u; i++) {
+    let gr = row0 + rOff + i;
+    if (gr >= u.N) { continue; }
+    let invL = 1.0 / lRow[rOff + i];
+    let oBase = gr * d4Tot + h4 + d4Off;
+    for (var j = 0u; j < ${td4}u; j++) {
+      O[oBase + j] = vec4<f16>(acc[i][j] * invL);
+    }
+  }
+}`;
+}
+
 // Softmax over rows of S (f32, row stride ldS) into P (f16, same stride); columns >= nValid and,
 // with causal, columns > row + causalShift are zero. Scale multiplies the logits.
 export function softmaxKernel({ causal = false }) {
