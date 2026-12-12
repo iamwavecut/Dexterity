@@ -29,9 +29,11 @@ import { Bundle } from './runtime/bundle.js';
 import { DexterModel } from './runtime/model.js';
 import { Tokenizer } from './runtime/tokenizer.js';
 import { scriptLine } from './lines.js';
+import { needsClickCheck, confirmClick } from './runtime/heads.js';
+import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { StepBuilder, readStep } from './runtime/step.js';
-import { StepPlayer, History, CONTROL_HZ, ACTION_OFFSET, normToScreen } from './runtime/player.js';
+import { StepPlayer, History, CONTROL_HZ, ACTION_OFFSET, REQUEST_STRIDE, normToScreen } from './runtime/player.js';
 
 const WEIGHTS_FILE = 'dexter.bin';
 const RING = 12;
@@ -46,6 +48,7 @@ const POP_MS = 100, BURST_MS = 600;
 // one swap at 60 Hz).
 const LAND_MS = 35;
 const DEFER_MAX_MS = 150;
+const FAST_TICK_MS = 150;
 const TICK_MS = [160, 400], TICK_START_MS = 220, TICK_MARGIN_MS = 40, ARRIVE = 0.4, MOVE_PX = 8;
 const FRAME_MS = 1000 / CONTROL_HZ;
 const GLIDE_PIN_MS = 30; // mouse.js: still this long after the gliding mouse stops
@@ -269,7 +272,8 @@ class Session {
     this.instructions = opts.instructions?.length ? opts.instructions : [{ text: opts.instruction, endRule: opts.endRule }];
     this.index = 0;
     this.smooth = opts.motion === 'smooth' && opts.cursor === 'dexter';
-    this.tick = this.smooth ? (eng.tickMs || TICK_START_MS) : FRAME_MS; // smooth: a frame of a travelling step
+    this.fast = opts.inference === 'fast';
+    this.tick = this.smooth ? (this.fast ? FAST_TICK_MS : (eng.tickMs || TICK_START_MS)) : FRAME_MS; // smooth: a frame of a travelling step
     this.clock = []; // [{ frame, at (performance ms), tick }]: from `frame` on, frames start every `tick` ms
     this.planned = new Map(); // smooth: frame -> the waypoint sent to the overlay { x, y, at (epoch ms), hold, stop }
     this.rests = [{ from: -Infinity, to: Infinity }]; // smooth: when the mouse is still at the pointer (epoch ms)
@@ -383,7 +387,7 @@ class Session {
   adapt() {
     const recent = this.stepTimes.slice(1).slice(-8);
     if (!recent.length) return;
-    const want = Math.round(Math.min(Math.max((median(recent) + TICK_MARGIN_MS) / 2.5, TICK_MS[0]), TICK_MS[1]));
+    const want = Math.round(Math.min(Math.max((median(recent) + TICK_MARGIN_MS) / 2.5, this.fast ? FAST_TICK_MS : TICK_MS[0]), TICK_MS[1]));
     if (Math.abs(want - this.tick) >= 8) this.tick = want;
   }
   // From `frame` on (a frame not played yet), frames take `tick` ms.
@@ -484,7 +488,19 @@ class Session {
     if (this.smooth && this.player.steps.every(s => s.end <= frame)) {
       let [x, y] = this.pointer, travel = 0;
       for (const [u, v] of r.rows) { const [px, py] = normToScreen(u, v, this.width, this.height); travel += Math.hypot(px - x, py - y); [x, y] = [px, py]; }
-      if (travel >= MOVE_PX) { this.adapt(); this.setTick(frame, this.tick); frame++; }
+      if (travel >= MOVE_PX) {
+        this.adapt();
+        // A fast reply can arrive before the first hold can serve the next
+        // observation. Idle on the 30 Hz clock until one lead-in tick and
+        // the first row put the hold at the earliest legal request.
+        const last = this.player.lastRequestFrame;
+        if (last !== null && frame + 2 < last + REQUEST_STRIDE) {
+          this.setTick(frame, FRAME_MS);
+          frame = last + REQUEST_STRIDE - 2;
+        }
+        this.setTick(frame, this.tick);
+        frame++;
+      }
     }
     const step = this.player.takeStep(r.rows, frame);
     if (this.current.endRule === 'status' && r.done !== null && this.ending === null) { this.ending = r.done === 1 ? 'complete' : 'impossible'; this.endingFrame = step.end; }
@@ -607,15 +623,18 @@ class Session {
 
   plan(step) {
     const { model, gpu, plans } = this.eng;
-    const key = `${this.width}x${this.height}:${step.key}`;
+    const key = `${this.width}x${this.height}:${this.fast}`;
     let entry = plans.get(key);
-    if (!entry) {
-      if (plans.size >= 2) plans.delete(plans.keys().next().value);
-      const plan = model.plan(step.shape);
-      const pixels = new GpuPixels(gpu, this.width, this.height, plan.v.patches);
+    // A previous session can still be reading back a result after Stop.
+    const reusable = entry && !entry.busy && (entry.layout === step.key || entry.plan.reshape(step.shape));
+    if (!reusable) {
+      if (!entry && plans.size >= 2) plans.delete(plans.keys().next().value);
+      const plan = model.plan(step.shape, { cachePrefix: this.fast, reserve: 32 });
+      const pixels = new GpuPixels(gpu, this.width, this.height, plan.v.patches, step.profile);
       entry = { plan, pixels };
       plans.set(key, entry);
     }
+    entry.layout = step.key;
     return entry;
   }
 
@@ -640,8 +659,10 @@ class Session {
     }
     const t0 = performance.now();
     const index = this.index;
-    const step = this.eng.builder.build({ instruction: this.current.text, width: this.width, height: this.height, states: w.states, times: w.times });
-    const { plan, pixels } = this.plan(step);
+    const args = { instruction: this.current.text, width: this.width, height: this.height, states: w.states, times: w.times, profile: PROFILES[this.opts.inference] };
+    const step = this.eng.builder.build(args);
+    const entry = this.plan(step);
+    const { plan, pixels } = entry;
     pixels.setFovea(step.foveaOrigin);
     plan.write(step.inputs);
     const ring = this.ring, size = [this.width, this.height];
@@ -654,16 +675,31 @@ class Session {
     const n = this.steps + 1;
     if (this.opts.debugFrames) this.dumpFrames(n, w);
     this.inflight = true;
-    plan.run([copy]).then(out => {
+    const infer = async () => {
+      const out = await plan.run([copy]);
+      const read = readStep(out, step.readout);
+      if (!this.fast || !needsClickCheck(read, step.readout.leftHeld) ||
+          !this.running || this.index !== index) return { read, out };
+
+      // Inspect a distant candidate before moving. Keep the actual mouse history
+      // and the same two textures. The second pass can only confirm the gesture.
+      const probe = this.eng.builder.build({ ...args, focus: read.pointer });
+      pixels.setFovea(probe.foveaOrigin);
+      const next = await plan.runCrop(pixels, probe.inputs);
+      const zoom = readStep(next, probe.readout);
+      const checked = confirmClick(read, zoom, this.width, this.height, args.profile.crop);
+      return { read: checked, out, refined: checked === zoom, probeHit: next.prefixHit };
+    };
+    entry.busy = true;
+    infer().finally(() => { entry.busy = false; }).then(({ read, out, refined, probeHit }) => {
       this.inflight = false;
       if (!this.running) return;
-      const read = readStep(out, step.readout);
       const ms = performance.now() - t0;
       this.steps++; this.stepTimes.push(ms);
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });
       toPanel('step', {
-        n: this.steps, ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
+        n: this.steps, prefixHit: out.prefixHit, refined, probeHit, ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
         pointer: read.pointer.map(v => +v.toFixed(4)), gesture: read.gesture, status: read.status.map(v => +v.toFixed(3)), usedFovea: read.usedFovea,
         frame: w.frameId, cursor: this.pointer, tickMs: Math.round(this.tick), at: Date.now(),
       });
@@ -698,7 +734,7 @@ class Session {
     this.running = false; this.endedReason = reason;
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
-    if (this.smooth) this.eng.tickMs = this.tick;
+    if (this.smooth && !this.fast) this.eng.tickMs = this.tick;
     this.source.close();
     for (const t of this.ring) t.destroy();
     const d = this.stats.deferMs;

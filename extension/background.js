@@ -140,7 +140,7 @@ const FRAME_FORMATS = { jpeg50: { format: 'jpeg', quality: 50, mime: 'image/jpeg
 // 'real' (the model's clock is the wall clock; the mouse runs between the rows).
 // lock: tint the tab edges and ignore the person's input during the run.
 // debugFrames: send the model's input frames of every step to the panel (tests).
-async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', lock = true, debugFrames = false }) {
+async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', inference = 'full', lock = true, debugFrames = false }) {
   if (run) throw new Error('a run is already active');
   if (!CURSORS.includes(cursor)) throw new Error(`cursor must be one of ${CURSORS.join(', ')}`);
   const tab = await chrome.tabs.get(tabId);
@@ -187,7 +187,7 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     const shown = overlay ? await chrome.tabs.sendMessage(tabId, { type: 'dexter-cursor', mode: cursor === 'hidden' ? 'none' : cursor, theme, size, x: startXY[0], y: startXY[1], tint }).catch(() => null) : null;
     if (tint && !shown?.view) log('the tint did not show (no overlay in this page)');
     if (overlay) Object.assign(run, { show: { mode: cursor === 'hidden' ? 'none' : cursor, theme, size, tint: shown?.view ? tint : null }, pointer: startXY });
-    const answer = await chrome.runtime.sendMessage({ to: 'offscreen', type: 'run', instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
+    const answer = await chrome.runtime.sendMessage({ to: 'offscreen', type: 'run', instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
     if (!answer?.ok) throw new Error(answer?.error || 'the offscreen document did not answer');
     blinkIcon(true);
   } catch (e) {

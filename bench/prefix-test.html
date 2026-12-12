@@ -1,0 +1,82 @@
+<!doctype html><meta charset="utf-8"><title>Prefix cache correctness and latency</title>
+<script type="module">
+// node bench/run-page.mjs bench/prefix-test.html
+import { createDevice, Gpu } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DexterModel } from '/runtime/src/model.js';
+import { Tokenizer } from '/runtime/src/tokenizer.js';
+import { GpuPixels } from '/runtime/src/pixels.js';
+import { PROFILES } from '/runtime/src/preprocess.js';
+import { StepBuilder } from '/runtime/src/step.js';
+
+try {
+  const params = new URLSearchParams(location.search);
+  // ?portable uses only the default WebGPU limits and no optional features.
+  const adapter = params.has('portable') && await navigator.gpu.requestAdapter();
+  const gpu = adapter ? new Gpu(await adapter.requestDevice(), adapter, new Set()) : await createDevice();
+  gpu.device.pushErrorScope('validation');
+  const [weights, px, tokenizer, vectors] = await Promise.all([
+    Bundle.fetch('/.cache/model/dexter-tcq3.bin'), Bundle.fetch('/.cache/web/pixels-scene12.bin'),
+    Tokenizer.fetch('/.cache/web/tokenizer.json'), fetch('/tests/vectors/layout.json').then(r => r.json()),
+  ]);
+  const model = await DexterModel.load(gpu, weights);
+  const builder = new StepBuilder({
+    config: weights.meta, tokenizer, half: gpu.half, embed: (id, out, offset) => out.set(model.embedding.row(id), offset),
+    stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
+  });
+  const v = vectors.find(x => x.fire === 'scene_12_near');
+  const [width, height] = v.source_wh, profile = PROFILES[params.get('profile') || 'fast'];
+  const args = { width, height, profile, states: structuredClone(v.states), times: v.times, instruction: 'Go to the next month' };
+  const initial = builder.build(args);
+  const plans = [false, true].map(cachePrefix => {
+    const plan = model.plan(initial.shape, { cachePrefix });
+    const pixels = new GpuPixels(gpu, width, height, plan.v.patches, profile);
+    for (const name of ['earlier', 'newest']) pixels.writeFrame(pixels[name], px.get(name), 3);
+    return { plan, pixels };
+  });
+  await gpu.checkPipelines();
+  const times = [[], []];
+  const check = async (label, hit, measure = false) => {
+    let reference;
+    for (const [i, { plan, pixels }] of plans.entries()) {
+      const t = performance.now();
+      const step = builder.build(args);
+      if (step.key !== initial.key) throw Error('Shape changed in ' + label);
+      plan.write(step.inputs);
+      pixels.setFovea(step.foveaOrigin);
+      const out = await plan.run([pixels]);
+      if (measure) times[i].push(+(performance.now() - t).toFixed(2));
+      if (out.prefixHit !== (i === 1 && hit)) throw Error('Wrong cache decision in ' + label);
+      reference ??= out;
+      for (const key of ['heatmap', 'status', 'gesture']) {
+        const error = Math.max(...out[key].map((x, j) => Math.abs(x - reference[key][j])));
+        if (!(error <= 1e-5)) throw Error(label + ' ' + key + ' error ' + error);
+      }
+    }
+  };
+  await check('cold', false);
+  for (let i = 0; i < 7; i++) {
+    args.states.at(-1)[0] = 0.1 + i * 0.12;
+    await check('moving crop ' + i, true, true);
+  }
+  args.instruction = 'Go to the last month';
+  await check('different prompt', false);
+  for (const name of ['earlier', 'newest']) {
+    const copy = px.get(name).slice();
+    copy.fill(0, 0, width * 3 * 16);
+    for (const { pixels } of plans) pixels.writeFrame(pixels[name], copy, 3);
+    await check('different ' + name, false);
+  }
+  await check('updated checkpoint', true);
+  if (!gpu.half) {
+    // The host preprocessor already returns float32 on this path.
+    const host = builder.build({ ...args, earlier: px.get('earlier'), newest: px.get('newest'), channels: 3 });
+    plans[0].plan.write(host.inputs);
+    const data = new Float32Array(await gpu.read(plans[0].plan.v.patches[0]));
+    if (!host.inputs.patches[0].every((x, i) => x === data[i])) throw Error('CPU patch upload failed');
+  }
+  const error = await gpu.device.popErrorScope();
+  if (error) throw Error(error.message);
+  window.__result = { shape: initial.key, visionBatch: plans[0].plan.visionBatch, limit: gpu.device.limits.maxStorageBufferBindingSize, half: gpu.half, subgroups: gpu.subgroups, times, medianMs: times.map(t => [...t].sort((a,b) => a-b)[3]) };
+} catch (e) { window.__result = { error: e.stack || String(e) }; }
+</script>

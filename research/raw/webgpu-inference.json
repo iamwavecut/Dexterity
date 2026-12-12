@@ -1,0 +1,1741 @@
+{
+ "reference": "f296208",
+ "hardware": "Apple M2 Max, macOS arm64",
+ "fixture": "Chrome 158, scene_12_near, TCQ-3, 1280x800. All pairs and all compared values matched exactly. Times in ms exclude warmup and layout changes.",
+ "paired": {
+  "Fast": {
+   "shape": "330:24,40:12,12:128:24",
+   "longer": "349:24,40:12,12:128:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 12,
+   "reshapeBytes": 2944,
+   "checks": {
+    "heatmap": 4968,
+    "status": 54,
+    "gesture": 126,
+    "hidden": 6102016
+   },
+   "times": {
+    "before": {
+     "frame": [
+      142.6,
+      141.81,
+      142.62,
+      141.42,
+      143.03,
+      141.67,
+      142.29
+     ],
+     "crop": [
+      43.82,
+      43.19,
+      44.17,
+      42.84,
+      44.19,
+      43.26,
+      45.92
+     ]
+    },
+    "after": {
+     "frame": [
+      95.71,
+      96.13,
+      94.85,
+      96.23,
+      95.91,
+      96.14,
+      95.67
+     ],
+     "crop": [
+      21.88,
+      21.36,
+      21.51,
+      21.59,
+      24.93,
+      21.81,
+      24.79
+     ]
+    }
+   }
+  },
+  "Full": {
+   "shape": "1114:34,56:42,42:224:24",
+   "longer": "1133:34,56:42,42:224:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 12,
+   "reshapeBytes": 2240,
+   "checks": {
+    "heatmap": 9170,
+    "status": 30,
+    "gesture": 70,
+    "hidden": 11426816
+   },
+   "times": {
+    "before": {
+     "frame": [
+      418.41,
+      415.65,
+      416.09,
+      417.98,
+      415.83,
+      416.64,
+      416.05
+     ],
+     "crop": []
+    },
+    "after": {
+     "frame": [
+      308.78,
+      308.67,
+      309.72,
+      310,
+      309.83,
+      309.38,
+      309.11
+     ],
+     "crop": []
+    }
+   }
+  },
+  "Float": {
+   "shape": "1114:34,56:42,42:224:24",
+   "longer": "1133:34,56:42,42:224:43",
+   "half": false,
+   "subgroups": false,
+   "visionBatch": 9,
+   "reshapeBytes": 2496,
+   "checks": {
+    "heatmap": 5502,
+    "status": 18,
+    "gesture": 42,
+    "hidden": 6863872
+   },
+   "times": {
+    "before": {
+     "frame": [
+      713.89,
+      715.36,
+      716.38
+     ],
+     "crop": []
+    },
+    "after": {
+     "frame": [
+      516.08,
+      510.05,
+      516.01
+     ],
+     "crop": []
+    }
+   }
+  }
+ },
+ "extension": "Chrome for Testing 151.0.7922.34, TCQ-3, 1280x800, tab, smooth, Dexterity mouse, lock, 8 s per line. Shop click tuples include the DOM target and its product or link text.",
+ "fast": {
+  "summary": {
+   "steps": 30,
+   "medianMs": 148,
+   "p95Ms": 179,
+   "taskSeconds": 16.7,
+   "miss": [
+    "6"
+   ],
+   "loadMs": 774,
+   "deferred": 0,
+   "maxDefer": 0,
+   "prefixHits": 0,
+   "probes": 10,
+   "probeHits": 10,
+   "refined": 8
+  },
+  "tasks": [
+   {
+    "task": "0",
+    "stepMs": [
+     146
+    ],
+    "hostMs": [
+     11
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.5,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      646,
+      388,
+      1
+     ]
+    ],
+    "box": [
+     487,
+     368,
+     306,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "1",
+    "stepMs": [
+     178
+    ],
+    "hostMs": [
+     2.6
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.6,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      631,
+      236,
+      1
+     ]
+    ],
+    "box": [
+     487,
+     219,
+     306,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "2",
+    "stepMs": [
+     145
+    ],
+    "hostMs": [
+     4.2
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.5,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      686,
+      447,
+      1
+     ]
+    ],
+    "box": [
+     648,
+     426,
+     74,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "3",
+    "stepMs": [
+     181
+    ],
+    "hostMs": [
+     1.3
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.6,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      799,
+      440,
+      1
+     ]
+    ],
+    "box": [
+     732,
+     426,
+     121,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "4",
+    "stepMs": [
+     150,
+     152,
+     125
+    ],
+    "hostMs": [
+     4,
+     4.8,
+     1.2
+    ],
+    "deferMs": [
+     0,
+     0,
+     0
+    ],
+    "seconds": 1.6,
+    "gestures": [
+     0,
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      204,
+      232,
+      1
+     ]
+    ],
+    "box": [
+     113,
+     209,
+     186,
+     29
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     3
+    ]
+   },
+   {
+    "task": "5",
+    "stepMs": [
+     139,
+     145
+    ],
+    "hostMs": [
+     1.2,
+     1.5
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      360,
+      15,
+      1
+     ]
+    ],
+    "box": [
+     333,
+     2,
+     50,
+     25
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "6",
+    "stepMs": [
+     146,
+     118
+    ],
+    "hostMs": [
+     3.5,
+     1.2
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      378,
+      196,
+      1
+     ],
+     [
+      378,
+      196,
+      1
+     ]
+    ],
+    "box": [
+     257,
+     158,
+     13,
+     13
+    ],
+    "hit": 0,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "7",
+    "stepMs": [
+     178
+    ],
+    "hostMs": [
+     3.7
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.6,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      312,
+      332,
+      1
+     ]
+    ],
+    "box": [
+     253,
+     315,
+     120,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "8",
+    "stepMs": [
+     179,
+     118
+    ],
+    "hostMs": [
+     3.7,
+     1.2
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.2,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      410,
+      305,
+      1
+     ]
+    ],
+    "box": [
+     352,
+     290,
+     102,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "9",
+    "stepMs": [
+     151,
+     116,
+     131
+    ],
+    "hostMs": [
+     3.1,
+     0.4,
+     1
+    ],
+    "deferMs": [
+     0,
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      1236,
+      18,
+      1
+     ]
+    ],
+    "box": [
+     1214,
+     16,
+     50,
+     17
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     3
+    ]
+   },
+   {
+    "task": "10",
+    "stepMs": [
+     149,
+     149
+    ],
+    "hostMs": [
+     2.6,
+     1
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     3
+    ],
+    "clicks": [
+     [
+      83,
+      234,
+      1
+     ]
+    ],
+    "box": [
+     16,
+     215,
+     644,
+     39
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "11",
+    "stepMs": [
+     148,
+     120,
+     139
+    ],
+    "hostMs": [
+     2.8,
+     2.8,
+     2.3
+    ],
+    "deferMs": [
+     0,
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      1121,
+      30,
+      1
+     ]
+    ],
+    "box": [
+     1070,
+     9,
+     100,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     3
+    ]
+   },
+   {
+    "task": "12",
+    "stepMs": [
+     131,
+     148
+    ],
+    "hostMs": [
+     3.9,
+     3.7
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      261,
+      23,
+      1
+     ]
+    ],
+    "box": [
+     245,
+     9,
+     36,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "13",
+    "stepMs": [
+     148,
+     147
+    ],
+    "hostMs": [
+     0.7,
+     1.1
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      79,
+      340,
+      1
+     ]
+    ],
+    "box": [
+     18,
+     329,
+     167,
+     19
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "14",
+    "stepMs": [
+     153,
+     148
+    ],
+    "hostMs": [
+     3,
+     0.9
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      261,
+      212,
+      1
+     ]
+    ],
+    "box": [
+     160,
+     204,
+     225,
+     21
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 1,
+    "probeHits": 1,
+    "refined": 1,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "15",
+    "stepMs": [
+     150,
+     121
+    ],
+    "hostMs": [
+     3.2,
+     1
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.1,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      207,
+      319,
+      1
+     ]
+    ],
+    "box": [
+     160,
+     308,
+     76,
+     17
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   }
+  ]
+ },
+ "full": {
+  "summary": {
+   "steps": 27,
+   "medianMs": 410,
+   "p95Ms": 422,
+   "taskSeconds": 22.8,
+   "miss": [
+    "5"
+   ],
+   "loadMs": 835,
+   "deferred": 0,
+   "maxDefer": 0,
+   "prefixHits": 0,
+   "probes": 0,
+   "probeHits": 0,
+   "refined": 0
+  },
+  "tasks": [
+   {
+    "task": "0",
+    "stepMs": [
+     421
+    ],
+    "hostMs": [
+     15.5
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 1,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      640,
+      384,
+      1
+     ]
+    ],
+    "box": [
+     487,
+     368,
+     306,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "1",
+    "stepMs": [
+     412
+    ],
+    "hostMs": [
+     3.7
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 1,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      637,
+      236,
+      1
+     ]
+    ],
+    "box": [
+     487,
+     219,
+     306,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "2",
+    "stepMs": [
+     419
+    ],
+    "hostMs": [
+     4.1
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 1,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      683,
+      442,
+      1
+     ]
+    ],
+    "box": [
+     648,
+     426,
+     74,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "3",
+    "stepMs": [
+     416
+    ],
+    "hostMs": [
+     1.6
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 1,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      789,
+      442,
+      1
+     ]
+    ],
+    "box": [
+     732,
+     426,
+     121,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "4",
+    "stepMs": [
+     419,
+     385
+    ],
+    "hostMs": [
+     7.8,
+     1.8
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.8,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      202,
+      223,
+      1
+     ]
+    ],
+    "box": [
+     113,
+     209,
+     186,
+     29
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "5",
+    "stepMs": [
+     411,
+     387
+    ],
+    "hostMs": [
+     1.7,
+     3.6
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      352,
+      28,
+      1
+     ]
+    ],
+    "box": [
+     333,
+     2,
+     50,
+     25
+    ],
+    "hit": 0,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "6",
+    "stepMs": [
+     416,
+     388
+    ],
+    "hostMs": [
+     3.9,
+     3.4
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      264,
+      164,
+      1
+     ]
+    ],
+    "box": [
+     257,
+     158,
+     13,
+     13
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "7",
+    "stepMs": [
+     421
+    ],
+    "hostMs": [
+     3.7
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.8,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      312,
+      333,
+      1
+     ]
+    ],
+    "box": [
+     253,
+     315,
+     120,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "8",
+    "stepMs": [
+     410
+    ],
+    "hostMs": [
+     3.3
+    ],
+    "deferMs": [
+     0
+    ],
+    "seconds": 0.8,
+    "gestures": [
+     2
+    ],
+    "clicks": [
+     [
+      403,
+      308,
+      1
+     ]
+    ],
+    "box": [
+     352,
+     290,
+     102,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     1
+    ]
+   },
+   {
+    "task": "9",
+    "stepMs": [
+     419,
+     386,
+     397
+    ],
+    "hostMs": [
+     3.4,
+     3.5,
+     3.2
+    ],
+    "deferMs": [
+     0,
+     0,
+     0
+    ],
+    "seconds": 2.2,
+    "gestures": [
+     0,
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      1232,
+      27,
+      1
+     ]
+    ],
+    "box": [
+     1214,
+     16,
+     50,
+     17
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     3
+    ]
+   },
+   {
+    "task": "10",
+    "stepMs": [
+     405,
+     384
+    ],
+    "hostMs": [
+     7.2,
+     3.7
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     3
+    ],
+    "clicks": [
+     [
+      83,
+      237,
+      1
+     ]
+    ],
+    "box": [
+     16,
+     215,
+     644,
+     39
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "11",
+    "stepMs": [
+     427,
+     385
+    ],
+    "hostMs": [
+     3.1,
+     4.5
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      1120,
+      31,
+      1
+     ]
+    ],
+    "box": [
+     1070,
+     9,
+     100,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "12",
+    "stepMs": [
+     422,
+     386
+    ],
+    "hostMs": [
+     3.5,
+     2.2
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      255,
+      28,
+      1
+     ]
+    ],
+    "box": [
+     245,
+     9,
+     36,
+     31
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "13",
+    "stepMs": [
+     417,
+     384
+    ],
+    "hostMs": [
+     1.5,
+     2.8
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      100,
+      336,
+      1
+     ]
+    ],
+    "box": [
+     18,
+     329,
+     167,
+     19
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "14",
+    "stepMs": [
+     422,
+     386
+    ],
+    "hostMs": [
+     9.4,
+     3
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.3,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      291,
+      222,
+      1
+     ]
+    ],
+    "box": [
+     160,
+     204,
+     225,
+     21
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   },
+   {
+    "task": "15",
+    "stepMs": [
+     393,
+     387
+    ],
+    "hostMs": [
+     3.3,
+     3.2
+    ],
+    "deferMs": [
+     0,
+     0
+    ],
+    "seconds": 1.7,
+    "gestures": [
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      200,
+      318,
+      1
+     ]
+    ],
+    "box": [
+     160,
+     308,
+     76,
+     17
+    ],
+    "hit": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2
+    ]
+   }
+  ]
+ },
+ "shop": {
+  "summary": {
+   "steps": 14,
+   "medianMs": 136,
+   "p95Ms": 168,
+   "taskSeconds": 8.5,
+   "miss": [],
+   "loadMs": 828,
+   "deferred": 0,
+   "maxDefer": 0,
+   "prefixHits": 0,
+   "probes": 4,
+   "probeHits": 4,
+   "refined": 3
+  },
+  "tasks": [
+   {
+    "task": "shop",
+    "stepMs": [
+     146,
+     150,
+     142,
+     120,
+     168,
+     127,
+     123,
+     126,
+     123,
+     164,
+     132,
+     136,
+     122,
+     162
+    ],
+    "hostMs": [
+     12.5,
+     2.8,
+     9.5,
+     3.3,
+     2.7,
+     3.1,
+     1,
+     0.6,
+     1.4,
+     2.4,
+     1.2,
+     11,
+     2.5,
+     2
+    ],
+    "deferMs": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "seconds": 8.5,
+    "gestures": [
+     0,
+     2,
+     0,
+     0,
+     2,
+     0,
+     0,
+     2,
+     0,
+     0,
+     2,
+     0,
+     0,
+     2
+    ],
+    "clicks": [
+     [
+      86,
+      307,
+      1,
+      "BUTTON",
+      "Rain jacket"
+     ],
+     [
+      1031,
+      306,
+      1,
+      "BUTTON",
+      "Trekking poles"
+     ],
+     [
+      430,
+      595,
+      1,
+      "BUTTON",
+      "Headlamp"
+     ],
+     [
+      1033,
+      596,
+      1,
+      "BUTTON",
+      "Camp stove"
+     ],
+     [
+      1240,
+      21,
+      1,
+      "A",
+      "Cart (2)"
+     ]
+    ],
+    "box": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "hit": null,
+    "prefixHits": 0,
+    "probes": 4,
+    "probeHits": 4,
+    "refined": 3,
+    "dirtyNewest": 0,
+    "dirtyEarlier": 0,
+    "lineSteps": [
+     2,
+     3,
+     3,
+     3,
+     3
+    ]
+   }
+  ]
+ },
+ "swiftShader": {
+  "adapter": "swiftshader",
+  "size": 4,
+  "subgroups": false,
+  "half": false,
+  "report": {
+   "nn": {
+    "n": 3552,
+    "diff": 0,
+    "max": 0
+   },
+   "f32": {
+    "n": 3552,
+    "diff": 0,
+    "max": 0
+   },
+   "add_f32": {
+    "n": 3552,
+    "diff": 0,
+    "max": 0
+   },
+   "gelu_tanh": {
+    "n": 3552,
+    "diff": 0,
+    "max": 0
+   },
+   "gelu_erf": {
+    "n": 3552,
+    "diff": 0,
+    "max": 0
+   },
+   "silu_mul": {
+    "n": 1776,
+    "diff": 0,
+    "max": 0
+   },
+   "softmax-true": {
+    "n": 13024,
+    "diff": 0,
+    "max": 0
+   },
+   "softmax-false": {
+    "n": 13024,
+    "diff": 0,
+    "max": 0
+   },
+   "pointer": {
+    "n": 37,
+    "diff": 0,
+    "max": 0
+   },
+   "dense": {
+    "n": 768,
+    "diff": 0,
+    "max": 0
+   },
+   "gdn-0": {
+    "n": 18432,
+    "diff": 0,
+    "max": 0
+   },
+   "gdn-1": {
+    "n": 18432,
+    "diff": 0,
+    "max": 0
+   }
+  },
+  "scope": "Small float32 kernel comparisons. The scalar GELU result replaces the rejected vector approximation."
+ }
+}

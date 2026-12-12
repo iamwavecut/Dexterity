@@ -3,7 +3,7 @@
 // task through the service worker; the click target is checked against the scene's target box.
 // Usage: node bench/extension-test.mjs [--weights .cache/model/dexter-tcq3.bin] [--tasks 0,5,9 | --chain 6+7,1+0]
 //        [--capture cdp|tab] [--frames jpeg50|webp100|png] [--end release|status] [--cursor dexter|arrow|hidden]
-//        [--theme pink|blue|green|lilac|yellow] [--size 2.5] [--motion smooth|real] [--lock on|off] [--video DIR]
+//        [--theme pink|blue|green|lilac|yellow] [--size 2.5] [--motion smooth|real] [--inference full|fast] [--lock on|off] [--video DIR]
 //        [--video-scale 1|2] [--dump DIR] [--max 30] [--headed] [--profile DIR] [--cb all|NAME,NAME]
 // --video records the page as a person sees it; --dump saves the model's two input frames per step.
 // --chain runs tasks of one scene as the lines of one run (the panel's multi-line commands): 6+7 is
@@ -47,6 +47,8 @@ if ((freeScene || livePage) && !texts) throw new Error('--scene and --page need 
 if (texts && !freeScene && !livePage && (runs.length !== 1 || texts.length !== runs[0].length)) throw new Error('--text needs one chain with as many lines');
 const linesOf = run => (run ? run.map((i, k) => texts?.[k] ?? targets[i].task) : texts);
 const capture = args.capture || 'tab', frames = args.frames || 'jpeg50', endRule = args.end || 'release', maxSeconds = Number(args.max || 30);
+const inference = args.inference || 'full';
+if (!['full', 'fast'].includes(inference)) throw new Error('Invalid inference profile');
 const motion = args.motion || 'smooth';
 const cursor = args.cursor || 'dexter', theme = args.theme || 'pink', mouseSize = Number(args.size || 2.5), lock = (args.lock || 'on') === 'on', dump = args.dump ? String(args.dump) : null;
 // --video-scale 2 records device pixels of a 2x view (EXTRA_FLAGS=--force-device-scale-factor=2)
@@ -106,7 +108,7 @@ const panel = await context.newPage();
 panel.on('console', m => process.stderr.write(`[panel] ${m.text()}\n`));
 await panel.goto(`chrome-extension://${id}/panel.html`);
 
-const result = { weights, capture, frames, endRule, cursor, theme, size: mouseSize, motion, lock, tasks: [] };
+const result = { weights, capture, frames, endRule, cursor, theme, size: mouseSize, motion, inference, lock, tasks: [] };
 // weights into OPFS (skipped when the stored file has the same size)
 const size = fs.statSync(path.join(root, weights)).size;
 result.store = await panel.evaluate(async ({ url, size }) => {
@@ -200,7 +202,7 @@ for (const run of runs) {
   const tabId = await worker.evaluate(async url => (await chrome.tabs.query({})).find(x => x.url === url)?.id, scene.url());
   const recorder = args.video ? await record(scene, path.join(String(args.video), `task-${t}`), view) : null;
   const before = await panel.evaluate(() => globalThis.events.length);
-  const started = await worker.evaluate(o => globalThis.dexterity.start(o).then(() => 'ok', e => String(e)), { tabId, instruction: lines[0], instructions: lines.length > 1 ? lines.map(text => ({ text, endRule: cb || live ? endRuleFor(text, endRule) : endRule })) : null, capture, frames, endRule: cb || live ? endRuleFor(lines[0], endRule) : endRule, maxSeconds, cursor, theme, size: mouseSize, motion, lock, debugFrames: !!dump });
+  const started = await worker.evaluate(o => globalThis.dexterity.start(o).then(() => 'ok', e => String(e)), { tabId, instruction: lines[0], instructions: lines.length > 1 ? lines.map(text => ({ text, endRule: cb || live ? endRuleFor(text, endRule) : endRule })) : null, capture, frames, endRule: cb || live ? endRuleFor(lines[0], endRule) : endRule, maxSeconds, cursor, theme, size: mouseSize, motion, inference, lock, debugFrames: !!dump });
   let ended = null;
   const deadline = Date.now() + (maxSeconds + 30) * 1000;
   while (!ended && Date.now() < deadline && started === 'ok') {
@@ -238,7 +240,9 @@ for (const run of runs) {
     task: t, scene: target.scene, url: cb?.url ?? live ?? undefined, finalUrl: live ? scene.url() : undefined, report, instruction: lines.join(' / '), box: box.map(v => Math.round(v)), started, reason: ended?.reason ?? 'timeout',
     success: cb ? +!!bannerAfter?.shown : null, bannerBefore, bannerAfter, line: summary?.instruction ?? null, lines: lines.length,
     clicked: clicks ? clicks.length >= lines.length : null, hit: chain ? +boxes.every((b, i) => inside(clicks[i], b)) : null, click, clicks, lineHits: boxes.map((b, i) => inside(clicks[i], b)),
-    steps: steps.length, lineSteps, lineTimes: events.filter(e => e.type === 'instruction').map(e => e.at), stepMs: steps.map(s => s.ms), medianMs: summary?.medianMs ?? null, hostMs: steps.map(s => s.hostMs),
+    steps: steps.length,
+    prefixHits: steps.filter(s => s.prefixHit).length, probes: steps.filter(s => s.refined != null).length, probeHits: steps.filter(s => s.probeHit).length, refined: steps.filter(s => s.refined).length,
+    lineSteps, lineTimes: events.filter(e => e.type === 'instruction').map(e => e.at), stepMs: steps.map(s => s.ms), medianMs: summary?.medianMs ?? null, hostMs: steps.map(s => s.hostMs),
     deferMs: steps.map(s => s.deferMs), tickMs: summary?.tickMs ?? null, seconds: summary?.seconds ?? null, dirtyNewest: summary?.dirtyNewest ?? null, dirtyEarlier: summary?.dirtyEarlier ?? null, frameLatencyMs: summary?.frameLatencyMs ?? null,
     lastStatus: steps.at(-1)?.status, gestures: steps.map(s => s.gesture), pointers: steps.map(s => s.pointer),
     logs: events.filter(e => e.type === 'log').map(e => e.text),

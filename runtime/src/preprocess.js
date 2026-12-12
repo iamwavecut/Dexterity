@@ -12,6 +12,16 @@ export const PATCH = 16, MERGE = 2, TEMPORAL = 2, FACTOR = 32;
 export const MIN_PIXELS = 65536, MAX_PIXELS = 518400;
 export const FOVEA_CROP = 224, FOVEA_RENDER = 672;
 
+// Input resolution and context are independent of screen coordinates and the player clock.
+export const PROFILES = {
+  full: { maxPixels: MAX_PIXELS, crop: FOVEA_CROP, render: FOVEA_RENDER, history: 60 },
+  fast: { maxPixels: 262144, crop: 128, render: 192, history: 8 },
+};
+
+export function frameSize(height, width, profile) {
+  return smartResize(height, width, FACTOR, MIN_PIXELS, profile.maxPixels);
+}
+
 function roundHalfEven(x) {
   const r = Math.round(x);
   return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
@@ -137,8 +147,9 @@ export function patchify(planes, h, w, table = pixelTable()) {
 }
 
 // earlier/newest: interleaved uint8 frames of the same size; cursor: newest unit xy.
-export function prepareFrames(earlier, newest, width, height, channels, cursor, table = pixelTable()) {
-  const [h, w] = smartResize(height, width);
+export function prepareFrames(earlier, newest, width, height, channels, cursor, table = pixelTable(), profile = PROFILES.full) {
+  const { crop: FOVEA_CROP, render: FOVEA_RENDER } = profile;
+  const [h, w] = frameSize(height, width, profile);
   const a = resizeAA(earlier, width, height, channels, w, h);
   const b = resizeAA(newest, width, height, channels, w, h);
   const frame = patchify([a, b], h, w, table);

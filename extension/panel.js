@@ -43,7 +43,7 @@ tabs.forEach((t, i) => {
 });
 
 // ---------- Settings: form fields <-> data.js ----------
-const FIELDS = ['endRule', 'cursor', 'motion', 'lock', 'capture', 'frames', 'maxSeconds', 'keepHistory'];
+const FIELDS = ['endRule', 'cursor', 'motion', 'inference', 'lock', 'capture', 'frames', 'maxSeconds', 'keepHistory'];
 const read = el => (el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value);
 function applySettings(s) {
   settings = s;
@@ -381,7 +381,7 @@ $('start').onclick = async () => {
   showPlan(instructions);
   log(`start: ${lines.length > 1 ? `${lines.length} lines` : `"${lines[0]}"`}`);
   const s = settings;
-  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, instruction: lines[0], instructions, endRule: instructions[0].endRule, cursor: s.cursor, theme: s.theme, size: s.size, motion: s.motion, lock: s.lock,
+  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, instruction: lines[0], instructions, endRule: instructions[0].endRule, cursor: s.cursor, theme: s.theme, size: s.size, motion: s.motion, inference: s.inference, lock: s.lock,
     capture: s.capture, frames: s.frames, maxSeconds: Number(s.maxSeconds) || 30 });
   if (!answer?.ok) { log(`start failed: ${answer?.error}`); setRunning(false); markPlan(0, 'failed'); }
 };

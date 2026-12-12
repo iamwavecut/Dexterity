@@ -11,7 +11,7 @@
 //        seconds, medianMs }
 
 export const DEFAULTS = {
-  cursor: 'dexter', theme: 'pink', size: 2.5, motion: 'smooth', endRule: 'release', lock: true,
+  cursor: 'dexter', theme: 'pink', size: 2.5, motion: 'smooth', inference: 'full', endRule: 'release', lock: true,
   capture: 'tab', frames: 'jpeg50', maxSeconds: 30, keepHistory: true, sync: false,
 };
 const KEEP_RUNS = 300, SYNC_RUNS = 60, MAX_LINE = 300;
