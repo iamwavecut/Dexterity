@@ -10,62 +10,41 @@ const f16 = 'enable f16;\n';
 //   mode 'nn': W is [K, N] (values for P*V)
 //   epilogue: 'f16' | 'f32' | 'add_f32' (Y += result) | 'gelu_tanh' | 'gelu_erf' | 'silu_mul'
 // All offsets and strides are in elements; X and W offsets/strides must be multiples of 4, and
-// K a multiple of 16. In 'nn' mode, rows of W at or beyond kValid read as the last valid row.
-export const MATMUL_TILE = { BM: 64, BN: 64, BK: 16, TM: 4, TN: 4 };
+// K a multiple of 16. Output strides are vector aligned. Score rows have
+// room for the last vector up to the padded stride, even for an odd prompt.
+// In 'nn' mode, rows of W at or beyond kValid read as the last valid row.
+// One vector load per lane for each operand. A 16 x 16 tile exposes more
+// parallel work for short, narrow projections. Both sizes use 64 lanes.
+export const MATMUL_TILE = 32;
+export const SMALL_TILE = 16;
 
-export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false, causal = false }) {
-  const { BM, BN, BK, TM, TN } = MATMUL_TILE;
-  const threads = (BM / TM) * (BN / TN);
-  const outF32 = epilogue === 'f32' || epilogue === 'add_f32';
-  const outType = outF32 ? 'f32' : 'f16';
-  const loadB = mode === 'nt' ? `
-    for (var i = li; i < ${BN * BK / 4}u; i += ${threads}u) {
-      let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
-      let n = min(col0 + r, u.N - 1u);
-      let v = W[(wBase + n * u.wStride + k0 + c4 * 4u) / 4u];
-      let kk = c4 * 4u;
-      Bs[kk * ${BN}u + r] = v.x; Bs[(kk + 1u) * ${BN}u + r] = v.y; Bs[(kk + 2u) * ${BN}u + r] = v.z; Bs[(kk + 3u) * ${BN}u + r] = v.w;
-    }` : `
-    for (var i = li; i < ${BN * BK / 4}u; i += ${threads}u) {
-      let kr = i / ${BN / 4}u; let c4 = i % ${BN / 4}u;
-      let k = min(k0 + kr, u.kValid - 1u);
-      let n = min(col0 + c4 * 4u, u.N - 4u);
-      let v = W[(wBase + k * u.wStride + n) / 4u];
-      let base = kr * ${BN}u + c4 * 4u;
-      Bs[base] = v.x; Bs[base + 1u] = v.y; Bs[base + 2u] = v.z; Bs[base + 3u] = v.w;
-    }`;
-  let store;
-  if (epilogue === 'silu_mul') {
-    store = `
-  for (var i = 0u; i < ${TM}u; i++) {
-    let r = row0 + tr + i; if (r >= u.M) { continue; }
-    for (var j = 0u; j < ${TN}u; j += 2u) {
-      let c = col0 + tc + j; if (c + 1u >= u.N + 1u) { continue; }
-      var g = acc[i][j]; var up = acc[i][j + 1u];
-      ${bias ? 'g += B[c]; up += B[c + 1u];' : ''}
-      Y[yBase + r * u.yStride + c / 2u] = f16(g / (1.0 + exp(-g)) * up);
-    }
-  }`;
-  } else {
-    const act = {
-      f16: 'v',
-      f32: 'v',
-      add_f32: 'Y[o] + v',
-      // 0.5 v (1 + tanh(u)) == v / (1 + exp(-2u)); Metal's tanh returns NaN for large |u|.
-      gelu_tanh: 'v / (1.0 + exp(-1.5957691216057308 * (v + 0.044715 * v * v * v)))',
-      gelu_erf: '0.5 * v * (1.0 + erf_approx(v * 0.7071067811865476))',
-    }[epilogue];
-    store = `
-  for (var i = 0u; i < ${TM}u; i++) {
-    let r = row0 + tr + i; if (r >= u.M) { continue; }
-    for (var j = 0u; j < ${TN}u; j++) {
-      let c = col0 + tc + j; if (c >= u.N) { continue; }
-      var v = acc[i][j] * u.alpha${bias ? ' + B[c]' : ''};
-      let o = yBase + r * u.yStride + c;
-      Y[o] = ${outType}(${act});
-    }
-  }`;
+export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false, causal = false, tile = MATMUL_TILE }) {
+  if (tile !== MATMUL_TILE && !(tile === SMALL_TILE && mode === 'nt' && epilogue === 'add_f32')) {
+    throw new Error('Unsupported matrix tile for this operation');
   }
+  const T = tile / 8; // rows and columns per lane
+  const BK = 256 / tile; // reduction depth per tile
+  const nn = mode === 'nn', silu = epilogue === 'silu_mul';
+  const vec = `vec${T}f`;
+  const outType = epilogue === 'f32' || epilogue === 'add_f32' ? 'f32' : 'f16';
+  const width = silu ? T / 2 : T;
+  const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n      ');
+  // Expand four ordered outer products. Keep the accumulators in registers
+  // even on compilers that leave nested loops over private arrays in memory.
+  const weight = l => nn ? `vec4f(Bs[part + ${l * tile / 4}u + tc / 4u])`
+    : `${vec}(${Array.from({ length: T }, (_, j) => `b${j}[${l}]`).join(', ')})`;
+  const mac = seq(4, l => `{
+        let w = ${weight(l)};
+        ${seq(T, i => `acc[${i}] = fma(${vec}(a${i}[${l}]), w, acc[${i}]);`)}
+      }`);
+  const act = {
+    f16: 'v', f32: 'v', add_f32: 'Y[o] + v',
+    // 0.5 v (1 + tanh(u)) == v / (1 + exp(-2u)). Metal tanh can return NaN.
+    gelu_tanh: 'v / (1.0 + exp(-1.5957691216057308 * (v + 0.044715 * v * v * v)))',
+    // Keep erf scalar. SwiftShader rounds the vector approximation differently.
+    gelu_erf: 'vec4f(gelu(v.x), gelu(v.y), gelu(v.z), gelu(v.w))',
+    silu_mul: 'v.xz / (1.0 + exp(-v.xz)) * v.yw',
+  }[epilogue];
   return `${f16}
 struct U { M: u32, N: u32, K: u32, kValid: u32,
   xOff: u32, xStride: u32, xBatch: u32, wOff: u32,
@@ -73,46 +52,61 @@ struct U { M: u32, N: u32, K: u32, kValid: u32,
   yBatch: u32, group: u32, alpha: f32, shift: u32 };
 @group(0) @binding(0) var<storage, read> X: array<vec4<f16>>;
 @group(0) @binding(1) var<storage, read> W: array<vec4<f16>>;
-@group(0) @binding(2) var<storage, read_write> Y: array<${outType}>;
-${bias ? '@group(0) @binding(3) var<storage, read> B: array<f32>;\n@group(0) @binding(4) var<uniform> u: U;' : '@group(0) @binding(3) var<uniform> u: U;'}
-var<workgroup> As: array<f16, ${BM * BK}>;
-var<workgroup> Bs: array<f16, ${BN * BK}>;
+@group(0) @binding(2) var<storage, read_write> Y: array<vec${width}<${outType}>>;
+${bias ? `@group(0) @binding(3) var<storage, read> B: array<${vec}>;` : ''}
+@group(0) @binding(${bias ? 4 : 3}) var<uniform> u: U;
+var<workgroup> As: array<vec4<f16>, 64>;
+var<workgroup> Bs: array<vec4<f16>, 64>;
 fn erf_approx(x: f32) -> f32 {
-  // Abramowitz-Stegun 7.1.26 has 1.5e-7 absolute error; enough for GELU in f16 output.
   let s = sign(x); let a = abs(x);
   let t = 1.0 / (1.0 + 0.3275911 * a);
   let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
   return s * y;
 }
-@compute @workgroup_size(${threads})
+fn gelu(v: f32) -> f32 { return 0.5 * v * (1.0 + erf_approx(v * 0.7071067811865476)); }
+@compute @workgroup_size(64)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let b = wg.z;
   let xBase = u.xOff + b * u.xBatch;
   let wBase = u.wOff + (b / u.group) * u.wBatch;
   let yBase = u.yOff + b * u.yBatch;
-  let row0 = wg.y * ${BM}u; let col0 = wg.x * ${BN}u;
-  let tr = (li / ${BN / TN}u) * ${TM}u; let tc = (li % ${BN / TN}u) * ${TN}u;
-  ${causal && mode === 'nt' ? `if (col0 >= u.shift + row0 + ${BM}u) { return; }` : ''}
-  var acc: array<array<f32, ${TN}>, ${TM}>;
-  for (var k0 = 0u; k0 < ${causal && mode === 'nn' ? `min(u.K, u.shift + row0 + ${BM}u)` : 'u.K'}; k0 += ${BK}u) {
-    for (var i = li; i < ${BM * BK / 4}u; i += ${threads}u) {
-      let r = i / ${BK / 4}u; let c4 = i % ${BK / 4}u;
-      let m = min(row0 + r, u.M - 1u);
-      let v = X[(xBase + m * u.xStride + k0 + c4 * 4u) / 4u];
-      let base = r * ${BK}u + c4 * 4u;
-      As[base] = v.x; As[base + 1u] = v.y; As[base + 2u] = v.z; As[base + 3u] = v.w;
-    }
-    ${loadB}
+  let row0 = wg.y * ${tile}u; let col0 = wg.x * ${tile}u;
+  let tr = (li / 8u) * ${T}u; let tc = (li % 8u) * ${T}u;
+  ${causal && !nn ? `if (col0 >= u.shift + row0 + ${tile}u) { return; }` : ''}
+  let r = li / ${BK / 4}u; let c4 = li % ${BK / 4}u;
+  let addr = c4 * ${tile}u + r;
+  let ia = (xBase + min(row0 + r, u.M - 1u) * u.xStride) / 4u + c4;
+  ${nn ? `let kr = li / ${tile / 4}u;
+  let ib = wBase / 4u + min(col0 / 4u + li % ${tile / 4}u, u.N / 4u - 1u);`
+    : `let ib = (wBase + min(col0 + r, u.N - 1u) * u.wStride) / 4u + c4;`}
+  var acc: array<${vec}, ${T}>;
+  var x = X[ia];
+  var weight = W[ib${nn ? ' + min(kr, u.kValid - 1u) * (u.wStride / 4u)' : ''}];
+  let end = ${causal && nn ? `min(u.K, u.shift + row0 + ${tile}u)` : 'u.K'};
+  for (var k0 = 0u; k0 < end; k0 += ${BK}u) {
+    As[addr] = x; Bs[${nn ? 'li' : 'addr'}] = weight;
+    // Prefetch without reading beyond the last tile of either matrix.
+    let next = min(k0 + ${BK}u, u.K - ${BK}u);
+    x = X[ia + next / 4u];
+    weight = W[ib + ${nn ? 'min(next + kr, u.kValid - 1u) * (u.wStride / 4u)' : 'next / 4u'}];
     workgroupBarrier();
-    for (var k = 0u; k < ${BK}u; k++) {
-      var a: array<f32, ${TM}>; var w: array<f32, ${TN}>;
-      for (var i = 0u; i < ${TM}u; i++) { a[i] = f32(As[(tr + i) * ${BK}u + k]); }
-      for (var j = 0u; j < ${TN}u; j++) { w[j] = f32(Bs[k * ${BN}u + tc + j]); }
-      for (var i = 0u; i < ${TM}u; i++) { for (var j = 0u; j < ${TN}u; j++) { acc[i][j] = fma(a[i], w[j], acc[i][j]); } }
-    }
+    ${seq(BK / 4, k => `{
+      let part = ${k * tile}u;
+      ${seq(T, i => `let a${i} = vec4f(As[part + tr + ${i}u]);`)}
+      ${nn ? '' : seq(T, j => `let b${j} = vec4f(Bs[part + tc + ${j}u]);`)}
+      ${mac}
+    }`)}
     workgroupBarrier();
   }
-  ${store}
+  let col = col0 + tc;
+  if (col >= u.N) { return; }
+  for (var i = 0u; i < ${T}u; i++) {
+    let row = row0 + tr + i;
+    if (row >= u.M) { break; }
+    let v = acc[i]${silu ? '' : ' * u.alpha'}${bias ? ` + B[col / ${T}u]` : ''};
+    let o = (yBase + row * u.yStride) / ${width}u + col / ${T}u;
+    Y[o] = vec${width}<${outType}>(${act});
+  }
 }`;
 }
 
@@ -123,11 +117,6 @@ var<workgroup> red: array<f32, 256>;
 fn reduce_sum(v: f32, li: u32) -> f32 {
   red[li] = v; workgroupBarrier();
   for (var s = 128u; s > 0u; s >>= 1u) { if (li < s) { red[li] += red[li + s]; } workgroupBarrier(); }
-  let r = red[0]; workgroupBarrier(); return r;
-}
-fn reduce_max(v: f32, li: u32) -> f32 {
-  red[li] = v; workgroupBarrier();
-  for (var s = 128u; s > 0u; s >>= 1u) { if (li < s) { red[li] = max(red[li], red[li + s]); } workgroupBarrier(); }
   let r = red[0]; workgroupBarrier(); return r;
 }`;
 
@@ -182,31 +171,47 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 }`;
 }
 
-// Softmax over rows of S (f32, row stride ldS) into P (f16, same stride); columns >= nValid and,
-// with causal, columns > row + causalShift are zero. Scale multiplies the logits.
+// Pair consecutive columns. The reduction first combines terms 128 columns
+// apart. Adding the two lanes last preserves the scalar 256-lane sum tree.
+// The last causal pair can have only one valid column.
 export function softmaxKernel({ causal = false }) {
   return `${f16}
 struct U { rows: u32, nValid: u32, ld: u32, causalShift: u32, scale: f32, p0: u32, p1: u32, p2: u32 };
-@group(0) @binding(0) var<storage, read> S: array<f32>;
-@group(0) @binding(1) var<storage, read_write> P: array<f16>;
+@group(0) @binding(0) var<storage, read> S: array<vec2f>;
+@group(0) @binding(1) var<storage, read_write> P: array<vec2<f16>>;
 @group(0) @binding(2) var<uniform> u: U;
-${REDUCE}
-@compute @workgroup_size(256)
+var<workgroup> maxima: array<f32, 128>;
+var<workgroup> sums: array<vec2f, 128>;
+fn logits(index: u32, col: u32, limit: u32) -> vec2f {
+  var v = S[index] * u.scale;
+  ${causal ? 'if (2u * col + 1u == limit) { v.y = -3.4e38; }' : ''}
+  return v;
+}
+@compute @workgroup_size(128)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let row = wg.x + wg.y * 65535u;
-  let batchRow = row % u.rows;
-  let base = row * u.ld;
-  let limit = ${causal ? 'min(u.nValid, batchRow + u.causalShift + 1u)' : 'u.nValid'};
-  var m = -3.4e38;
-  for (var i = li; i < limit; i += 256u) { m = max(m, S[base + i] * u.scale); }
-  m = reduce_max(m, li);
-  var s = 0.0;
-  for (var i = li; i < limit; i += 256u) { s += exp(S[base + i] * u.scale - m); }
-  let inv = 1.0 / reduce_sum(s, li);
-  for (var i = li; i < u.ld; i += 256u) {
-    var p = 0.0;
-    if (i < limit) { p = exp(S[base + i] * u.scale - m) * inv; }
-    P[base + i] = f16(p);
+  let ld = u.ld / 2u; let base = row * ld;
+  let limit = ${causal ? 'min(u.nValid, row % u.rows + u.causalShift + 1u)' : 'u.nValid'};
+  var m = vec2f(-3.4e38);
+  for (var i = li; i < (limit + 1u) / 2u; i += 128u) {
+    m = max(m, logits(base + i, i, limit));
+  }
+  maxima[li] = max(m.x, m.y); workgroupBarrier();
+  for (var s = 64u; s > 0u; s >>= 1u) { if (li < s) { maxima[li] = max(maxima[li], maxima[li + s]); } workgroupBarrier(); }
+  let mx = maxima[0];
+  var sum = vec2f(0.0);
+  for (var i = li; i < (limit + 1u) / 2u; i += 128u) {
+    sum += exp(logits(base + i, i, limit) - mx);
+  }
+  sums[li] = sum; workgroupBarrier();
+  for (var s = 64u; s > 0u; s >>= 1u) { if (li < s) { sums[li] += sums[li + s]; } workgroupBarrier(); }
+  let inv = 1.0 / (sums[0].x + sums[0].y);
+  for (var i = li; i < ld; i += 128u) {
+    var p = vec2f(0.0);
+    if (i * 2u < limit) {
+      p = exp(logits(base + i, i, limit) - mx) * inv;
+    }
+    P[base + i] = vec2<f16>(p);
   }
 }`;
 }
@@ -304,53 +309,54 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 }`;
 }
 
-// Gated delta rule recurrence over t, one subgroup of 32 lanes per (head, value row); each lane
-// keeps dk/32 state entries. Decay and beta come from the a/b projections.
+// Four adjacent value rows share q, k and the two projections. Each lane
+// keeps four independent state vectors. The reduction order stays unchanged.
+// Use a single subgroup per workgroup or reduce four sets in shared memory.
 export function gdnRecurrenceKernel({ subgroups = true }) {
+  const rows = subgroups ? 1 : 4;
   const reduce = subgroups ? 'subgroupAdd(x)' : 'wg_sum(x, lane, row)';
-  return `${f16}
-${subgroups ? 'enable subgroups;' : ''}
+  return `${subgroups ? 'enable subgroups;' : ''}
 struct U { L: u32, ldQKV: u32, ldProj: u32, aOff: u32, bOff: u32, kOff: u32, vOff: u32, heads: u32, cut: u32, resume: u32 };
-@group(0) @binding(0) var<storage, read> QKV: array<f32>;
+@group(0) @binding(0) var<storage, read> QKV: array<vec4f>;
 @group(0) @binding(1) var<storage, read> Proj: array<f32>;
-@group(0) @binding(2) var<storage, read_write> Out: array<f32>;
-@group(0) @binding(3) var<storage, read_write> State: array<f32>;
+@group(0) @binding(2) var<storage, read_write> Out: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> State: array<vec4f>;
 @group(0) @binding(4) var<uniform> u: U;
-${subgroups ? '' : `var<workgroup> red: array<f32, 128>;
-fn wg_sum(x: f32, lane: u32, row: u32) -> f32 {
+${subgroups ? '' : `var<workgroup> red: array<vec4f, 128>;
+fn wg_sum(x: vec4f, lane: u32, row: u32) -> vec4f {
   let i = row * 32u + lane;
   red[i] = x; workgroupBarrier();
   for (var s = 16u; s > 0u; s >>= 1u) { if (lane < s) { red[i] += red[i + s]; } workgroupBarrier(); }
   let r = red[row * 32u]; workgroupBarrier(); return r;
 }`}
-@compute @workgroup_size(32, 4)
+@compute @workgroup_size(32, ${rows})
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u) {
   let lane = lid.x; let row = lid.y;
-  let h = wg.y; let dv = wg.x * 4u + row;
-  let sBase = (h * 128u + dv) * 128u + lane * 4u;
-  var s = vec4f(0.0);
+  let h = wg.y; let dv = wg.x * ${rows}u + row;
+  let sBase = (h * 32u + dv) * 128u + lane;
+  var s0: vec4f; var s1: vec4f; var s2: vec4f; var s3: vec4f;
   if (u.resume != 0u) {
-    s = vec4f(State[sBase], State[sBase + 1u], State[sBase + 2u], State[sBase + 3u]);
+    s0 = State[sBase]; s1 = State[sBase + 32u];
+    s2 = State[sBase + 64u]; s3 = State[sBase + 96u];
   }
   for (var t = 0u; t < u.L; t++) {
     let decay = Proj[t * u.ldProj + u.aOff + h];
     let beta = Proj[t * u.ldProj + u.bOff + h];
-    let qb = t * u.ldQKV + h * 128u + lane * 4u;
-    let q = vec4<f32>(QKV[qb], QKV[qb + 1u], QKV[qb + 2u], QKV[qb + 3u]);
-    let kb = qb + u.kOff;
-    let k = vec4<f32>(QKV[kb], QKV[kb + 1u], QKV[kb + 2u], QKV[kb + 3u]);
-    let v = QKV[t * u.ldQKV + u.vOff + h * 128u + dv];
-    s = s * decay;
-    var x = dot(s, k);
+    let base = t * (u.ldQKV / 4u) + h * 32u;
+    let q = QKV[base + lane];
+    let k = QKV[base + u.kOff / 4u + lane];
+    let v = QKV[base + u.vOff / 4u + dv];
+    s0 *= decay; s1 *= decay; s2 *= decay; s3 *= decay;
+    var x = vec4f(dot(s0, k), dot(s1, k), dot(s2, k), dot(s3, k));
     let mem = ${reduce};
     let delta = (v - mem) * beta;
-    s = s + k * delta;
-    x = dot(s, q);
+    s0 += k * delta.x; s1 += k * delta.y; s2 += k * delta.z; s3 += k * delta.w;
+    x = vec4f(dot(s0, q), dot(s1, q), dot(s2, q), dot(s3, q));
     let o = ${reduce};
-    if (lane == 0u) { Out[t * (u.heads * 128u) + h * 128u + dv] = o; }
+    if (lane == 0u) { Out[(t * u.heads + h) * 32u + dv] = o; }
     if (t + 1u == u.cut) {
-      State[sBase] = s.x; State[sBase + 1u] = s.y;
-      State[sBase + 2u] = s.z; State[sBase + 3u] = s.w;
+      State[sBase] = s0; State[sBase + 32u] = s1;
+      State[sBase + 64u] = s2; State[sBase + 96u] = s3;
     }
   }
 }`;
@@ -503,8 +509,8 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 export function denseF32Kernel() {
   return `
 struct U { R: u32, N: u32, K: u32, ldW: u32, xOff: u32, xStride: u32, yOff: u32, p0: u32 };
-@group(0) @binding(0) var<storage, read> X: array<f32>;
-@group(0) @binding(1) var<storage, read> W: array<f32>;
+@group(0) @binding(0) var<storage, read> X: array<vec4f>;
+@group(0) @binding(1) var<storage, read> W: array<vec4f>;
 @group(0) @binding(2) var<storage, read> Bv: array<f32>;
 @group(0) @binding(3) var<storage, read_write> Y: array<f32>;
 @group(0) @binding(4) var<uniform> u: U;
@@ -514,7 +520,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (n >= u.N || r >= u.R) { return; }
   var s = Bv[n];
   let xb = u.xOff + r * u.xStride; let wb = n * u.ldW;
-  for (var k = 0u; k < u.K; k++) { s += X[xb + k] * W[wb + k]; }
+  for (var k = 0u; k < u.K / 4u; k++) {
+    let x = X[xb / 4u + k]; let w = W[wb / 4u + k];
+    s += x.x * w.x; s += x.y * w.y; s += x.z * w.z; s += x.w * w.w;
+  }
   Y[u.yOff + r * u.N + n] = s;
 }`;
 }
@@ -523,23 +532,39 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 export function pointerScoresKernel() {
   return `
 struct U { I: u32, nq: u32, D: u32, p0: u32 };
-@group(0) @binding(0) var<storage, read> Qs: array<f32>;
-@group(0) @binding(1) var<storage, read> Ks: array<f32>;
+@group(0) @binding(0) var<storage, read> Qs: array<vec4f>;
+@group(0) @binding(1) var<storage, read> Ks: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> Heat: array<f32>;
 @group(0) @binding(3) var<uniform> u: U;
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3u) {
-  let i = gid.x;
-  if (i >= u.I) { return; }
+// Each workgroup handles two image rows. Compute the query dot products
+// in parallel and update logsumexp in the original query order.
+var<workgroup> scores: array<f32, 64>;
+@compute @workgroup_size(32, 2)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u) {
+  let i = wg.x * 2u + lid.y;
   let scale = inverseSqrt(f32(u.D));
   var m = -3.4e38; var s = 0.0;
-  for (var q = 0u; q < u.nq; q++) {
-    var dot = 0.0;
-    for (var d = 0u; d < u.D; d++) { dot += Qs[q * u.D + d] * Ks[i * u.D + d]; }
-    let v = dot * scale;
-    if (v > m) { s = s * exp(m - v) + 1.0; m = v; } else { s += exp(v - m); }
+  let offset = lid.y * 32u;
+  for (var start = 0u; start < u.nq; start += 32u) {
+    let q = start + lid.x;
+    var prod = 0.0;
+    if (i < u.I && q < u.nq) {
+      for (var d = 0u; d < u.D / 4u; d++) {
+        let x = Qs[q * (u.D / 4u) + d]; let w = Ks[i * (u.D / 4u) + d];
+        prod += x.x * w.x; prod += x.y * w.y; prod += x.z * w.z; prod += x.w * w.w;
+      }
+    }
+    scores[offset + lid.x] = prod * scale;
+    workgroupBarrier();
+    if (lid.x == 0u) {
+      for (var j = 0u; j < min(32u, u.nq - start); j++) {
+        let v = scores[offset + j];
+        if (v > m) { s = s * exp(m - v) + 1.0; m = v; } else { s += exp(v - m); }
+      }
+    }
+    workgroupBarrier();
   }
-  Heat[i] = m + log(s);
+  if (lid.x == 0u && i < u.I) { Heat[i] = m + log(s); }
 }`;
 }
 

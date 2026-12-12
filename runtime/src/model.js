@@ -54,6 +54,7 @@ export class DexterModel {
       f16: mm({ epilogue: 'f16' }), f16b: mm({ epilogue: 'f16', bias: true }),
       f32: mm({ epilogue: 'f32' }), f32b: mm({ epilogue: 'f32', bias: true }),
       addb: mm({ epilogue: 'add_f32', bias: true }), add: mm({ epilogue: 'add_f32' }),
+      smallAdd: mm({ epilogue: 'add_f32', tile: K.SMALL_TILE }), smallAddb: mm({ epilogue: 'add_f32', bias: true, tile: K.SMALL_TILE }),
       geluTanhB: mm({ epilogue: 'gelu_tanh', bias: true }), geluErfB: mm({ epilogue: 'gelu_erf', bias: true }),
       siluMul: mm({ epilogue: 'silu_mul' }),
       scores: mm({ epilogue: 'f32', causal: true }),
@@ -81,8 +82,8 @@ export class DexterModel {
     k.cast = g.pipeline(K.castKernel(), 'cast');
   }
 
-  plan(shape, { cachePrefix = false } = {}) {
-    return new Plan(this, shape, cachePrefix);
+  plan(shape, { cachePrefix = false, reserve = 0 } = {}) {
+    return new Plan(this, shape, cachePrefix, reserve);
   }
 }
 
@@ -148,13 +149,20 @@ export function textRopeTables(text, positions, L) {
 
 class Plan {
   // shape: { L, frameGrid: [h, w] (patches), foveaGrid: [h, w], frameRow, foveaRow, promptLength, imageRows: Uint32Array, scatterRows }
-  constructor(model, shape, cachePrefix) {
+  constructor(model, shape, cachePrefix, reserve) {
     this.model = model;
     this.gpu = model.gpu;
     this.shape = shape;
     const g = this.gpu, v = model.vision, t = model.text;
-    const L = shape.L;
-    this.Lp = Math.ceil(L / 16) * 16;
+    // Reserve room for a different prompt without padding any dispatch.
+    const limit = Math.min(g.device.limits.maxStorageBufferBindingSize, g.device.limits.maxBufferSize);
+    this.projW = 6144 + 2048 + 16 + 16;
+    const capacity = shape.L + reserve;
+    const padded = Math.ceil(capacity / 16) * 16;
+    const L = 8 * capacity * padded * 4 <= limit && capacity * this.projW * 4 <= limit ? capacity : shape.L;
+    const stride = Math.ceil(L / 16) * 16;
+    this.capacity = L;
+    this.promptCapacity = shape.promptLength + L - shape.L;
     const hd = v.hidden_size, vh = v.num_heads;
     const images = [shape.frameGrid, shape.foveaGrid];
     const maxN = Math.max(...images.map(([a, b]) => a * b));
@@ -163,7 +171,6 @@ class Plan {
     const HB = g.halfBytes;
     // A single scores binding can exceed the device limit even at 1280 x 800.
     // Heads are independent. Reuse the same S/P scratch for each group.
-    const limit = Math.min(g.device.limits.maxStorageBufferBindingSize, g.device.limits.maxBufferSize);
     this.visionBatch = Math.min(vh, Math.floor(limit / (maxN * maxNp * 4)));
     if (!this.visionBatch) throw new Error('One vision attention head exceeds the GPU buffer limit');
     // vision scratch (shared by both images)
@@ -179,13 +186,12 @@ class Plan {
     };
     // language scratch
     const H = t.hidden_size;
-    this.projW = 6144 + 2048 + 16 + 16;
     this.l = {
       h: B(L * H * 4, 'l.h'), x: B(L * H * HB, 'l.x'),
       proj: B(L * this.projW * 4, 'l.proj'), conv: B(L * 6144 * 4, 'l.conv'), rec: B(L * 2048 * 4, 'l.rec'),
       gn: B(L * 2048 * HB, 'l.gn'),
       qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * HB, 'l.Q'),
-      S: B(8 * L * this.Lp * 4, 'l.S'), P: B(8 * L * this.Lp * HB, 'l.P'), O: B(L * 2048 * HB, 'l.O'),
+      S: B(8 * L * stride * 4, 'l.S'), P: B(8 * L * stride * HB, 'l.P'), O: B(L * 2048 * HB, 'l.O'),
       mlp: B(L * t.intermediate_size * HB, 'l.mlp'), out: B(L * H * 4, 'l.out'),
       cos: B(L * 64 * 4, 'l.cos'), sin: B(L * 64 * 4, 'l.sin'),
       rows: B(L * 4, 'l.rows'), src: B(L * H * 4, 'l.src'),
@@ -204,22 +210,65 @@ class Plan {
         [this.v.patches[0], this.previous, this.changed], Math.ceil(this.previous.size / 4096));
     }
     // heads
-    const I = shape.imageRows.length, P = shape.promptLength;
+    const I = shape.imageRows.length, P = this.promptCapacity;
     this.hd = {
       imageRows: g.upload(shape.imageRows), imagePos: g.upload(shape.imagePositions),
       imgLN: B(I * 1024 * 4, 'h.imgLN'), keys: B(I * 256 * 4, 'h.keys'),
       promptLN: B(P * 1024 * 4, 'h.promptLN'), actLN: B(2048 * 4, 'h.actLN'),
       queries: B((P + 1) * 256 * 4, 'h.queries'), heat: B(I * 4, 'h.heat'), logits: B(16 * 4, 'h.logits'),
     };
-    this.programs = { vision: images.map((grid, i) => this.buildVision(i, grid)), language: this.buildLanguage(), suffix: cachePrefix ? this.buildLanguage(shape.foveaRow) : null, heads: this.buildHeads() };
+    this.buildPrograms();
+  }
+
+  // Reuse a completed plan's storage when only the text layout changed.
+  // Never carry recurrent state or a frame hit across a layout change.
+  reshape(shape) {
+    const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+    if (shape.L > this.capacity || shape.promptLength > this.promptCapacity ||
+        !same(shape.frameGrid, this.shape.frameGrid) || !same(shape.foveaGrid, this.shape.foveaGrid)) return false;
+    this.savedKey = this.prefixKey = undefined;
+    this.shape = shape;
+    const q = this.gpu.device.queue;
+    q.writeBuffer(this.hd.imageRows, 0, shape.imageRows);
+    q.writeBuffer(this.hd.imagePos, 0, shape.imagePositions);
+    this.buildPrograms();
+    return true;
+  }
+
+  buildPrograms() {
+    const shape = this.shape;
+    this.uniforms = new Map();
+    this.Lp = Math.ceil(shape.L / 16) * 16;
+    this.programs = {
+      vision: [shape.frameGrid, shape.foveaGrid].map((grid, i) => this.buildVision(i, grid)),
+      language: this.buildLanguage(), suffix: this.compare ? this.buildLanguage(shape.foveaRow) : null, heads: this.buildHeads(),
+    };
+  }
+
+  // Layers share the same dimensions, offsets and constants. Intern the
+  // packed bytes once per layout instead of uploading a buffer per dispatch.
+  params(values) {
+    const data = words(values);
+    const key = new Uint32Array(data).join();
+    let buffer = this.uniforms.get(key);
+    if (!buffer) {
+      buffer = this.gpu.uniform(data);
+      this.uniforms.set(key, buffer);
+    }
+    return buffer;
   }
 
   mm(prog, kernel, { M, N, K: Kd, x, w, y, bias, xOff = 0, xStride = Kd, wOff = 0, wStride = Kd, yOff = 0, yStride = N, batch = 1, xBatch = 0, wBatch = 0, yBatch = 0, group = 1, kValid = 0, alpha = 1, shift = 0 }, label) {
     if (Kd % 16) throw new Error(`${label}: K=${Kd} is not a multiple of 16`);
-    const u = this.gpu.uniform(words([M, N, Kd, kValid || Kd, xOff, xStride, xBatch, wOff, wStride, wBatch, yOff, yStride, yBatch, group, F(alpha), shift]));
+    const u = this.params([M, N, Kd, kValid || Kd, xOff, xStride, xBatch, wOff, wStride, wBatch, yOff, yStride, yBatch, group, F(alpha), shift]);
     const buffers = bias ? [x, w, y, bias, u] : [x, w, y, u];
-    const { BM, BN } = K.MATMUL_TILE;
-    prog.add(kernel, buffers, [Math.ceil(N / BN), Math.ceil(M / BM), batch], label);
+    const mm = this.model.kernels.mm;
+    // The short decoder suffix and small image crops leave too few large
+    // workgroups on the narrow residual projections.
+    const small = M * N <= 192 * 1024 && (kernel === mm.add || kernel === mm.addb);
+    const tile = small ? K.SMALL_TILE : K.MATMUL_TILE;
+    if (small) kernel = bias ? mm.smallAddb : mm.smallAdd;
+    prog.add(kernel, buffers, [Math.ceil(N / tile), Math.ceil(M / tile), batch], label);
   }
 
   rows(n) { return n > 65535 ? [65535, Math.ceil(n / 65535)] : [n, 1]; }
@@ -231,17 +280,17 @@ class Plan {
     const tb = s.tables[i];
     const tag = i === 0 ? 'frame' : 'fovea';
     this.mm(prog, k.mm.f32b, { M: N, N: D, K: 1536, x: s.patches[i], w: w['v.patch.w'], y: s.h, bias: w['v.patch.b'] }, `${tag}.vision:patch`);
-    prog.add(k.pos, [s.h, w['v.pos'], tb.idx, tb.wt, g.uniform(words([N, D, 0, 0]))], Math.ceil(N * D / 256), `${tag}.vision:pos`);
-    const lnU = g.uniform(words([D, 0, D, 0, D, F(1e-6), 0, 0]));
+    prog.add(k.pos, [s.h, w['v.pos'], tb.idx, tb.wt, this.params([N, D, 0, 0])], Math.ceil(N * D / 256), `${tag}.vision:pos`);
+    const lnU = this.params([D, 0, D, 0, D, F(1e-6), 0, 0]);
     for (let b = 0; b < v.depth; b++) {
       const p = `v${b}.`;
       prog.add(k.ln16, [s.h, s.x, w[p + 'norm1.w'], w[p + 'norm1.b'], lnU], this.rows(N), `${tag}.vision:ln`);
       this.mm(prog, k.mm.f16b, { M: N, N: 3 * D, K: D, x: s.x, w: w[p + 'qkv.w'], y: s.qkv, bias: w[p + 'qkv.b'] }, `${tag}.vision:qkv`);
-      prog.add(k.vrope, [s.qkv, tb.cos, tb.sin, g.uniform(words([N, heads, hd, 3 * D, D, 0, 0, 0]))], Math.ceil(N * heads * (hd / 2) / 64), `${tag}.vision:rope`);
+      prog.add(k.vrope, [s.qkv, tb.cos, tb.sin, this.params([N, heads, hd, 3 * D, D, 0, 0, 0])], Math.ceil(N * heads * (hd / 2) / 64), `${tag}.vision:rope`);
       for (let h = 0; h < heads; h += this.visionBatch) {
         const batch = Math.min(heads - h, this.visionBatch), offset = h * hd;
         this.mm(prog, k.mm.f32, { M: N, N, K: hd, x: s.qkv, w: s.qkv, y: s.S, xOff: offset, xStride: 3 * D, wOff: D + offset, wStride: 3 * D, yStride: Np, batch, xBatch: hd, wBatch: hd, yBatch: N * Np }, `${tag}.vision:scores`);
-        prog.add(k.softmax, [s.S, s.P, g.uniform(words([N, N, Np, 0, F(1 / Math.sqrt(hd)), 0, 0, 0]))], this.rows(batch * N), `${tag}.vision:softmax`);
+        prog.add(k.softmax, [s.S, s.P, this.params([N, N, Np, 0, F(1 / Math.sqrt(hd)), 0, 0, 0])], this.rows(batch * N), `${tag}.vision:softmax`);
         this.mm(prog, k.mm.nn16, { M: N, N: hd, K: Np, kValid: N, x: s.P, w: s.qkv, y: s.O, xStride: Np, wOff: 2 * D + offset, yOff: offset, wStride: 3 * D, yStride: D, batch, xBatch: N * Np, wBatch: hd, yBatch: hd }, `${tag}.vision:pv`);
       }
       this.mm(prog, k.mm.addb, { M: N, N: D, K: D, x: s.O, w: w[p + 'proj.w'], y: s.h, bias: w[p + 'proj.b'] }, `${tag}.vision:proj`);
@@ -264,25 +313,25 @@ class Plan {
     const resume = Number(start > 0);
     const offset = start * H;
     const prog = new Program(g);
-    if (!start) prog.add(k.scatter, [s.h, s.src, s.rows, g.uniform(words([this.shape.scatterRows, H, 0, 0]))], Math.ceil(this.shape.scatterRows * H / 256), 'lm:embed');
-    const rmsU = g.uniform(words([H, offset, H, 0, H, F(t.rms_norm_eps), 0, 0]));
+    if (!start) prog.add(k.scatter, [s.h, s.src, s.rows, this.params([this.shape.scatterRows, H, 0, 0])], Math.ceil(this.shape.scatterRows * H / 256), 'lm:embed');
+    const rmsU = this.params([H, offset, H, 0, H, F(t.rms_norm_eps), 0, 0]);
     t.layer_types.forEach((kind, i) => {
       const p = `l${i}.`;
       const layer = this.layers[i];
       prog.add(k.rms16, [s.h, w[p + 'in_norm'], s.x, rmsU], this.rows(L), 'lm:norm');
       if (kind === 'linear_attention') {
         this.mm(prog, k.mm.f32, { M: L, N: this.projW, K: H, x: s.x, w: w[p + 'in_proj.w'], y: s.proj }, 'lm:gdn.proj');
-        prog.add(k.conv, [s.proj, w[p + 'conv.w'], s.conv, layer.history, g.uniform(words([L, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), cut, resume])), w[p + 'A_log'], w[p + 'dt_bias']], [L, 48], 'lm:gdn.conv');
-        prog.add(k.rec, [s.conv, s.proj, s.rec, layer.state, g.uniform(words([L, 6144, this.projW, 8208, 8192, 2048, 4096, 16, cut, resume]))], [32, 16], 'lm:gdn.rec');
-        prog.add(k.gdnNorm, [s.rec, s.proj, w[p + 'gdn_norm'], s.gn, g.uniform(words([L, 16, this.projW, 6144, F(t.rms_norm_eps), 0, 0, 0]))], [L, 16], 'lm:gdn.norm');
+        prog.add(k.conv, [s.proj, w[p + 'conv.w'], s.conv, layer.history, this.params([L, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), cut, resume]), w[p + 'A_log'], w[p + 'dt_bias']], [L, 48], 'lm:gdn.conv');
+        prog.add(k.rec, [s.conv, s.proj, s.rec, layer.state, this.params([L, 6144, this.projW, 8208, 8192, 2048, 4096, 16, cut, resume])], [g.subgroups ? 32 : 8, 16], 'lm:gdn.rec');
+        prog.add(k.gdnNorm, [s.rec, s.proj, w[p + 'gdn_norm'], s.gn, this.params([L, 16, this.projW, 6144, F(t.rms_norm_eps), 0, 0, 0])], [L, 16], 'lm:gdn.norm');
         this.mm(prog, k.mm.add, { M: L, N: H, K: 2048, x: s.gn, w: w[p + 'out_proj.w'], y: s.h, yOff: offset }, 'lm:gdn.out');
       } else {
         this.mm(prog, k.mm.f32, { M: L, N: 5120, K: H, x: s.x, w: w[p + 'qkv.w'], y: s.qkv }, 'lm:attn.qkv');
-        prog.add(k.attnPrep, [s.qkv, w[p + 'q_norm'], w[p + 'k_norm'], s.cos, s.sin, s.Q, layer.K, layer.V, g.uniform(words([L, 5120, 8, 2, 256, 64, F(t.rms_norm_eps), start]))], [L, 12], 'lm:attn.prep');
+        prog.add(k.attnPrep, [s.qkv, w[p + 'q_norm'], w[p + 'k_norm'], s.cos, s.sin, s.Q, layer.K, layer.V, this.params([L, 5120, 8, 2, 256, 64, F(t.rms_norm_eps), start])], [L, 12], 'lm:attn.prep');
         this.mm(prog, k.mm.scores, { M: L, N: total, K: 256, shift: start, x: s.Q, w: layer.K, y: s.S, xStride: 2048, wStride: 512, yStride: Lp, batch: 8, xBatch: 256, wBatch: 256, yBatch: L * Lp, group: 4 }, 'lm:attn.scores');
-        prog.add(k.softmaxCausal, [s.S, s.P, g.uniform(words([L, total, Lp, start, F(1 / 16), 0, 0, 0]))], this.rows(8 * L), 'lm:attn.softmax');
+        prog.add(k.softmaxCausal, [s.S, s.P, this.params([L, total, Lp, start, F(1 / 16), 0, 0, 0])], this.rows(8 * L), 'lm:attn.softmax');
         this.mm(prog, k.mm.pv, { M: L, N: 256, K: Lp, kValid: total, shift: start, x: s.P, w: layer.V, y: s.O, xStride: Lp, wStride: 512, yStride: 2048, batch: 8, xBatch: L * Lp, wBatch: 256, yBatch: 256, group: 4 }, 'lm:attn.pv');
-        prog.add(k.attnGate, [s.O, s.qkv, g.uniform(words([L, 8, 256, 5120]))], Math.ceil(L * 2048 / 256), 'lm:attn.gate');
+        prog.add(k.attnGate, [s.O, s.qkv, this.params([L, 8, 256, 5120])], Math.ceil(L * 2048 / 256), 'lm:attn.gate');
         this.mm(prog, k.mm.add, { M: L, N: H, K: 2048, x: s.O, w: w[p + 'o_proj.w'], y: s.h, yOff: offset }, 'lm:attn.out');
       }
       prog.add(k.rms16, [s.h, w[p + 'post_norm'], s.x, rmsU], this.rows(L), 'lm:norm');
@@ -290,7 +339,7 @@ class Plan {
       this.mm(prog, k.mm.add, { M: L, N: H, K: t.intermediate_size, x: s.mlp, w: w[p + 'down.w'], y: s.h, yOff: offset }, 'lm:mlp.down');
     });
     // The pointer head still reads the final hidden rows of the prefix.
-    const finalU = start ? g.uniform(words([H, offset, H, offset, H, F(t.rms_norm_eps), 0, 0])) : rmsU;
+    const finalU = start ? this.params([H, offset, H, offset, H, F(t.rms_norm_eps), 0, 0]) : rmsU;
     prog.add(k.rms32, [s.h, w.norm, s.out, finalU], this.rows(L), 'lm:final');
     return prog;
   }
@@ -299,15 +348,15 @@ class Plan {
     const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.hd, out = this.l.out;
     const L = this.shape.L, I = this.shape.imageRows.length, P = this.shape.promptLength;
     const prog = new Program(g);
-    prog.add(k.lnGather32, [out, s.imgLN, s.imageRows, g.uniform(words([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0]))], this.rows(I), 'heads');
+    prog.add(k.lnGather32, [out, s.imgLN, s.imageRows, this.params([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0])], this.rows(I), 'heads');
     prog.add(k.pointerKeys, [s.imgLN, w['h.pointer_head.key.w'], w['h.pointer_head.key.b'], s.keys, s.imagePos], [4, Math.ceil(I / 16)], 'heads');
-    prog.add(k.ln32, [out, s.promptLN, g.uniform(words([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0]))], this.rows(P), 'heads');
-    prog.add(k.ln32, [out, s.actLN, g.uniform(words([2048, (L - 2) * 1024, 2048, 0, 2048, F(1e-5), 0, 0]))], 1, 'heads');
-    prog.add(k.dense, [s.actLN, w['h.pointer_head.query.w'], w['h.pointer_head.query.b'], s.queries, g.uniform(words([1, 256, 2048, 2048, 0, 2048, 0, 0]))], [4, 1], 'heads');
-    prog.add(k.dense, [s.promptLN, w['h.pointer_head.prompt_query.w'], w['h.pointer_head.prompt_query.b'], s.queries, g.uniform(words([P, 256, 1024, 1024, 0, 1024, 256, 0]))], [4, P], 'heads');
-    prog.add(k.pointer, [s.queries, s.keys, s.heat, g.uniform(words([I, P + 1, 256, 0]))], Math.ceil(I / 64), 'heads');
-    prog.add(k.dense, [out, w['h.task_status_head.projection.w'], w['h.task_status_head.projection.b'], s.logits, g.uniform(words([1, 3, 2048, 2048, (L - 4) * 1024, 2048, 0, 0]))], [1, 1], 'heads');
-    prog.add(k.dense, [out, w['h.step_expert.projection.w'], w['h.step_expert.projection.b'], s.logits, g.uniform(words([1, 7, 2048, 2048, (L - 2) * 1024, 2048, 8, 0]))], [1, 1], 'heads');
+    prog.add(k.ln32, [out, s.promptLN, this.params([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0])], this.rows(P), 'heads');
+    prog.add(k.ln32, [out, s.actLN, this.params([2048, (L - 2) * 1024, 2048, 0, 2048, F(1e-5), 0, 0])], 1, 'heads');
+    prog.add(k.dense, [s.actLN, w['h.pointer_head.query.w'], w['h.pointer_head.query.b'], s.queries, this.params([1, 256, 2048, 2048, 0, 2048, 0, 0])], [4, 1], 'heads');
+    prog.add(k.dense, [s.promptLN, w['h.pointer_head.prompt_query.w'], w['h.pointer_head.prompt_query.b'], s.queries, this.params([P, 256, 1024, 1024, 0, 1024, 256, 0])], [4, P], 'heads');
+    prog.add(k.pointer, [s.queries, s.keys, s.heat, this.params([I, P + 1, 256, 0])], Math.ceil(I / 2), 'heads');
+    prog.add(k.dense, [out, w['h.task_status_head.projection.w'], w['h.task_status_head.projection.b'], s.logits, this.params([1, 3, 2048, 2048, (L - 4) * 1024, 2048, 0, 0])], [1, 1], 'heads');
+    prog.add(k.dense, [out, w['h.step_expert.projection.w'], w['h.step_expert.projection.b'], s.logits, this.params([1, 7, 2048, 2048, (L - 2) * 1024, 2048, 8, 0])], [1, 1], 'heads');
     return prog;
   }
 
@@ -365,6 +414,23 @@ class Plan {
     } else if (this.compare) {
       encoder.copyBufferToBuffer(this.v.patches[0], 0, this.previous, 0, this.previous.size);
     }
+    return this.finish(encoder, hit, key);
+  }
+
+  // The caller owns the same textures until the click check completes.
+  // The global patches stay untouched, so no frame comparison or flag readback is needed.
+  runCrop(pixels, inputs) {
+    if (!this.compare || inputs.patches || inputs.prefixKey === undefined || inputs.prefixKey !== this.savedKey) {
+      throw new Error('A second crop requires a completed step with the same prompt and GPU frames');
+    }
+    this.savedKey = undefined;
+    this.write(inputs);
+    const encoder = this.gpu.device.createCommandEncoder();
+    pixels.encodeCrop(encoder);
+    return this.finish(encoder, true, inputs.prefixKey);
+  }
+
+  async finish(encoder, hit, key) {
     this.encode(encoder, hit);
     const I = this.shape.imageRows.length;
     const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 16) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });

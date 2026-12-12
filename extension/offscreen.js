@@ -33,7 +33,7 @@ import { needsClickCheck, confirmClick } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { StepBuilder, readStep } from './runtime/step.js';
-import { StepPlayer, History, CONTROL_HZ, ACTION_OFFSET, normToScreen } from './runtime/player.js';
+import { StepPlayer, History, CONTROL_HZ, ACTION_OFFSET, REQUEST_STRIDE, normToScreen } from './runtime/player.js';
 
 const WEIGHTS_FILE = 'dexter.bin';
 const RING = 12;
@@ -488,7 +488,19 @@ class Session {
     if (this.smooth && this.player.steps.every(s => s.end <= frame)) {
       let [x, y] = this.pointer, travel = 0;
       for (const [u, v] of r.rows) { const [px, py] = normToScreen(u, v, this.width, this.height); travel += Math.hypot(px - x, py - y); [x, y] = [px, py]; }
-      if (travel >= MOVE_PX) { this.adapt(); this.setTick(frame, this.tick); frame++; }
+      if (travel >= MOVE_PX) {
+        this.adapt();
+        // A fast reply can arrive before the first hold can serve the next
+        // observation. Idle on the 30 Hz clock until one lead-in tick and
+        // the first row put the hold at the earliest legal request.
+        const last = this.player.lastRequestFrame;
+        if (last !== null && frame + 2 < last + REQUEST_STRIDE) {
+          this.setTick(frame, FRAME_MS);
+          frame = last + REQUEST_STRIDE - 2;
+        }
+        this.setTick(frame, this.tick);
+        frame++;
+      }
     }
     const step = this.player.takeStep(r.rows, frame);
     if (this.current.endRule === 'status' && r.done !== null && this.ending === null) { this.ending = r.done === 1 ? 'complete' : 'impossible'; this.endingFrame = step.end; }
@@ -611,15 +623,18 @@ class Session {
 
   plan(step) {
     const { model, gpu, plans } = this.eng;
-    const key = `${this.width}x${this.height}:${step.key}`;
+    const key = `${this.width}x${this.height}:${this.fast}`;
     let entry = plans.get(key);
-    if (!entry) {
-      if (plans.size >= 2) plans.delete(plans.keys().next().value);
-      const plan = model.plan(step.shape, { cachePrefix: this.fast });
+    // A previous session can still be reading back a result after Stop.
+    const reusable = entry && !entry.busy && (entry.layout === step.key || entry.plan.reshape(step.shape));
+    if (!reusable) {
+      if (!entry && plans.size >= 2) plans.delete(plans.keys().next().value);
+      const plan = model.plan(step.shape, { cachePrefix: this.fast, reserve: 32 });
       const pixels = new GpuPixels(gpu, this.width, this.height, plan.v.patches, step.profile);
       entry = { plan, pixels };
       plans.set(key, entry);
     }
+    entry.layout = step.key;
     return entry;
   }
 
@@ -646,7 +661,8 @@ class Session {
     const index = this.index;
     const args = { instruction: this.current.text, width: this.width, height: this.height, states: w.states, times: w.times, profile: PROFILES[this.opts.inference] };
     const step = this.eng.builder.build(args);
-    const { plan, pixels } = this.plan(step);
+    const entry = this.plan(step);
+    const { plan, pixels } = entry;
     pixels.setFovea(step.foveaOrigin);
     plan.write(step.inputs);
     const ring = this.ring, size = [this.width, this.height];
@@ -669,13 +685,13 @@ class Session {
       // and the same two textures. The second pass can only confirm the gesture.
       const probe = this.eng.builder.build({ ...args, focus: read.pointer });
       pixels.setFovea(probe.foveaOrigin);
-      plan.write(probe.inputs);
-      const next = await plan.run([pixels]);
+      const next = await plan.runCrop(pixels, probe.inputs);
       const zoom = readStep(next, probe.readout);
       const checked = confirmClick(read, zoom, this.width, this.height, args.profile.crop);
       return { read: checked, out, refined: checked === zoom, probeHit: next.prefixHit };
     };
-    infer().then(({ read, out, refined, probeHit }) => {
+    entry.busy = true;
+    infer().finally(() => { entry.busy = false; }).then(({ read, out, refined, probeHit }) => {
       this.inflight = false;
       if (!this.running) return;
       const ms = performance.now() - t0;
