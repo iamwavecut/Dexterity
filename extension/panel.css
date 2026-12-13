@@ -12,12 +12,13 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #101523; --fg: #f2f4ff; --muted: #b4bfd7; --line: #bdcaff2d;
-    --accent: #b5c3ff; --danger: #ff9aaf; --ok: #61dfbd;
-    --field: #0e162a94; --glass: #1c243ab8; --rim: #d0dbff24; --active: #46516dba;
-    --sky: #1c3862; --rose: #482640; --wash: #292a57;
-    --primary: linear-gradient(155deg, #566ae1, #4945c5);
-    --shadow: 0 5px 18px #0001; --lift: 0 1px 4px #0002, inset 0 1px var(--rim);
+    --bg: #141518; --fg: #f0f0f3; --muted: #b6b8c2; --line: #0e0f12;
+    --accent: #b4bffa; --danger: #ff9aaf; --ok: #72d6b7;
+    --field: #191a1f; --glass: #23252b; --rim: #101115; --active: #343740;
+    --sky: #202531; --rose: #28232c; --wash: #1b1d24;
+    --primary: #505dc6; --hover-line: #08090b;
+    --shadow: 0 2px 6px #0002; --lift: 0 1px 2px #0002;
+    --primary-shadow: 0 2px 5px #0002;
   }
 }
 * { box-sizing: border-box; }
@@ -73,7 +74,7 @@ button, .file {
   font-weight: 550; box-shadow: var(--lift); cursor: pointer; white-space: nowrap;
   transition: border-color .14s, transform .08s;
 }
-button:hover:not(:disabled), .file:hover, #model-link:hover { border-color: var(--accent); }
+button:hover:not(:disabled), .file:hover, #model-link:hover { border-color: var(--hover-line, var(--accent)); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled, .file:has(:disabled) { opacity: .55; cursor: default; }
 :focus-visible, .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -82,7 +83,7 @@ button:disabled, .file:has(:disabled) { opacity: .55; cursor: default; }
 .primary {
   width: 100%; color: var(--on-accent); font-size: 14px; font-weight: 600; padding: 10px;
   background: var(--primary); border-color: #3a3b9938; border-radius: 13px;
-  box-shadow: inset 0 1px #ffffff47, 0 3px 8px #4844ce30;
+  box-shadow: var(--primary-shadow, inset 0 1px #ffffff47, 0 3px 8px #4844ce30);
 }
 .primary:hover:not(:disabled) { background: linear-gradient(155deg, #495fcf, #3733ae); }
 .primary.stop, .primary.stop:hover:not(:disabled), .danger { background: #ba2547; border-color: #ba2547; color: white; }
@@ -191,6 +192,13 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .run-foot .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-foot button { font-size: 12px; padding: 2px 8px; }
 
+@media (prefers-color-scheme: dark) {
+  button:not(.primary, .danger, .mascot-btn, #templates-toggle):hover:enabled, .file:hover { background-color: var(--active); }
+  .primary { border-color: var(--line); }
+  .primary:hover:enabled { background: #5a67d0; }
+  .confirm { border-color: var(--line); }
+  .result.ok, .result.stopped { box-shadow: none; background: var(--field); }
+}
 @media (max-width: 340px) {
   body { padding-inline: 8px; }
   section { padding: 12px; }
