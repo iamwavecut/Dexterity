@@ -16,9 +16,9 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   const preview = 'dist/extension-firefox';
   build('--target', 'firefox');
   const ff = manifest(preview);
-  assert.deepEqual(ff.permissions, ['storage', 'unlimitedStorage']);
+  assert.deepEqual(ff.permissions, ['storage', 'unlimitedStorage', 'activeTab', 'scripting']);
   assert.equal(ff.host_permissions, undefined);
-  for (const file of [ff.sidebar_action.default_panel, ...ff.background.scripts, 'engine.js', 'runtime/model.js']) {
+  for (const file of [ff.sidebar_action.default_panel, ...ff.background.scripts, 'engine.js', 'session.js', 'firefox.js', 'firefox-input.js', 'runtime/model.js']) {
     assert.ok(existsSync(join(root, preview, file)));
   }
   assert.equal(existsSync(join(root, preview, 'assets/tokenizer.json')), false);
@@ -36,7 +36,7 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   assert.ok(existsSync(join(root, 'custom/assets/tokenizer.json')));
 });
 
-test('Firefox opens the sidebar and unsupported starts leave the controller idle', async t => {
+test('Firefox opens the sidebar and cannot start the Chromium CDP controller', async t => {
   let click, opened = false;
   const event = { addListener() {} };
   globalThis.browser = {

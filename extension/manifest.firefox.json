@@ -2,14 +2,14 @@
   "manifest_version": 3,
   "name": "Dexterity (Firefox experimental)",
   "version": "0.1.1",
-  "description": "Prepare commands and load Dexter-1 on WebGPU in the Firefox sidebar. Tab control is unavailable.",
+  "description": "Control the active tab from the Firefox sidebar. Dexter-1 runs locally on WebGPU.",
   "browser_specific_settings": {
     "gecko": {
       "id": "dexterity@iamwavecut.github.io",
       "strict_min_version": "128.0"
     }
   },
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": ["storage", "unlimitedStorage", "activeTab", "scripting"],
   "background": { "scripts": ["background.js"], "type": "module" },
   "sidebar_action": {
     "open_at_install": false,

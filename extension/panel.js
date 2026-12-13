@@ -9,6 +9,7 @@ import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loa
 import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const sidebar = !!api.runtime.getManifest().sidebar_action;
+let firefoxRun = null;
 let localEngine = null; // Firefox keeps the model alive while the sidebar is open.
 
 const GESTURES = ['up', 'hold', 'click', 'double click', 'right click', 'scroll up', 'scroll down'];
@@ -29,7 +30,7 @@ $('model-link').onclick = () => {
   showTab('settings');
   $('tab-settings').focus();
 };
-const tabs = sidebar ? ['run', 'settings'] : ['run', 'history', 'settings'];
+const tabs = ['run', 'history', 'settings'];
 function showTab(name) {
   for (const t of tabs) {
     const on = t === name;
@@ -217,12 +218,12 @@ function updateControls() {
   $('unload').hidden = !loaded;
   $('unload').disabled = $('file').disabled = $('download').disabled = locked;
   $('load').disabled = $('delete').disabled = $('delete-yes').disabled = locked || !hasWeights;
-  $('start').disabled = sidebar || (!running && locked);
+  $('start').disabled = !running && locked;
   if (locked) $('delete-confirm').hidden = true;
   $('model-note').textContent = running ? 'Stop the run to manage the model.'
     : loaded ? 'Unload frees memory and keeps the file on this device.'
     : !hasWeights ? 'Download or import weights to load the model.'
-    : sidebar ? 'Load the model into this sidebar.' : 'The model loads automatically when you start a run.';
+    : sidebar ? 'Visual commands load the model automatically. Type and Press work without it.' : 'The model loads automatically when you start a run.';
 }
 function lockWeights() {
   changingModel = true;
@@ -460,20 +461,40 @@ function setRunning(on) {
   $('start').classList.toggle('stop', on);
 }
 $('start').onclick = async () => {
-  if (sidebar) return;
-  if (running) { send({ to: 'background', type: 'stop' }); return; }
+  if (running) {
+    if (sidebar) firefoxRun?.abort();
+    else send({ to: 'background', type: 'stop' });
+    return;
+  }
   const lines = linesOf(box.value);
   if (!lines.length) { log('enter a command first'); return; }
   const instructions = lines.map(text => ({ text, endRule: endRuleFor(text, settings.endRule) }));
-  const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+  const [tab] = await api.tabs.query(sidebar ? { active: true, currentWindow: true } : { active: true, lastFocusedWindow: true });
+  if (running || changingModel) return;
   if (!tab) { log('no active tab'); return; }
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
   showPlan(instructions);
   log(`start: ${lines.length > 1 ? `${lines.length} lines` : `"${lines[0]}"`}`);
   const s = settings;
-  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, instruction: lines[0], instructions, endRule: instructions[0].endRule, cursor: s.cursor, theme: s.theme, size: s.size, motion: s.motion, inference: s.inference, lock: s.lock,
-    capture: s.capture, frames: s.frames, maxSeconds: Number(s.maxSeconds) || 30 });
+  const options = { instruction: lines[0], instructions, endRule: instructions[0].endRule, cursor: s.cursor,
+    theme: s.theme, size: s.size, motion: s.motion, inference: s.inference, maxSeconds: Number(s.maxSeconds) || 30 };
+  if (sidebar) {
+    firefoxRun = new AbortController();
+    try {
+      const { runFirefox } = await import('./firefox.js');
+      await runFirefox(tab, options, async () => {
+        if (!loaded && !hasWeights) throw new Error('Download or import the model in Settings first.');
+        if (!loaded && !await loadModel()) throw new Error($('model-error').textContent);
+        return localEngine;
+      }, onPanelMessage, firefoxRun.signal);
+    } catch (e) {
+      onPanelMessage({ to: 'panel', type: 'ended', reason: e.message, failed: true });
+    } finally { firefoxRun = null; }
+    return;
+  }
+  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, ...options, lock: s.lock,
+    capture: s.capture, frames: s.frames });
   if (!answer?.ok) { log(`start failed: ${answer?.error}`); setRunning(false); markPlan(0, 'failed'); }
 };
 
@@ -572,11 +593,7 @@ api.storage.onChanged.addListener(async (changes, area) => {
   if (sidebar) {
     setLoaded(false);
     $('sidebar-note').hidden = false;
-    $('tab-run').querySelector('span').textContent = 'Commands';
-    $('tab-history').hidden = true;
-    $('start').disabled = true;
-    $('start').textContent = 'Tab control unavailable';
-    for (const section of document.querySelectorAll('[data-agent]')) section.hidden = true;
+    for (const section of document.querySelectorAll('[data-chromium]')) section.hidden = true;
     $('model-source-label').textContent = 'Download or import weights';
     $('model-source').open = !(await weightsInfo());
     return showApp();

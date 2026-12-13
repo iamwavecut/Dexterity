@@ -1,6 +1,6 @@
 # Dexterity
 
-Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally on WebGPU. The Chrome extension watches the tab and moves the mouse. The [Firefox sidebar](#firefox-sidebar-for-developers) can load the model and save commands. Frames and weights stay on the machine.
+Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally on WebGPU. The Chrome extension watches the tab and moves the mouse. The [Firefox sidebar](#firefox-sidebar-for-developers) can control the active page with simulated input. Frames and weights stay on the machine.
 
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
@@ -69,9 +69,9 @@ The model does one concrete action per instruction best, so a task is a list of 
 | `Wait 2 s` | Pauses, so that the page can load before the next line. From 1.5 s on, the Dexterity mouse stands up as the mascot and waits. |
 | `Dance`, `Dance floss`, `Dance the carlton for 5 s` | The mascot dances for 3 s, or as long as the line says: floss, bee's knees, cha-cha, carlton, hype, dab, horse, banana, take the L. Without a name it picks one. |
 
-The keys go through the debugger (`Input.dispatchKeyEvent`), so the page gets trusted events and the browser inserts the text itself; a `KeyboardEvent` made by a script inserts nothing. Click a field first, for example with a model line "Click the "Search" box".
+In Chromium, keys go through the debugger (`Input.dispatchKeyEvent`), so the page gets trusted events and the browser inserts the text itself; a `KeyboardEvent` made by a script inserts nothing. Click a field first, for example with a model line "Click the "Search" box".
 
-During a run the tab's edges are tinted and the page ignores your mouse and keyboard; the side panel's Stop button ends the run. The tip of the Dexterity mouse's nose is the pointer. The nose points where it goes and stays so when it stops, and the tail keeps the shape of the path it came by. On a press its eyes open wide and its whiskers come out; on the release the whiskers fly apart in a ring. Its eyes follow your pointer when the tab is not locked. Pick its colour and size in Settings. When a run ends well the mouse stands up and dances (the first win is a dab); when it fails, it facepalms. The same mascot lives in the side panel: it waves when the panel opens, thinks while the model works, types with the Type lines, dances during the download and falls asleep after two idle minutes; click it for a dance. While a run goes on, the toolbar icon blinks. Before a frame goes to the model, the extension removes the tint and draws the standard arrow at the pointer, as the Dexter client's frames show the system cursor. The mouse is larger than the arrow, so the model sees it beside the arrow; on the 16 test tasks this changed no hit and no step count.
+In Chromium, when tab lock is on, the tab's edges are tinted and the page ignores your mouse and keyboard; the side panel's Stop button ends the run. The tip of the Dexterity mouse's nose is the pointer. The nose points where it goes and stays so when it stops, and the tail keeps the shape of the path it came by. On a press its eyes open wide and its whiskers come out; on the release the whiskers fly apart in a ring. Its eyes follow your pointer when the tab is not locked. Pick its colour and size in Settings. When a run ends well the mouse stands up and dances (the first win is a dab); when it fails, it facepalms. The same mascot lives in the side panel: it waves when the panel opens, thinks while the model works, types with the Type lines, dances during the download and falls asleep after two idle minutes; click it for a dance. While a run goes on, the toolbar icon blinks. Before a frame goes to the model, the extension removes the tint and draws the standard arrow at the pointer, as the Dexter client's frames show the system cursor. The mouse is larger than the arrow, so the model sees it beside the arrow; on the 16 test tasks this changed no hit and no step count.
 
 Motion is "Smooth" by default. The model's actions are rows of 33 ms; in real time the four rows of a step move the pointer in 133 ms, however far it goes, and the mouse jumps. In smooth mode the extension slows its frame clock while the mouse travels: each row of a step that moves takes about 210 ms on an M2 Max (the time follows the step time), the mouse glides through the rows' points, and a click lands when the mouse arrives. Idle and in-place rows keep 33 ms. The model gets the same input as in real time: the history keeps the 30 Hz times of the rows, and each frame is captured when the mouse is still at the pointer. "Real time" runs the rows at 30 Hz, as the Dexter client does.
 
@@ -79,7 +79,7 @@ Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 
 
 ## Firefox sidebar for developers
 
-The experimental Firefox build shares the background script and WebGPU runtime with Chrome. It requests `storage` and `unlimitedStorage` to keep scenarios and weights locally. Firefox lacks the debugger API that Dexterity uses for trusted input. The sidebar cannot capture or control tabs. [Issue #7](https://github.com/iamwavecut/Dexterity/issues/7) tracks that work.
+The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
 
 To load Dexter-1, run the tokenizer export in [Run it](#run-it) before you build. The build includes `.cache/web/tokenizer.json` if present. You can edit and save commands without it.
 
@@ -89,10 +89,15 @@ node tools/build_extension.mjs --target firefox
 
 1. In Firefox, open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on** and select `dist/extension-firefox/manifest.json`.
-3. Click the Dexterity toolbar button to open the sidebar.
-4. In **Settings**, choose a local weights file or download the weights. Keep the sidebar open while the model loads. A WebGPU adapter is required.
+3. Open a regular web page. Click the Dexterity toolbar button on that tab.
+4. For visual commands, download or import weights in **Settings → Model**. You need WebGPU. A list made entirely of `Type`, `Press`, `Scroll`, pixel drags, `Wait` and `Dance` works without weights or screenshots.
+5. Enter commands in **Run** and select **Start on this tab**. Keep the sidebar open and the target tab active. Select **Stop** to cancel. A tab switch or a new document ends the run.
 
-Select **Unload model** or close the sidebar to release the model. To use the stored weights again, select **Load model** in **Settings**.
+Select **Unload model** or close the sidebar to release the model. The next visual command loads the saved weights automatically.
+
+Firefox restrictions apply. A site can reject simulated clicks and keys. Browser shortcuts, protected pages, embedded frames and native drag and drop are unsupported. Rich text editors and custom controls vary by site. Check the result on the page.
+
+Run `node bench/firefox-test.mjs --model` to test the sidebar with a temporary profile and the local login scene. Set `FIREFOX` to the browser executable if needed. The test uses Marionette to install the unsigned build and invoke its toolbar action. The extension sends all page input.
 
 The Chrome build still goes to `dist/extension`. For either target, you can pass an output directory before `--target`. The build replaces the contents of that directory.
 

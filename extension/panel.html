@@ -40,7 +40,6 @@
 </section>
 
 <div id="app" hidden>
-  <p id="sidebar-note" class="hint" hidden>Edit commands here. Use Settings to load the model. Tab control is unavailable in Firefox. <a href="https://github.com/iamwavecut/Dexterity/issues/7" target="_blank" rel="noopener">Firefox support</a></p>
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="tab-run" aria-controls="run" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5 18 12 7 19.5Z"/></svg><span>Run</span></button>
     <button role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5 M3.5 10a9 9 0 1 1 2 8 M12 7v5l3 2"/></svg><span>History</span></button>
@@ -61,9 +60,10 @@
       <p class="hint">One action per line. Use the names you see in the tab.</p>
       <div class="row"><input id="scenario-name" type="text" spellcheck="false" placeholder="Scenario name" aria-label="Scenario name"><button id="save">Save</button><button id="forget" class="danger-quiet" hidden>Delete</button></div>
       <ol id="plan" hidden></ol>
+      <p id="sidebar-note" class="hint" hidden>Click the Dexterity toolbar button on the target tab first. Keep the tab active. Some sites ignore simulated input.</p>
       <button id="start" class="primary">Start on this tab</button>
     </section>
-    <section data-agent>
+    <section>
       <h2>Activity</h2>
       <dl class="stats">
         <dt>Steps</dt><dd id="s-steps">–</dd>
@@ -105,8 +105,8 @@
         <span id="delete-q">Delete the model from this computer? You can download it again.</span>
         <div class="row"><button id="delete-yes" type="button" class="danger">Delete</button><button id="delete-no" type="button">Keep</button></div>
       </div>
-      <label class="field" data-agent>Inference <select id="inference"><option value="full">Full detail</option><option value="fast">Fast (experimental)</option></select></label>
-      <p class="hint" data-agent>Use Full detail for small controls. Fast uses a smaller image and checks distant clicks with a second crop.</p>
+      <label class="field">Inference <select id="inference"><option value="full">Full detail</option><option value="fast">Fast (experimental)</option></select></label>
+      <p class="hint">Use Full detail for small controls. Fast uses a smaller image and checks distant clicks with a second crop.</p>
       <details class="other" id="model-source">
         <summary id="model-source-label">Replace the weights</summary>
         <div class="row"><input id="url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="download" type="button">Download</button></div>
@@ -128,21 +128,21 @@
       <label class="field">Cursor <select id="cursor"><option value="dexter">Dexterity mouse</option><option value="arrow">Standard arrow</option><option value="hidden">Hidden</option></select></label>
       <label class="field" id="motion-field">Motion <select id="motion"><option value="smooth">Smooth glide</option><option value="real">Real time</option></select></label>
     </section>
-    <section data-agent>
+    <section>
       <h2>Run</h2>
       <div class="grid">
         <label>Each line ends <select id="endRule"><option value="release">At first click</option><option value="status">When model reports done</option></select></label>
         <label>Limit per line, s <input id="maxSeconds" type="number" min="5" max="600"></label>
-        <label class="wide check"><input id="lock" type="checkbox"> Lock the tab: tint its edges and ignore my input</label>
-        <label>Capture <select id="capture"><option value="tab">Tab video</option><option value="cdp">Screencast</option></select></label>
-        <label>Screencast frames <select id="frames"><option value="jpeg50">JPEG q50</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>
+        <label data-chromium class="wide check"><input id="lock" type="checkbox"> Lock the tab: tint its edges and ignore my input</label>
+        <label data-chromium>Capture <select id="capture"><option value="tab">Tab video</option><option value="cdp">Screencast</option></select></label>
+        <label data-chromium>Screencast frames <select id="frames"><option value="jpeg50">JPEG q50</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>
       </div>
     </section>
-    <section data-agent>
+    <section>
       <h2>Data</h2>
       <label class="check"><input id="keepHistory" type="checkbox"> Keep a history of runs on this computer</label>
-      <label class="check"><input id="sync" type="checkbox"> Sync settings, saved commands and history with my Google account</label>
-      <p class="hint">Sync uses Chrome sync: it works when you are signed in to Chrome with sync on. It keeps the newest 60 runs.</p>
+      <label data-chromium class="check"><input id="sync" type="checkbox"> Sync settings, saved commands and history with my Google account</label>
+      <p data-chromium class="hint">Sync uses Chrome sync: it works when you are signed in to Chrome with sync on. It keeps the newest 60 runs.</p>
     </section>
   </div>
 </div>
