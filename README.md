@@ -5,12 +5,12 @@ Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
 
-Research prototype. The 0.2.0 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. Full detail remains the default. In the latest source test on an M2 Max, the median extension step took 122 ms in Fast and 389 ms in Full detail. Each mode hit 15 of 16 targets and missed a different one. Full detail timing varied between runs. See the [measurements and limitations](research/inference.md) for the source and earlier builds.
+Research prototype. The 0.2.1 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. Full detail remains the default. In an earlier source test on an M2 Max, the median extension step took 122 ms in Fast and 389 ms in Full detail. Each mode hit 15 of 16 targets and missed a different one. Full detail timing varied between runs. See the [measurements and limitations](research/inference.md) for the source and earlier builds.
 
 ## Install
 
 - [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) · [Firefox installation](https://iamwavecut.github.io/Dexterity/#firefox). Store versions can differ from the latest ZIP.
-- Download [dexterity-0.2.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.2.0.zip) (2.8 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
+- Download [dexterity-0.2.1.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.2.1.zip) (2.8 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
   1. Open `chrome://extensions` and turn on Developer mode.
   2. Drag the ZIP onto that page. Chrome unpacks it and adds Dexterity.
 
@@ -85,7 +85,7 @@ Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 
 
 ## Firefox sidebar for developers
 
-Download the [Firefox 0.2.0 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.2.0.zip) for a temporary install in Firefox 140+ on desktop. The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
+Download the [Firefox 0.2.1 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.2.1.zip) for a temporary install in Firefox 140+ on desktop. The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
 
 To build from source, export the tokenizer before you package the extension. The Firefox build copies the JavaScript unchanged and splits the vocabulary and merge rules into two JSON files. You can omit the tokenizer for explicit commands only.
 
@@ -113,6 +113,8 @@ The Chrome build still goes to `dist/extension`. For either target, you can pass
 ## Test it
 
 `EXTRA_FLAGS=--force-device-scale-factor=2 node bench/extension-test.mjs --canvas 2 --capture cdp --frames png` tests six clicks on one WebGL canvas. The number rotates the targets. The test checks the actual hit and model steps for each line. Add `--small` for 28 px rows.
+
+In 0.2.1, Full detail can inspect a region again at native resolution when a new instruction predicts a click near the previous target on a downscaled frame. This costs one extra inference step when triggered. On the small WebGL test with rotations 1, 3 and 0, the model hit 17 of 18 targets with this check and 15 of 18 without it. It still clicked Inventory instead of World Map once. This test measures clicks on a synthetic canvas. It does not predict accuracy on other pages.
 
 `node bench/extension-test.mjs` runs the built extension in Chrome for Testing (`CFT=<binary>`): 16 tasks on synthetic scenes by default, or `--cb all` for the component demos on their live ComponentBench v2 pages, where a task passes when the page shows its "Task completed" banner. On an Apple M2 Max, with the 3-bit weights and smooth motion, 15 of the 16 scene tasks hit their target. With the release prompts, 1 of the 5 component demos passes. With lines in the planner's style (a column name for a date, pixel drags for the lists and for a slider correction), 4 of 5 pass, as in the [site's recording](https://iamwavecut.github.io/Dexterity/#how); the context menu does not.
 

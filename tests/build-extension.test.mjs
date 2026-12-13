@@ -67,3 +67,32 @@ test('Firefox opens the sidebar and cannot start the Chromium CDP controller', a
     assert.equal(globalThis.dexterity.run, null);
   }
 });
+
+test('smooth motion queues the mouse release before the next line starts typing', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dexterity-session-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(new URL('../extension', import.meta.url), root, { recursive: true });
+  cpSync(new URL('../runtime/src', import.meta.url), join(root, 'runtime'), { recursive: true });
+  const { Session } = await import(pathToFileURL(join(root, 'session.js')));
+  const events = [];
+  const session = new Session({
+    width: 800, height: 600, start: [400, 300], motion: 'smooth', cursor: 'dexter', capture: 'cdp',
+    instructions: [{ text: 'Click the field', endRule: 'release' }, { text: 'Type "abc"', endRule: 'release' }],
+  }, null, msg => {
+    if (msg.type === 'mouse') events.push(msg.command.left ? 'down' : 'up');
+    if (msg.type === 'keys') events.push('type');
+    return Promise.resolve({ ok: true });
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  session.running = true;
+  session.meter = { ticks: 0 };
+  session.clock = [{ frame: 0, at: performance.now(), tick: 1000 / 30 }];
+  session.player.takeStep([[0.5, 0.5, 1, 0, 0], [0.5, 0.5, 0, 0, 0]], 0);
+  session.playFrame(0);
+  t.mock.timers.tick(33);
+  session.playFrame(1);
+  assert.deepEqual(events, ['down']);
+  t.mock.timers.tick(100);
+  assert.deepEqual(events, ['down', 'up', 'type']);
+  session.running = false;
+});

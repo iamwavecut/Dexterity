@@ -26,7 +26,7 @@
 
 import { RunMeter } from './performance.js';
 import { scriptLine } from './lines.js';
-import { needsClickCheck, confirmClick, StepGesture } from './runtime/heads.js';
+import { needsClickCheck, confirmClick, StepGesture, TaskStatus } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { readStep } from './runtime/step.js';
@@ -579,15 +579,16 @@ export class Session {
       this.rests.push({ from: at + GLIDE_PIN_MS + LAND_MS, to: Infinity });
       this.post({ to: 'background', type: 'path', cut: at });
     }
-    // In Firefox the next line may type into the field this click will focus.
-    const last = this.index === this.instructions.length - 1 || /impossible/.test(reason);
-    if (this.timers.size && (last || this.opts.capture === 'snapshot')) { this.closing = reason; return; }
+    // Smooth motion posts the release at the waypoint. Queue it before
+    // starting another line, including clicks followed immediately by typing.
+    if (this.timers.size) { this.closing = reason; return; }
     this.advance(reason);
   }
 
   advance(reason) {
     if (this.index === this.instructions.length - 1 || /impossible/.test(reason)) return this.end(reason);
     this.log(`instruction ${this.index + 1} of ${this.instructions.length}: ${reason}`);
+    this.previousClick = reason.startsWith('clicked') && !this.scripted ? this.current.text : null;
     this.index++;
     // A previous click can bias a new instruction toward the same spot.
     // Start its visual history at the current pointer, keeping the live stream.
@@ -662,13 +663,50 @@ export class Session {
     // after a switch of instruction the step for the one before may still run: the model's buffers
     // take one step at a time, so the request goes out at a later frame
     if (this.inflight) { this.player.requestDropped(); return; }
-    const job = { w: this.history.window(), since: performance.now() };
+    const checkRepeat = this.history.length === 1 && this.previousClick && this.previousClick !== this.current.text;
+    const job = { w: this.history.window(), since: performance.now(), checkRepeat };
     if (this.waiting) { this.stats.dirtyNewest++; const old = this.waiting; this.waiting = null; this.launch(old); }
     if (!job.w.newestFrame.clean) { this.waiting = job; return; }
     this.launch(job);
   }
 
-  launch({ w, since }) {
+  // A new instruction can snap to the previous click on a downscaled frame.
+  // Inspect the same pixels at 1:1, keeping the image grids and model buffers.
+  async refineRepeat(entry, args, read) {
+    const { plan, pixels } = entry;
+    const [height, width] = pixels.frameSize;
+    const [x, y, left, right] = args.states.at(-1);
+    if (left || right || read.gesture !== StepGesture.CLICK || read.done === TaskStatus.IMPOSSIBLE ||
+        width < args.profile.crop || height < args.profile.crop ||
+        width * 1.5 > this.width || height * 1.5 > this.height ||
+        Math.hypot((read.pointer[0] - x) * this.width, (read.pointer[1] - y) * this.height) >= 20) return read;
+
+    const ox = Math.min(this.width - width, Math.max(0, Math.round(x * this.width - width / 2)));
+    const oy = Math.min(this.height - height, Math.max(0, Math.round(y * this.height - height / 2)));
+    // On the first observation History repeats one frame and one pointer state.
+    const states = args.states.map(([u, v, ...buttons]) => [(u * this.width - ox) / width, (v * this.height - oy) / height, ...buttons]);
+    const local = this.eng.builder.build({ ...args, width, height, states });
+    if (entry.layout !== local.key && !plan.reshape(local.shape)) return read;
+    entry.layout = local.key;
+    const tile = entry.tile ??= new GpuPixels(this.eng.gpu, width, height, plan.v.patches, args.profile, plan.v.S);
+    tile.setFovea(local.foveaOrigin);
+    plan.write(local.inputs);
+    const result = await plan.run([{ encode: enc => {
+      for (const texture of [tile.earlier, tile.newest]) {
+        enc.copyTextureToTexture({ texture: pixels.newest, origin: [ox, oy] }, { texture }, [width, height]);
+      }
+      tile.encode(enc);
+    } }]);
+    const zoom = readStep(result, local.readout);
+    if (zoom.gesture !== read.gesture || zoom.done === TaskStatus.IMPOSSIBLE) return read;
+    const px = ox + zoom.pointer[0] * width, py = oy + zoom.pointer[1] * height;
+    if (Math.hypot(px - x * this.width, py - y * this.height) > args.profile.crop) return read;
+    const pointer = [px / this.width, py / this.height];
+    // Only the position can change. Keep the original gesture and task status.
+    return { ...read, pointer, rows: read.rows.map(row => [...pointer, ...row.slice(2)]) };
+  }
+
+  launch({ w, since, checkRepeat }) {
     if (!this.running) return;
     const deferMs = Math.round(performance.now() - since);
     this.stats.deferMs.push(deferMs);
@@ -701,6 +739,10 @@ export class Session {
     const infer = async () => {
       const out = await plan.run([copy]);
       const read = readStep(out, step.readout);
+      if (checkRepeat && profile === PROFILES.full && this.running && this.index === index) {
+        const adjusted = await this.refineRepeat(entry, args, read);
+        return { read: adjusted, out, refined: adjusted !== read };
+      }
       if (profile !== PROFILES.fast || !needsClickCheck(read, step.readout.leftHeld) ||
           !this.running || this.index !== index) return { read, out };
 
