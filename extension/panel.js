@@ -25,6 +25,10 @@ function log(text) {
 }
 
 // ---------- Tabs ----------
+$('model-link').onclick = () => {
+  showTab('settings');
+  $('tab-settings').focus();
+};
 const tabs = sidebar ? ['run', 'settings'] : ['run', 'history', 'settings'];
 function showTab(name) {
   for (const t of tabs) {
@@ -184,7 +188,7 @@ async function showOnboarding() {
   $('ob-base').href = MODEL.base;
   $('ob-url').value = $('ob-url').value || MODEL.url;
   $('ob-download').textContent = `Download the model (${mb(MODEL.bytes)})`;
-  $('hd-mascot-btn').hidden = true;
+  $('hd-mascot-btn').hidden = $('model-link').hidden = true;
   if (!mascots.ob) addMascot('ob', $('ob-mouse'), 7.4, 66, 106, base);
   mood('wait'); react('hello', HELLO_MS);
   const dev = await checkDevice();
@@ -197,7 +201,7 @@ async function showOnboarding() {
   else check('ob-disk', 'ok', part ? `Storage: ready; ${mb(part)} of an earlier download will be kept.` : 'Storage: ready.');
   if (!dev.ok || !room) mood('facepalm');
 }
-function showApp() { $('onboarding').hidden = true; $('app').hidden = false; $('hd-mascot-btn').hidden = false; }
+function showApp() { $('onboarding').hidden = true; $('app').hidden = false; $('hd-mascot-btn').hidden = $('model-link').hidden = false; }
 function danceWhileDownloading(on) {
   clearInterval(dancing); dancing = 0;
   if (!on) { mood('wait'); return; }
@@ -205,9 +209,25 @@ function danceWhileDownloading(on) {
   next(); dancing = setInterval(next, 4000);
 }
 
+let changingModel = false, hasWeights = false;
+function updateControls() {
+  const locked = changingModel || !!busy || running;
+  $('model-link').classList.toggle('ready', loaded);
+  $('load').hidden = loaded;
+  $('unload').hidden = !loaded;
+  $('unload').disabled = $('file').disabled = $('download').disabled = locked;
+  $('load').disabled = $('delete').disabled = $('delete-yes').disabled = locked || !hasWeights;
+  $('start').disabled = sidebar || (!running && locked);
+  if (locked) $('delete-confirm').hidden = true;
+  $('model-note').textContent = running ? 'Stop the run to manage the model.'
+    : loaded ? 'Unload frees memory and keeps the file on this device.'
+    : !hasWeights ? 'Download or import weights to load the model.'
+    : sidebar ? 'Load the model into this sidebar.' : 'The model loads automatically when you start a run.';
+}
 function lockWeights() {
-  $('delete-confirm').hidden = $('model-error').hidden = true;
-  $('load').disabled = $('delete').disabled = $('file').disabled = $('download').disabled = true;
+  changingModel = true;
+  $('model-error').hidden = true;
+  updateControls();
 }
 function modelError(message) {
   log(message);
@@ -216,7 +236,7 @@ function modelError(message) {
 }
 
 async function getWeights(source, strict) {
-  if (busy) return;
+  if (busy || changingModel || running) return;
   const onboarding = !$('onboarding').hidden;
   const bar = onboarding ? $('ob-progress').querySelector('progress') : $('progress');
   const status = onboarding ? $('ob-status') : null;
@@ -237,11 +257,7 @@ async function getWeights(source, strict) {
     log(`stored ${mb(got.bytes)}${got.verified ? ', SHA-256 checked' : ''}`);
     danceWhileDownloading(false);
     if (got.verified) react('dab', 2400);
-    if (sidebar) {
-      localEngine?.gpu.device.destroy();
-      localEngine = null;
-      loaded = false;
-    }
+    if (loaded) await releaseEngine();
     showApp();
     await loadModel();
   } catch (e) {
@@ -250,7 +266,7 @@ async function getWeights(source, strict) {
     danceWhileDownloading(false);
     if (e.name !== 'AbortError') react('facepalm', REACT_MS);
   } finally {
-    busy = null;
+    busy = null; changingModel = false; updateControls();
     if (onboarding) { $('ob-progress').hidden = true; $('ob-download').hidden = false; } else bar.hidden = true;
   }
 }
@@ -263,15 +279,16 @@ $('file').onchange = () => { const f = $('file').files[0]; if (f) getWeights(f, 
 
 async function weightsInfo() {
   const w = await stored();
-  $('file').disabled = $('download').disabled = false;
-  $('weights').textContent = w ? `${MODEL.name}: ${mb(w.bytes)}, stored ${new Date(w.at).toLocaleString()}${loaded ? ', loaded' : ''}` : 'No weights stored.';
-  $('load').disabled = !w || loaded; $('load').textContent = loaded ? 'Loaded' : 'Load model'; $('delete').disabled = !w;
+  hasWeights = !!w;
+  $('weights').textContent = w ? `${MODEL.name} · ${mb(w.bytes)} on disk` : 'No weights stored.';
+  $('weights').title = w ? `Stored ${new Date(w.at).toLocaleString()}` : '';
+  updateControls();
   return w;
 }
 
 async function loadModel() {
   lockWeights();
-  $('engine').textContent = 'loading…';
+  $('engine').textContent = 'Loading…';
   mood('think');
   try {
     if (sidebar) {
@@ -282,14 +299,17 @@ async function loadModel() {
       if (!ready?.ok) throw new Error(ready?.error || 'No offscreen document');
       const answer = await send({ to: 'offscreen', type: 'load' });
       if (!answer?.ok) throw new Error(answer?.error || 'The engine did not respond');
+      // An existing offscreen engine answers without another loaded event.
+      if (!loaded) setLoaded(true);
     }
     return true;
   } catch (e) {
-    $('engine').textContent = 'load failed';
+    $('engine').textContent = 'Load failed';
     modelError(`Load failed. ${e.message || e}`);
     mood('wait'); react('facepalm', REACT_MS);
     return false;
   } finally {
+    changingModel = false;
     await weightsInfo();
   }
 }
@@ -297,27 +317,56 @@ $('load').onclick = loadModel;
 
 $('delete').onclick = () => { $('delete-confirm').hidden = false; $('delete-no').focus(); };
 $('delete-no').onclick = () => { $('delete-confirm').hidden = true; };
-$('delete-yes').onclick = async () => {
-  if (running) { log('stop the run first'); return; }
+function setLoaded(on) {
+  loaded = on;
+  $('engine').textContent = on ? 'Model ready' : 'Not loaded';
+  $('engine').title = '';
+  updateControls();
+}
+
+async function releaseEngine() {
   if (sidebar) {
     localEngine?.gpu.device.destroy();
     localEngine = null;
   } else {
-    await send({ to: 'background', type: 'ensure-offscreen' }).catch(() => {});
-    const answer = await send({ to: 'offscreen', type: 'unload' }).catch(() => null);
-    if (answer && !answer.ok) { log(`delete: ${answer.error}`); return; }
+    const ready = await send({ to: 'background', type: 'ensure-offscreen' });
+    if (!ready?.ok) throw new Error(ready?.error || 'No offscreen document');
+    const answer = await send({ to: 'offscreen', type: 'unload' });
+    if (!answer?.ok) throw new Error(answer?.error || 'The engine did not respond');
   }
-  await remove();
-  $('model-error').hidden = true;
-  loaded = false; $('engine').textContent = 'model not loaded';
-  $('delete-confirm').hidden = true;
-  log('model deleted');
-  await weightsInfo();
-  if (!sidebar) showOnboarding();
-};
+  setLoaded(false);
+}
+
+async function unloadModel(deleteFile) {
+  if (running || changingModel || busy) return;
+  lockWeights();
+  try {
+    await releaseEngine();
+    if (deleteFile) {
+      await remove();
+      log('model deleted');
+      if (!sidebar) await showOnboarding();
+      else $('model-source').open = true;
+    } else log('model unloaded, weights kept on disk');
+  } catch (e) {
+    modelError(`${deleteFile ? 'Delete' : 'Unload'} failed. ${e.message || e}`);
+  } finally {
+    changingModel = false;
+    await weightsInfo();
+    if (!loaded && !deleteFile) $('load').focus();
+  }
+}
+$('unload').onclick = () => unloadModel(false);
+$('delete-yes').onclick = () => unloadModel(true);
 
 // ---------- Commands ----------
 const box = $('instruction');
+function toggleTemplates(show) {
+  $('templates').hidden = !show;
+  $('templates-toggle').setAttribute('aria-expanded', String(show));
+  $('templates-toggle').textContent = show ? 'Close' : '+ Insert action';
+}
+$('templates-toggle').onclick = () => toggleTemplates($('templates').hidden);
 const saveText = () => api.storage.local.set({ instruction: box.value });
 box.addEventListener('change', saveText);
 // replace the selection (keeps the textarea's undo history), then select the first "…" after it
@@ -333,6 +382,7 @@ for (const t of TEMPLATES) {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = t.label; b.title = t.text;
   b.onclick = () => {
+    toggleTemplates(false);
     // a template becomes a line of its own, after the line with the caret
     const v = box.value, end = v.indexOf('\n', box.selectionEnd);
     const at = end < 0 ? v.length : end;
@@ -404,6 +454,7 @@ function markPlan(index, state) {
 
 function setRunning(on) {
   running = on;
+  updateControls();
   if (on) mood('think');
   $('start').textContent = on ? 'Stop' : 'Start on this tab';
   $('start').classList.toggle('stop', on);
@@ -467,15 +518,18 @@ function onPanelMessage(msg) {
       $('engine').textContent = msg.stage === 'read' ? `reading ${mb(msg.bytes)}…` : `${msg.stage === 'decode' ? 'decoding' : 'uploading'} ${msg.done}/${msg.total}`;
       break;
     case 'loaded':
-      loaded = true;
+      setLoaded(true);
       mood('wait'); react('hello', HELLO_MS);
-      $('engine').textContent = `ready · ${msg.half ? 'f16' : 'f32'} · ${msg.ms} ms`;
+      $('engine').title = `ready · ${msg.half ? 'f16' : 'f32'} · ${msg.ms} ms`;
       log(`model loaded in ${msg.ms} ms, GPU ${msg.gpuMB} MB${msg.adapter ? `, ${msg.adapter}` : ''}`);
       weightsInfo();
       break;
+    case 'unloaded':
+      if (!sidebar) setLoaded(false);
+      break;
     case 'step':
       $('s-steps').textContent = msg.n;
-      $('s-ms').textContent = `${msg.ms} (median ${msg.medianMs}, host ${msg.hostMs})`;
+      $('s-ms').textContent = `${msg.ms} ms (median ${msg.medianMs}, host ${msg.hostMs})`;
       $('s-gesture').textContent = `${GESTURES[msg.gesture] ?? msg.gesture} → (${msg.pointer.join(', ')})${msg.usedFovea ? ' fovea' : ''}`;
       $('s-status').textContent = `in progress ${msg.status[0]}, done ${msg.status[1]}, impossible ${msg.status[2]}`;
       break;
@@ -516,21 +570,19 @@ api.storage.onChanged.addListener(async (changes, area) => {
   if (text != null) box.value = text;
   $('url').value = MODEL.url;
   if (sidebar) {
-    $('engine').textContent = 'Firefox experimental';
+    setLoaded(false);
     $('sidebar-note').hidden = false;
-    $('tab-run').textContent = 'Commands';
+    $('tab-run').querySelector('span').textContent = 'Commands';
     $('tab-history').hidden = true;
     $('start').disabled = true;
     $('start').textContent = 'Tab control unavailable';
     for (const section of document.querySelectorAll('[data-agent]')) section.hidden = true;
     $('model-source-label').textContent = 'Download or import weights';
     $('model-source').open = !(await weightsInfo());
-    $('model-note').hidden = false;
     return showApp();
   }
   const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);
-  loaded = !!status?.loaded;
-  if (loaded) $('engine').textContent = 'ready';
+  setLoaded(!!status?.loaded);
   if (await weightsInfo()) showApp(); else showOnboarding();
   send({ to: 'background', type: 'state' }).then(s => setRunning(!!s?.running)).catch(() => {});
 })();

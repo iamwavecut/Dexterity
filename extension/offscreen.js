@@ -754,11 +754,14 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'view') { session?.setView(msg); return; }
   if (msg.type === 'stop') { session?.end(msg.reason || 'stopped'); return; }
   if (msg.type === 'status') { reply({ loaded: !!engine, running: !!session }); return; }
-  // the person deleted the weights: free the GPU memory (not during a run)
+  // Release the device and all cached plans. Only the panel can delete the file.
   if (msg.type === 'unload') {
     if (session) { reply({ ok: false, error: 'a run is active' }); return; }
-    try { engine?.gpu.device.destroy(); } catch {}
-    engine = null; loading = null;
+    if (loading) { reply({ ok: false, error: 'The model is loading.' }); return; }
+    try { engine?.gpu.device.destroy(); }
+    catch (e) { reply({ ok: false, error: String(e.message || e) }); return; }
+    engine = null;
+    toPanel('unloaded');
     reply({ ok: true });
     return;
   }

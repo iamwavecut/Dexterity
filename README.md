@@ -54,7 +54,9 @@ node tools/build_extension.mjs
 3. The first time, the panel checks WebGPU and storage and offers the model download from Hugging Face. A download that stops goes on from where it stopped, and the file is checked against its SHA-256. "Other source" takes another address or a local file, such as your own `.cache/model/dexter-tcq3.bin`.
 4. On the Run tab, write one mouse action per line, or pick a scenario, and click "Start on this tab".
 
-The panel has three tabs. Run: commands, scenarios, saved lists, the run's stats and log. History: past runs with their lines and result; "Use these lines" puts them back into the editor. Settings: the mouse (cursor, colour, size, motion), the run (how a line ends, time limit, tab lock, capture), the model (load, delete, replace) and the data. The history stays on the computer by default. With sync on, the settings, saved lists and the newest 60 runs go through `chrome.storage.sync` to the Google account that Chrome syncs with.
+In a source build, select the model status in the header to open **Settings → Model**. **Unload model** releases GPU resources and keeps the weights on disk. Chrome loads them again when you start a run. **Delete model** also removes the file after confirmation.
+
+The panel has three tabs. Run: commands, scenarios, saved lists, the run's stats and log. History: past runs with their lines and result; "Use these lines" puts them back into the editor. Settings: the mouse (cursor, colour, size, motion), the run (how a line ends, time limit, tab lock, capture), the model (load, unload, delete, replace) and the data. The history stays on the computer by default. With sync on, the settings, saved lists and the newest 60 runs go through `chrome.storage.sync` to the Google account that Chrome syncs with.
 
 The model does one concrete action per instruction best, so a task is a list of lines that run in order on one stream. Name the visible thing and where it is: "Click "Cart (2)" in the top right corner" works where "Open the shopping cart" can fail. The panel has a template for each gesture and 17 scenarios, 10 of them from the Dexter-1 demos, and saves your own lists. The 5 component demos link to their live ComponentBench pages. Some lines run without the model, and the panel's templates show them:
 
@@ -90,7 +92,7 @@ node tools/build_extension.mjs --target firefox
 3. Click the Dexterity toolbar button to open the sidebar.
 4. In **Settings**, choose a local weights file or download the weights. Keep the sidebar open while the model loads. A WebGPU adapter is required.
 
-Closing the sidebar releases the model. To use the stored weights again, select **Load model** in **Settings**.
+Select **Unload model** or close the sidebar to release the model. To use the stored weights again, select **Load model** in **Settings**.
 
 The Chrome build still goes to `dist/extension`. For either target, you can pass an output directory before `--target`. The build replaces the contents of that directory.
 
