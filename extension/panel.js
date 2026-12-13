@@ -2,6 +2,7 @@
 // Run (commands: templates, scenarios, saved lists; start/stop; live stats and log), History (past
 // runs, kept by the service worker), Settings (the mouse, the run, the model, the data). The
 // Dexterity mascot (mascot.js) in the header shows what goes on.
+import { showPerformance } from './performance.js';
 import { TEMPLATES, SCENARIOS, endRuleFor, linesOf } from './scenarios.js';
 import { scriptLine } from './lines.js';
 import { DANCES } from './fun.js';
@@ -9,6 +10,10 @@ import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loa
 import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const sidebar = !!api.runtime.getManifest().sidebar_action;
+let engineInfo = null, lastSample = null;
+function renderPerformance() {
+  if (!$('settings').hidden) showPerformance(engineInfo, lastSample, running);
+}
 let firefoxRun = null;
 let localEngine = null; // Firefox keeps the model alive while the sidebar is open.
 
@@ -39,7 +44,7 @@ function showTab(name) {
     $(t).hidden = !on;
   }
   if (name === 'history') renderHistory();
-  if (name === 'settings') previewGlide();
+  if (name === 'settings') { previewGlide(); renderPerformance(); }
 }
 tabs.forEach((t, i) => {
   $(`tab-${t}`).onclick = () => showTab(t);
@@ -320,6 +325,8 @@ $('delete').onclick = () => { $('delete-confirm').hidden = false; $('delete-no')
 $('delete-no').onclick = () => { $('delete-confirm').hidden = true; };
 function setLoaded(on) {
   loaded = on;
+  if (!on) { engineInfo = null; lastSample = null; }
+  renderPerformance();
   $('engine').textContent = on ? 'Model ready' : 'Not loaded';
   $('engine').title = '';
   updateControls();
@@ -455,6 +462,7 @@ function markPlan(index, state) {
 
 function setRunning(on) {
   running = on;
+  renderPerformance();
   updateControls();
   if (on) mood('think');
   $('start').textContent = on ? 'Stop' : 'Start on this tab';
@@ -472,6 +480,7 @@ $('start').onclick = async () => {
   const [tab] = await api.tabs.query(sidebar ? { active: true, currentWindow: true } : { active: true, lastFocusedWindow: true });
   if (running || changingModel) return;
   if (!tab) { log('no active tab'); return; }
+  lastSample = null;
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
   showPlan(instructions);
@@ -531,6 +540,12 @@ $('clear-history').onclick = async () => { await clearHistory(); renderHistory()
 globalThis.events = []; // read by bench/extension-test.mjs
 function onPanelMessage(msg) {
   if (msg.to !== 'panel') return;
+  if (msg.type === 'performance') {
+    lastSample = msg.sample;
+    if (!running && !lastSample?.final) setRunning(true);
+    else renderPerformance();
+    return;
+  }
   globalThis.events.push(msg.type === 'preview' ? { type: 'preview' } : msg);
   if (msg.type === 'model-frames') return;
   switch (msg.type) {
@@ -539,6 +554,8 @@ function onPanelMessage(msg) {
       $('engine').textContent = msg.stage === 'read' ? `reading ${mb(msg.bytes)}…` : `${msg.stage === 'decode' ? 'decoding' : 'uploading'} ${msg.done}/${msg.total}`;
       break;
     case 'loaded':
+      engineInfo = msg;
+      lastSample = null;
       setLoaded(true);
       mood('wait'); react('hello', HELLO_MS);
       $('engine').title = `ready · ${msg.half ? 'f16' : 'f32'} · ${msg.ms} ms`;
@@ -599,6 +616,7 @@ api.storage.onChanged.addListener(async (changes, area) => {
     return showApp();
   }
   const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);
+  engineInfo = status?.info; lastSample = status?.sample;
   setLoaded(!!status?.loaded);
   if (await weightsInfo()) showApp(); else showOnboarding();
   send({ to: 'background', type: 'state' }).then(s => setRunning(!!s?.running)).catch(() => {});

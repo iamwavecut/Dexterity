@@ -37,7 +37,14 @@ export async function createEngine(toPanel) {
       stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
     });
     const engine = { gpu, model, builder, plans: new Map(), loadMs: Math.round(performance.now() - t0), adapter: gpu.adapter.info?.description || gpu.adapter.info?.architecture || '', half: gpu.half };
-    toPanel('loaded', { ms: engine.loadMs, half: gpu.half, adapter: engine.adapter, gpuMB: Math.round(gpu.allocated / 1e6) });
+    // Count the retained weight buffers once. Runtime scratch, frames and driver caches are separate.
+    const { words, scale, lut } = model.embedding;
+    const cpu = new Set([...Object.values(model.host), words, scale, lut].map(v => v.buffer));
+    const gpuBytes = [...new Set(Object.values(model.w))].reduce((n, b) => n + b.size, 0);
+    const cpuBytes = [...cpu].reduce((n, b) => n + b.byteLength, 0);
+    engine.info = { ms: engine.loadMs, half: gpu.half, adapter: engine.adapter,
+      gpuMB: Math.round(gpuBytes / 1e6), cpuMB: Math.round(cpuBytes / 1e6) };
+    toPanel('loaded', engine.info);
     return engine;
   } catch (error) {
     gpu.device.destroy();

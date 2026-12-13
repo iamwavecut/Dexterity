@@ -114,6 +114,34 @@
         <progress id="progress" max="1" value="0" hidden></progress>
       </details>
     </section>
+    <section class="performance" aria-labelledby="perf-title">
+      <div class="perf-heading"><h2 id="perf-title">Performance</h2><span id="perf-state"></span></div>
+      <p class="hint" id="perf-empty">Start a run to see inference activity.</p>
+      <div id="perf-chart" hidden>
+        <div class="perf-heading"><span>Inference busy time</span><strong id="perf-busy"></strong></div>
+        <div class="perf-plot">
+          <div class="perf-axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+          <div id="perf-bars" role="img"></div>
+        </div>
+        <div class="perf-time"><span id="perf-start"></span><span id="perf-end"></span></div>
+        <dl class="perf-values">
+          <div><dt>Control ticks</dt><dd id="perf-tick"></dd></div>
+          <div><dt>Tab capture</dt><dd id="perf-capture"></dd></div>
+          <div><dt>Steps</dt><dd id="perf-rate"></dd></div>
+          <div><dt>Median step</dt><dd id="perf-step"></dd></div>
+        </dl>
+      </div>
+      <dl class="perf-values">
+        <div><dt>GPU weights</dt><dd id="perf-gpu"></dd></div>
+        <div><dt>CPU weights</dt><dd id="perf-cpu"></dd></div>
+      </dl>
+      <p class="hint" id="perf-device"></p>
+      <details class="other">
+        <summary>About these numbers</summary>
+        <p class="hint">Each bar shows the time spent on inference in one second. This includes input preparation and waiting for results. It does not measure total GPU use.</p>
+        <p class="hint">Rates and busy time cover the run so far. The chart keeps the last minute and updates every 5 seconds and at the end. Memory covers model weights only.</p>
+      </details>
+    </section>
     <section>
       <h2>Mouse</h2>
       <div class="mouse-box">

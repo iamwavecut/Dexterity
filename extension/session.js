@@ -24,6 +24,7 @@
 // mouse arrives. At the first row of a travelling step it waits until the next frame (a beat), so
 // the request of the next step gets a frame with the mouse still at the pointer.
 
+import { RunMeter } from './performance.js';
 import { scriptLine } from './lines.js';
 import { needsClickCheck, confirmClick } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
@@ -426,16 +427,26 @@ export class Session {
     if (this.endedReason) return;
     this.running = true;
     this.clock0 = this.since = performance.now();
+    this.meter = new RunMeter(this.clock0);
+    if (this.eng) this.eng.sample = null;
+    this.toPanel('performance', { sample: null });
     this.clock = [{ frame: 0, at: this.clock0, tick: FRAME_MS }]; // the mouse waits for the first step
     this.announce();
     this.script();
     this.loop().catch(e => this.end(`failed: ${e.message || e}`));
   }
 
+  report(now, final) {
+    const sample = this.meter.sample(now, this.source?.count ?? 0, this.steps, median(this.stepTimes), final);
+    if (this.eng) this.eng.sample = sample;
+    this.toPanel('performance', { sample });
+  }
+
   async loop() {
     let last = -1;
     while (this.running) {
       const now = performance.now();
+      if (now >= this.meter.next) this.report(now, false);
       if (!this.closing && now >= this.boundary(last + 1)) {
         let frame = last + 1;
         while (this.boundary(frame + 1) <= now) frame++;
@@ -456,6 +467,7 @@ export class Session {
   }
 
   playFrame(frame) {
+    this.meter.ticks++;
     this.lastFrame = frame;
     // smooth motion: the history counts model frames (1/30 s each), as the model was trained
     const t = this.smooth ? frame / CONTROL_HZ : (performance.now() - this.clock0) / 1000;
@@ -654,6 +666,7 @@ export class Session {
       if (alt) w.earlierFrame = alt; else this.stats.dirtyEarlier++;
     }
     const t0 = performance.now();
+    this.meter.begin(t0);
     const index = this.index;
     const args = { instruction: this.current.text, width: this.width, height: this.height, states: w.states, times: w.times, profile: PROFILES[this.opts.inference] };
     const step = this.eng.builder.build(args);
@@ -690,7 +703,8 @@ export class Session {
     infer().finally(() => { entry.busy = false; }).then(({ read, out, refined, probeHit }) => {
       this.inflight = false;
       if (!this.running) return;
-      const ms = performance.now() - t0;
+      const now = performance.now(), ms = now - t0;
+      this.meter.finish(now);
       this.steps++; this.stepTimes.push(ms);
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });
@@ -732,6 +746,7 @@ export class Session {
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
     if (this.eng && this.smooth && !this.fast) this.eng.tickMs = this.tick;
+    if (this.meter) this.report(performance.now(), true);
     this.source?.close();
     for (const t of this.ring) t.destroy();
     const d = this.stats.deferMs;

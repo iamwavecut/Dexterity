@@ -34,7 +34,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'frame') { session?.source.pushImage(msg.data, msg.mime, msg.time).catch(() => {}); return; }
   if (msg.type === 'view') { session?.setView(msg); return; }
   if (msg.type === 'stop') { session?.end(msg.reason || 'stopped'); return; }
-  if (msg.type === 'status') { reply({ loaded: !!engine, running: !!session }); return; }
+  if (msg.type === 'status') { reply({ loaded: !!engine, running: !!session, info: engine?.info, sample: engine?.sample }); return; }
   // Release the device and all cached plans. Only the panel can delete the file.
   if (msg.type === 'unload') {
     if (session) { reply({ ok: false, error: 'a run is active' }); return; }

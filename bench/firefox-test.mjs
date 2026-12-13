@@ -68,7 +68,11 @@ async function exercise(url, model) {
       const response = await fetch(browser.runtime.getURL('weights-test.bin'));
       await response.body.pipeTo(await file.createWritable());
       await weightsInfo();
-      await run('Click the email address field\nPress Ctrl+A\nType "dexter@example.com"');
+      document.querySelector('#tab-settings').click();
+      await run('Click the email address field\nPress Ctrl+A\nType "dexter@example.com"\nWait 5 s');
+      const read = id => document.getElementById('perf-' + id).textContent;
+      results.push({ gpu: read('gpu'), cpu: read('cpu'), tick: read('tick'), status: read('state'),
+        bars: document.querySelectorAll('#perf-bars span').length });
     }
     await run('Wait 5 s\nType "wrong tab"', () => browser.tabs.create({ url: 'about:blank' }));
   } catch (e) { results.push({ error: String(e) }); }
@@ -145,6 +149,10 @@ try {
   assert.equal(email, model ? 'dexter@example.com' : 'Привет 😀');
   if (model) {
     assert.ok(report[2].steps > 0 && report[2].frames > 0);
+    assert.equal(report[3].status, 'Last run');
+    assert.match(report[3].gpu, /^[1-9]\d+ MB$/);
+    assert.match(report[3].cpu, /^[1-9]\d+ MB$/);
+    assert.ok(report[3].bars >= 5 && parseFloat(report[3].tick) > 0);
     assert.deepEqual(clicks, ['you@example.com']);
   }
   console.log('Firefox sidebar passed');
