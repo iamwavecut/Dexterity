@@ -242,6 +242,7 @@ for (const run of runs) {
     clicked: clicks ? clicks.length >= lines.length : null, hit: chain ? +boxes.every((b, i) => inside(clicks[i], b)) : null, click, clicks, lineHits: boxes.map((b, i) => inside(clicks[i], b)),
     steps: steps.length,
     frameHits: steps.filter(s => s.visionHits?.[0]).length, cropHits: steps.filter(s => s.visionHits?.[1]).length,
+    decoderHits: steps.filter(s => s.decoderHit).length, promptHits: steps.filter(s => s.promptHit).length,
     prefixHits: steps.filter(s => s.prefixHit).length, probes: steps.filter(s => s.refined != null).length, probeHits: steps.filter(s => s.probeHit).length, refined: steps.filter(s => s.refined).length,
     lineSteps, lineTimes: events.filter(e => e.type === 'instruction').map(e => e.at), stepMs: steps.map(s => s.ms), medianMs: summary?.medianMs ?? null, hostMs: steps.map(s => s.hostMs),
     deferMs: steps.map(s => s.deferMs), tickMs: summary?.tickMs ?? null, seconds: summary?.seconds ?? null, dirtyNewest: summary?.dirtyNewest ?? null, dirtyEarlier: summary?.dirtyEarlier ?? null, frameLatencyMs: summary?.frameLatencyMs ?? null,

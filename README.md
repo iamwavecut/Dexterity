@@ -5,7 +5,7 @@ Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
 
-Research prototype. The 0.1.1 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. Full detail remains the default. In the latest source test on an M2 Max, the median extension step took 121 ms in Fast and 380 ms in Full detail. Each mode hit 15 of 16 targets and missed a different one. See the [measurements and limitations](research/inference.md) for the source and earlier builds.
+Research prototype. The 0.1.1 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. Full detail remains the default. In the latest source test on an M2 Max, the median extension step took 120 ms in Fast and 442 ms in Full detail. Each mode hit 15 of 16 targets and missed a different one. Full detail timing varied between runs. See the [measurements and limitations](research/inference.md) for the source and earlier builds.
 
 ## Install
 

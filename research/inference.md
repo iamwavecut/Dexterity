@@ -2,9 +2,61 @@
 
 Both profiles run in WebGPU with the same TCQ-3 weights. Full detail remains the default. Select **Settings → Model → Inference → Fast (experimental)** in a source build to try the smaller input.
 
+## Prompt reuse and identical steps
+
+On December 13, 2026, we compared the source build with `267968f` on an Apple M2 Max. Fast can now reuse part of the prompt computation when the screen changes. Both profiles can skip the decoder when every input matches the preceding step. [Raw measurements](raw/webgpu-replay.json) include the timings, buffer requests and click traces.
+
+### Paired WebGPU steps
+
+The table gives median milliseconds from setting the crop and writing the inputs through preprocessing, execution and readback. The two runtimes shared TCQ-3 weights, used separate plans and alternated order on the 1280 × 800 calendar fixture. Each changed frame modified one temporal input and the pointer state. The last two columns each use three pairs with fixed images. Timing excludes plan creation, reshaping and output verification.
+
+| Browser and profile | Frame pairs | Changed frame | Identical inputs | New prompt |
+|---|---:|---:|---:|---:|
+| Chrome 158 Fast | 7 | 95.92 → 93.18 | 16.16 → 1.75 | 58.26 → 58.20 |
+| Chrome for Testing 151 Fast | 9 | 121.29 → 117.45 | 18.61 → 2.04 | 67.38 → 66.67 |
+| Chrome 158 Full | 5 | 313.84 → 311.66 | 103.25 → 1.94 | 174.96 → 174.34 |
+| Chrome 158 Fast, float32 | 5 | 161.88 → 148.14 | 32.42 → 11.90 | 98.58 → 93.16 |
+| Chrome 158 Full, float32 | 3 | 516.91 → 497.89 | 179.56 → 16.62 | 297.34 → 277.63 |
+| Firefox 162 Fast | 7 | 200.08 → 200.04 | 99.30 → 99.96 | 97.72 → 99.92 |
+
+Both float32 builds used default WebGPU limits, no optional features and forced indirect dispatch. Firefox selected indirect dispatch automatically. Its timings clustered around multiples of 100 ms and showed no clear improvement. Firefox ran the benchmark page only. These tests cover one GPU and operating system.
+
+All 83,971,300 checked values matched bit for bit across the six comparisons. These include the final hidden rows, heatmaps, status and gesture logits. The benchmark changes state and pointer geometry in place, changes each temporal input separately and checks the primary result after a click probe. Switching between 24 and 43 prompt tokens required no new GPU buffers or bind groups.
+
+### What the runtime reuses
+
+- For plans with up to 512 rows including reserve, attention retains the prompt keys and values. Each Gated DeltaNet layer saves the normalized prompt and vision-start token. When the frame changes, the layer replays those inputs to rebuild its recurrent state. Only the new rows need the output projection and MLP.
+- The runtime compares the prompt key, both image patches on the GPU and copies of the input rows, row indices, image positions and rotary tables on the CPU. A complete match lets direct dispatch reuse the previous outputs. Indirect dispatch skips the decoder and runs the heads. A reshape or click probe invalidates the previous result.
+- Without 32-lane subgroups, Gated DeltaNet sums the previous output and the current memory lookup together. This reduces workgroup barriers and preserves the order of addition.
+- Pixel resizing uses the attention score buffer when it fits. The Fast prompt cache adds 2.10 MB to the plan. With resizing included, initial GPU buffer requests fell from 96.02 to 85.53 MB in Fast and from 201.96 to 182.95 MB in Full. These decimal figures exclude weights, textures, the optional indirect dispatch table and CPU copies. Actual GPU residency can differ.
+
+### Extension clicks
+
+Chrome for Testing 151 ran 16 tasks once per build and profile with smooth motion. The extension timed each step through the optional click check. The totals include capture and pointer motion. The harness uses the upper middle step for the median and nearest rank for p95.
+
+| Profile | Steps | Median step | p95 step | Total task time | First clicks on target |
+|---|---:|---:|---:|---:|---:|
+| Fast | 30 → 30 | 124 → 120 ms | 196 → 151 ms | 16.6 → 16.2 s | 15/16 → 15/16 |
+| Full detail | 27 → 27 | 515 → 442 ms | 831 → 454 ms | 30.2 → 23.7 s | 15/16 → 15/16 |
+
+Fast reused the prompt on 14 of 30 steps. Neither profile repeated the entire input during these tasks. Both builds missed the weekly email checkbox in Fast and Help in Full. Full timing varied widely between runs. The paired test showed little change for a new frame in Full with float16.
+
+The extension now wakes at the 150 ms deadline for a clean capture even if the next motion tick comes later. The reference waited 297 ms once in Fast. The new build waited 151 ms once in Full. With a simulated clock, both 150 and 300 ms ticks triggered one launch at 150 ms. A clean frame at 74 ms triggered a single launch at 74 ms. Browser scheduling can delay a timer.
+
+Use the fixtures under [Reproduce](#reproduce). The commands below run the paired tests in Chrome. For Chrome for Testing, use the Fast path with `&runs=9`. For Firefox, open the Fast path on localhost with WebGPU enabled and read `window.__result`.
+
+```sh
+mkdir -p .cache/replay/base
+git archive 267968f:runtime/src | tar -xf - -C .cache/replay/base
+node bench/run-page.mjs 'bench/inference-ab.html?replay&profile=fast' 90000
+node bench/run-page.mjs 'bench/inference-ab.html?replay&profile=full&runs=5' 90000
+node bench/run-page.mjs 'bench/inference-ab.html?replay&profile=fast&portable&indirect&runs=5' 90000
+node bench/run-page.mjs 'bench/inference-ab.html?replay&profile=full&portable&indirect&runs=3' 90000
+```
+
 ## Image reuse and weight decoding
 
-On December 13, 2026, we compared the source build with `23bca72` on an Apple M2 Max. The largest gains came when the screen stayed still. Changing the frame in Chrome took about as long as before. [Raw measurements](raw/webgpu-reuse.json) include the paired samples, buffer sizes and extension traces.
+On December 13, 2026, we compared `267968f` with `23bca72` on an Apple M2 Max. The largest gains came when the screen stayed still. Changing the frame in Chrome took about as long as before. [Raw measurements](raw/webgpu-reuse.json) include the paired samples, buffer sizes and extension traces.
 
 ### Extension
 

@@ -12,6 +12,16 @@ function words(values) {
   return buf;
 }
 const F = f => ({ f });
+// Replaying a short prompt helps most when it accounts for a large fraction of the rows.
+const SHORT_ROWS = 512;
+
+// Compare the bits, including signed zero. A caller can refill its typed
+// arrays between steps, so the plan keeps its own copy of the last inputs.
+function sameWords(a, b) {
+  if (a?.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 export class DexterModel {
   constructor(gpu, config, weights) {
@@ -61,6 +71,7 @@ export class DexterModel {
       pv: mm({ mode: 'nn', epilogue: 'f16', causal: true }),
       nn16: mm({ mode: 'nn', epilogue: 'f16' }),
     };
+    k.copyPrompt = g.pipeline(K.copyPromptKernel(), 'copy-prompt');
     k.rms16 = g.pipeline(K.rmsNormKernel({ out: 'f16' }), 'rmsnorm16');
     k.rms32 = g.pipeline(K.rmsNormKernel({ out: 'f32' }), 'rmsnorm32');
     k.ln16 = g.pipeline(K.layerNormKernel({ out: 'f16' }), 'layernorm16');
@@ -213,13 +224,19 @@ class Plan {
     };
     // A checkpoint ends just before the crop. Its tokens and RoPE positions
     // depend only on the instruction and the global frame at this shape.
-    const recurrent = () => ({ state: B(16 * 128 * 128 * 4, 'l.state'), history: B(3 * 6144 * 4, 'l.history') });
+    // On short plans, also retain the normalized prompt and vision-start
+    // token. This avoids a second 1 MiB recurrent state for each GDN layer.
+    this.cachePrompt = cachePrefix && L <= SHORT_ROWS;
+    const recurrent = () => ({
+      prompt: this.cachePrompt ? B((this.promptCapacity + 1) * H * HB, 'l.prompt') : null,
+      state: B(16 * 128 * 128 * 4, 'l.state'), history: B(3 * 6144 * 4, 'l.history'),
+    });
     const attention = () => ({ K: B(L * 512 * HB, 'l.K'), V: B(L * 512 * HB, 'l.V') });
     const shared = cachePrefix ? null : { ...recurrent(), ...attention() };
     this.layers = t.layer_types.map(kind => shared ?? (kind === 'linear_attention' ? recurrent() : attention()));
     if (cachePrefix) {
       this.checksLeft = 2;
-      this.changed = B(8, 'image-changes');
+      this.changed = B(12, 'input-changes');
       this.compare = new Program(g);
       // These embeddings precede text RoPE and do not depend on the prompt
       // or crop coordinates. Keep them separate from the decoder residual.
@@ -240,7 +257,7 @@ class Plan {
       promptLN: B(P * 1024 * 4, 'h.promptLN'), actLN: B(2048 * 4, 'h.actLN'),
       queries: B((P + 1) * 256 * 4, 'h.queries'), heat: B(I * 4, 'h.heat'), logits: B(16 * 4, 'h.logits'),
     };
-    this.bindings = { vision: [[], []], language: [], suffix: [], heads: [] };
+    this.bindings = { vision: [[], []], language: [], frame: [], suffix: [], heads: [] };
     this.uniformSlots = [];
     this.buildPrograms();
   }
@@ -252,6 +269,7 @@ class Plan {
     if (shape.L > this.capacity || shape.promptLength > this.promptCapacity ||
         !same(shape.frameGrid, this.shape.frameGrid) || !same(shape.foveaGrid, this.shape.foveaGrid)) return false;
     this.savedKey = this.prefixKey = undefined;
+    this.savedInputs = this.pendingInputs = null;
     this.shape = shape;
     const q = this.gpu.device.queue;
     q.writeBuffer(this.hd.imageRows, 0, shape.imageRows);
@@ -266,7 +284,8 @@ class Plan {
     this.Lp = Math.ceil(shape.L / 16) * 16;
     this.programs = {
       vision: [shape.frameGrid, shape.foveaGrid].map((grid, i) => this.buildVision(i, grid)),
-      language: this.buildLanguage(), suffix: this.compare ? this.buildLanguage(shape.foveaRow) : null, heads: this.buildHeads(),
+      language: this.buildLanguage(), frame: this.cachePrompt ? this.buildLanguage('frame') : null,
+      suffix: this.compare ? this.buildLanguage('suffix') : null, heads: this.buildHeads(),
     };
     if (this.indirect) this.buildDispatches();
   }
@@ -274,9 +293,9 @@ class Plan {
   // The grids and layer count stay fixed across reshapes. Each dispatch
   // keeps its slot, but the row count and tile size can change.
   buildDispatches() {
-    const { vision, language, suffix } = this.programs;
+    const { vision, language, frame, suffix } = this.programs;
     const sizes = [];
-    for (const [kind, program] of [...vision, language, suffix].entries()) {
+    for (const [kind, program] of [...vision, frame ?? language, suffix].entries()) {
       for (const step of program.steps) {
         step.indirectOffset = sizes.length * 4;
         sizes.push(...step.workgroups, kind);
@@ -361,25 +380,36 @@ class Plan {
     return prog;
   }
 
-  buildLanguage(start = 0) {
+  buildLanguage(path = 'language') {
     const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.l, t = m.text;
+    const replay = path === 'frame', suffix = path === 'suffix';
+    const start = replay ? this.shape.frameRow : suffix ? this.shape.foveaRow : 0;
     const total = this.shape.L, L = total - start, H = t.hidden_size, Lp = this.Lp;
-    const cut = this.compare && !start ? this.shape.foveaRow : 0;
-    const resume = Number(start > 0);
+    const cut = this.compare && !suffix ? this.shape.foveaRow : 0;
     const offset = start * H;
-    const prog = new Program(g, start ? this.bindings.suffix : this.bindings.language);
+    const prog = new Program(g, this.bindings[path]);
     if (!start) prog.add(k.scatter, [s.h, s.src, s.rows, this.params([this.shape.scatterRows, H, 0, 0])], Math.ceil(this.shape.scatterRows * H / 256), 'lm:embed');
     const rmsU = this.params([H, offset, H, 0, H, F(t.rms_norm_eps), 0, 0]);
+    // When only the frame changed, attention keeps the prompt K/V. GDN
+    // replays its saved inputs to regenerate the state before the crop.
+    // The output projection and MLP need only the new rows.
+    const gdnRows = replay ? total : L;
+    const gdnRms = replay ? this.params([H, offset, H, offset, H, F(t.rms_norm_eps), 0, 0]) : rmsU;
     t.layer_types.forEach((kind, i) => {
       const p = `l${i}.`;
       const layer = this.layers[i];
-      prog.add(k.rms16, [s.h, w[p + 'in_norm'], s.x, rmsU], this.rows(L), 'lm:norm');
+      prog.add(k.rms16, [s.h, w[p + 'in_norm'], s.x, kind === 'linear_attention' ? gdnRms : rmsU], this.rows(L), 'lm:norm');
       if (kind === 'linear_attention') {
-        this.mm(prog, k.mm.f32, { M: L, N: this.projW, K: H, x: s.x, w: w[p + 'in_proj.w'], y: s.proj }, 'lm:gdn.proj');
-        prog.add(k.conv, [s.proj, w[p + 'conv.w'], s.conv, layer.history, this.params([L, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), cut, resume]), w[p + 'A_log'], w[p + 'dt_bias']], [L, 48], 'lm:gdn.conv');
-        prog.add(k.rec, [s.conv, s.proj, s.rec, layer.state, this.params([L, 6144, this.projW, 8208, 8192, 2048, 4096, 16, cut, resume])], [g.subgroups ? 32 : 8, 16], 'lm:gdn.rec');
-        prog.add(k.gdnNorm, [s.rec, s.proj, w[p + 'gdn_norm'], s.gn, this.params([L, 16, this.projW, 6144, F(t.rms_norm_eps), 0, 0, 0])], [L, 16], 'lm:gdn.norm');
-        this.mm(prog, k.mm.add, { M: L, N: H, K: 2048, x: s.gn, w: w[p + 'out_proj.w'], y: s.h, yOff: offset }, 'lm:gdn.out');
+        if (layer.prompt && !suffix) {
+          const buffers = replay ? [layer.prompt, s.x] : [s.x, layer.prompt];
+          const bytes = this.shape.frameRow * H * g.halfBytes;
+          prog.add(k.copyPrompt, buffers, bytes / K.PROMPT_COPY_BYTES, 'lm:prompt');
+        }
+        this.mm(prog, k.mm.f32, { M: gdnRows, N: this.projW, K: H, x: s.x, w: w[p + 'in_proj.w'], y: s.proj }, 'lm:gdn.proj');
+        prog.add(k.conv, [s.proj, w[p + 'conv.w'], s.conv, layer.history, this.params([gdnRows, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), cut, Number(suffix)]), w[p + 'A_log'], w[p + 'dt_bias']], [gdnRows, 48], 'lm:gdn.conv');
+        prog.add(k.rec, [s.conv, s.proj, s.rec, layer.state, this.params([gdnRows, 6144, this.projW, 8208, 8192, 2048, 4096, 16, cut, Number(suffix)])], [g.subgroups ? 32 : 16, 16], 'lm:gdn.rec');
+        prog.add(k.gdnNorm, [s.rec, s.proj, w[p + 'gdn_norm'], s.gn, this.params([gdnRows, 16, this.projW, 6144, F(t.rms_norm_eps), 0, 0, 0])], [gdnRows, 16], 'lm:gdn.norm');
+        this.mm(prog, k.mm.add, { M: L, N: H, K: 2048, x: s.gn, xOff: replay ? start * 2048 : 0, w: w[p + 'out_proj.w'], y: s.h, yOff: offset }, 'lm:gdn.out');
       } else {
         this.mm(prog, k.mm.f32, { M: L, N: 5120, K: H, x: s.x, w: w[p + 'qkv.w'], y: s.qkv }, 'lm:attn.qkv');
         prog.add(k.attnPrep, [s.qkv, w[p + 'q_norm'], w[p + 'k_norm'], s.cos, s.sin, s.Q, layer.K, layer.V, this.params([L, 5120, 8, 2, 256, 64, F(t.rms_norm_eps), start])], [L, 12], 'lm:attn.prep');
@@ -418,14 +448,30 @@ class Plan {
   // Write per-step inputs. patches: [Uint16Array f16 frame, Uint16Array f16 fovea], or null when
   // a GpuPixels program (pixels.js) writes them; rows: Float32Array(R*1024) of text/state/head
   // embeddings and rowIndex: Uint32Array(R); cos/sin: Float32Array(L*64).
-  write({ patches, rows, rowIndex, cos, sin, imagePositions, prefixKey }) {
+  write({ patches, rows, rowIndex, cos, sin, imagePositions, prefixKey }, probe = false) {
     this.prefixKey = prefixKey;
     const q = this.gpu.device.queue;
-    if (imagePositions) q.writeBuffer(this.hd.imagePos, 0, imagePositions);
     patches?.forEach((p, i) => {
       if (!this.gpu.half && p instanceof Float32Array) q.writeBuffer(this.v.patches[i], 0, p);
       else this.gpu.writeHalf(this.v.patches[i], 0, p);
     });
+    // A click check replaces the last output and input buffers, even if
+    // the next primary step uses the same images as before the check.
+    const saved = this.savedInputs;
+    this.savedInputs = this.pendingInputs = null;
+    this.sameHost = false;
+    if (this.compare && !probe && imagePositions && prefixKey !== undefined) {
+      const inputs = [imagePositions, rows, rowIndex, cos, sin].map(a =>
+        new Uint32Array(a.buffer, a.byteOffset, a.byteLength / 4));
+      this.sameHost = !!saved && inputs.every((a, i) => sameWords(saved[i], a));
+      this.pendingInputs = saved ?? [];
+      if (this.sameHost) return;
+      inputs.forEach((a, i) => {
+        if (this.pendingInputs[i]?.length !== a.length) this.pendingInputs[i] = a.slice();
+        else this.pendingInputs[i].set(a);
+      });
+    }
+    if (imagePositions) q.writeBuffer(this.hd.imagePos, 0, imagePositions);
     q.writeBuffer(this.l.src, 0, rows);
     q.writeBuffer(this.l.rows, 0, rowIndex);
     q.writeBuffer(this.l.cos, 0, cos);
@@ -453,7 +499,7 @@ class Plan {
   }
 
   encode(encoder, probe = false, { resume = false, reuse = [false, false], indirect } = {}) {
-    const { language, suffix, vision, heads } = this.programs;
+    const { language, frame, suffix, vision, heads } = this.programs;
     language.encode(encoder, 0, 1);
     // For indirect dispatch, preload the saved features. Only a changed
     // image overwrites them. A direct hit skips the corresponding pass.
@@ -469,11 +515,13 @@ class Plan {
     }
     if (hit) suffix.encode(encoder);
     else if (indirect && resume) {
-      // The GPU enables exactly one decoder path. On a new prompt we
-      // always need the full decoder, even if both image encodings match.
-      language.encode(encoder, 1, undefined, indirect);
+      // The GPU chooses the frame or crop path. It skips both on an
+      // exact repeat. A new prompt always runs the full decoder.
+      if (frame) frame.encode(encoder, 0, undefined, indirect);
+      else language.encode(encoder, 1, undefined, indirect);
       suffix.encode(encoder, 0, undefined, indirect);
-    } else language.encode(encoder, 1);
+    } else if (resume && frame) frame.encode(encoder);
+    else language.encode(encoder, 1);
     heads.encode(encoder);
   }
 
@@ -482,11 +530,14 @@ class Plan {
     for (const p of pre) p.encode(encoder);
     const key = this.prefixKey;
     const resume = this.imagesValid && key !== undefined && key === this.savedKey;
+    const repeat = resume && this.sameHost;
+    this.sameHost = false;
     this.savedKey = undefined;
     let reuse, indirect;
     if (this.imagesValid) {
       this.imagesValid = false;
-      encoder.clearBuffer(this.changed);
+      if (this.indirect && repeat) this.gpu.device.queue.writeBuffer(this.changed, 0, new Uint32Array([0, 0, 1]));
+      else encoder.clearBuffer(this.changed);
       this.compare.encode(encoder);
       indirect = this.indirect;
       if (!indirect) {
@@ -496,7 +547,7 @@ class Plan {
     } else if (this.compare) {
       for (const { patches, previous } of this.images) encoder.copyBufferToBuffer(patches, 0, previous, 0, patches.size);
     }
-    return this.finish(encoder, { key, resume, reuse, indirect });
+    return this.finish(encoder, { key, resume, reuse, indirect, repeat });
   }
 
   // The caller owns the same textures until the click check completes.
@@ -507,14 +558,14 @@ class Plan {
       throw new Error('A second crop requires a completed step with the same prompt and GPU frames');
     }
     this.savedKey = undefined;
-    this.write(inputs);
+    this.write(inputs, true);
     const encoder = this.gpu.device.createCommandEncoder();
     pixels.encodeCrop(encoder);
     return this.finish(encoder, { key: inputs.prefixKey, probe: true });
   }
 
-  async finish(encoder, { key, probe = false, resume = false, reuse = [false, false], indirect }) {
-    this.encode(encoder, probe, { resume, reuse, indirect });
+  async finish(encoder, { key, probe = false, resume = false, reuse = [false, false], indirect, repeat = false }) {
+    if (!(repeat && reuse[0] && reuse[1])) this.encode(encoder, probe, { resume, reuse, indirect });
     const I = this.shape.imageRows.length;
     const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 18) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     encoder.copyBufferToBuffer(this.hd.heat, 0, readback, 0, I * 4);
@@ -525,13 +576,19 @@ class Plan {
     const data = new Float32Array(readback.getMappedRange().slice(0));
     readback.unmap();
     this.savedKey = key;
+    this.savedInputs = this.pendingInputs;
+    this.pendingInputs = null;
     if (this.compare) this.imagesValid = true;
     if (indirect) {
       const [frame, crop] = new Uint32Array(data.buffer, (I + 16) * 4, 2);
       reuse = [frame === 0, crop === 0];
     }
     const hit = probe || (resume && reuse[0]);
-    return { prefixHit: hit, visionHits: reuse, heatmap: data.subarray(0, I), status: data.subarray(I, I + 3), gesture: data.subarray(I + 8, I + 15) };
+    return {
+      prefixHit: hit, visionHits: reuse, decoderHit: repeat && reuse[0] && reuse[1],
+      promptHit: this.cachePrompt && resume && !reuse[0],
+      heatmap: data.subarray(0, I), status: data.subarray(I, I + 3), gesture: data.subarray(I + 8, I + 15),
+    };
   }
 
   async profile(fine = false) {

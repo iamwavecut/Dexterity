@@ -435,7 +435,16 @@ class Session {
         while (this.boundary(frame + 1) <= now) frame++;
         this.playFrame(frame); last = frame;
       }
-      const next = this.closing ? now + 20 : this.boundary(last + 1);
+      let next = this.closing ? now + 20 : this.boundary(last + 1);
+      // A slow motion tick can last longer than the capture deadline.
+      // Wake for that deadline without advancing the model clock.
+      if (this.waiting && !this.closing && this.running) {
+        const deadline = this.waiting.since + DEFER_MAX_MS;
+        if (performance.now() >= deadline) {
+          const job = this.waiting; this.waiting = null;
+          this.stats.dirtyNewest++; this.launch(job);
+        } else next = Math.min(next, deadline);
+      }
       await new Promise(r => setTimeout(r, Math.max(0, next - performance.now())));
     }
   }
@@ -452,9 +461,6 @@ class Session {
     const shot = this.capture(frame);
     this.history.append(state, frame, t, shot);
     if (request) this.request();
-    else if (this.waiting && performance.now() - this.waiting.since > DEFER_MAX_MS) {
-      const job = this.waiting; this.waiting = null; this.stats.dirtyNewest++; this.launch(job);
-    }
     if (this.ending && frame + 1 >= this.endingFrame) return this.finish(`model status: ${this.ending}`);
     if (performance.now() - this.since > this.opts.maxSeconds * 1000) return this.end(`time limit ${this.opts.maxSeconds} s`);
   }
@@ -609,7 +615,7 @@ class Session {
     if (!reusable) {
       if (!entry && plans.size >= 2) plans.delete(plans.keys().next().value);
       const plan = model.plan(step.shape, { cachePrefix: true, reserve: 32 });
-      const pixels = new GpuPixels(gpu, this.width, this.height, plan.v.patches, step.profile);
+      const pixels = new GpuPixels(gpu, this.width, this.height, plan.v.patches, step.profile, plan.v.S);
       entry = { plan, pixels };
       plans.set(key, entry);
     }
@@ -678,7 +684,7 @@ class Session {
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });
       toPanel('step', {
-        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, refined, probeHit,
+        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, decoderHit: out.decoderHit, promptHit: out.promptHit, refined, probeHit,
         ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
         pointer: read.pointer.map(v => +v.toFixed(4)), gesture: read.gesture, status: read.status.map(v => +v.toFixed(3)), usedFovea: read.usedFovea,
         frame: w.frameId, cursor: this.pointer, tickMs: Math.round(this.tick), at: Date.now(),
