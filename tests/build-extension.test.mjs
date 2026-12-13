@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-test('Firefox builds without model assets and leaves Chrome output alone', t => {
+test('Firefox builds without model assets and leaves Chrome output alone', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dexterity-build-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const name of ['tools/build_extension.mjs', 'extension', 'runtime/src', 'LICENSE', 'NOTICE']) {
@@ -24,10 +25,10 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   assert.equal(existsSync(join(root, preview, 'assets/tokenizer.json')), false);
 
   mkdirSync(join(root, '.cache/web'), { recursive: true });
-  writeFileSync(join(root, '.cache/web/tokenizer.json'), '{"vocab":["a","b"],"merges":["a b"],"added":[]}');
+  writeFileSync(join(root, '.cache/web/tokenizer.json'), '{"vocab":["a","b","ab"],"merges":["a b"],"added":[]}');
   build('custom-ff', '--target', 'firefox');
   const asset = name => JSON.parse(readFileSync(join(root, 'custom-ff/assets', name)));
-  assert.deepEqual(asset('tokenizer.json'), { vocab: ['a', 'b'], added: [] });
+  assert.deepEqual(asset('tokenizer.json'), { vocab: ['a', 'b', 'ab'], added: [] });
   assert.deepEqual(asset('merges.json'), ['a b']);
   assert.deepEqual(manifest('custom-ff'), ff);
   build('custom');
@@ -36,6 +37,16 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   assert.equal(existsSync(join(root, 'dist/extension')), false);
   assert.throws(() => build('custom', '--target', 'typo'), /Usage/);
   assert.ok(existsSync(join(root, 'custom/assets/tokenizer.json')));
+
+  // Chromium exposes browser.runtime without getManifest in offscreen documents.
+  globalThis.browser = { runtime: {} };
+  t.after(() => { delete globalThis.browser; });
+  t.mock.method(globalThis, 'fetch', async url => new Response(readFileSync(url)));
+  for (const dir of ['custom', 'custom-ff']) {
+    const { readTokenizer } = await import(pathToFileURL(join(root, dir, 'engine.js')));
+    const tokenizer = await readTokenizer();
+    assert.deepEqual(tokenizer.bpe('ab'), [2]);
+  }
 });
 
 test('Firefox opens the sidebar and cannot start the Chromium CDP controller', async t => {
