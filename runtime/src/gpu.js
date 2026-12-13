@@ -115,27 +115,40 @@ export class Gpu {
 // A recorded list of dispatches with prebuilt bind groups. run() encodes them into one compute
 // pass; with timing it splits passes per label group and reads timestamps.
 export class Program {
-  constructor(gpu) {
+  constructor(gpu, bindings) {
     this.gpu = gpu;
+    this.bindings = bindings;
     this.steps = [];
   }
 
   add(kernel, buffers, workgroups, label = kernel.label) {
-    const isView = b => typeof GPUTextureView !== 'undefined' && b instanceof GPUTextureView;
-    const entries = buffers.map((b, i) => ({ binding: i, resource: b.buffer || isView(b) ? b : { buffer: b } }));
-    const bindGroup = this.gpu.device.createBindGroup({ layout: kernel.pipeline.getBindGroupLayout(0), entries, label });
+    // On a reshape, the dispatch size can change without changing any
+    // bindings. Keep one group per step, only for plans with whole buffers.
+    const index = this.steps.length;
+    const old = this.bindings?.[index];
+    let bindGroup;
+    if (old && old.pipeline === kernel.pipeline && old.buffers.length === buffers.length &&
+        buffers.every((b, i) => b === old.buffers[i])) {
+      bindGroup = old.bindGroup;
+    } else {
+      const isView = b => typeof GPUTextureView !== 'undefined' && b instanceof GPUTextureView;
+      const entries = buffers.map((b, i) => ({ binding: i, resource: b.buffer || isView(b) ? b : { buffer: b } }));
+      bindGroup = this.gpu.device.createBindGroup({ layout: kernel.pipeline.getBindGroupLayout(0), entries, label });
+      if (this.bindings) this.bindings[index] = { pipeline: kernel.pipeline, buffers, bindGroup };
+    }
     const wg = Array.isArray(workgroups) ? workgroups : [workgroups];
     for (const n of wg) if (n > 65535 || n < 1) throw new Error(`${label}: workgroup count ${wg} is out of range`);
     this.steps.push({ pipeline: kernel.pipeline, bindGroup, workgroups: [wg[0], wg[1] ?? 1, wg[2] ?? 1], label });
   }
 
-  encode(encoder, from = 0, to = this.steps.length) {
+  encode(encoder, from = 0, to = this.steps.length, indirect) {
     const pass = encoder.beginComputePass();
     for (let i = from; i < to; i++) {
       const s = this.steps[i];
       pass.setPipeline(s.pipeline);
       pass.setBindGroup(0, s.bindGroup);
-      pass.dispatchWorkgroups(...s.workgroups);
+      if (indirect) pass.dispatchWorkgroupsIndirect(indirect, s.indirectOffset);
+      else pass.dispatchWorkgroups(...s.workgroups);
     }
     pass.end();
   }

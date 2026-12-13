@@ -608,7 +608,7 @@ class Session {
     const reusable = entry && !entry.busy && (entry.layout === step.key || entry.plan.reshape(step.shape));
     if (!reusable) {
       if (!entry && plans.size >= 2) plans.delete(plans.keys().next().value);
-      const plan = model.plan(step.shape, { cachePrefix: this.fast, reserve: 32 });
+      const plan = model.plan(step.shape, { cachePrefix: true, reserve: 32 });
       const pixels = new GpuPixels(gpu, this.width, this.height, plan.v.patches, step.profile);
       entry = { plan, pixels };
       plans.set(key, entry);
@@ -678,7 +678,8 @@ class Session {
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });
       toPanel('step', {
-        n: this.steps, prefixHit: out.prefixHit, refined, probeHit, ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
+        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, refined, probeHit,
+        ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
         pointer: read.pointer.map(v => +v.toFixed(4)), gesture: read.gesture, status: read.status.map(v => +v.toFixed(3)), usedFovea: read.usedFovea,
         frame: w.frameId, cursor: this.pointer, tickMs: Math.round(this.tick), at: Date.now(),
       });

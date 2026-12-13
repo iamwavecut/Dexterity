@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>Paired TCQ decode benchmark</title>
+<script type="module">
+// Extract the reference runtime first. See research/inference.md.
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { CodecDecoder } from '/runtime/src/codec.js';
+
+try {
+  const { CodecDecoder: Reference } = await import('/.cache/throughput/base/codec.js');
+  const gpu = await createDevice();
+  gpu.device.pushErrorScope('validation');
+  const weights = await Bundle.fetch('/.cache/model/dexter-tcq3.bin');
+  const result = { half: gpu.half, before: [], after: [], values: 0 };
+  for (let trial = 0; trial < 3; trial++) {
+    const outputs = {};
+    for (const Decoder of trial % 2 ? [CodecDecoder, Reference] : [Reference, CodecDecoder]) {
+      const name = Decoder === Reference ? 'before' : 'after';
+      const start = performance.now();
+      outputs[name] = await new Decoder(gpu, weights).decodeAll();
+      await gpu.device.queue.onSubmittedWorkDone();
+      result[name].push(Math.round(performance.now() - start));
+    }
+    // Compare every output bit, including interleaved rows and the f16
+    // sections of mixed tensors. Readback is outside the decode interval.
+    for (const [name, a] of Object.entries(outputs.before)) {
+      const b = outputs.after[name];
+      if (a.size !== b.size) throw Error(name + ' size mismatch');
+      if (trial === 0) {
+        const [x, y] = await Promise.all([a, b].map(async buffer => new Uint32Array(await gpu.read(buffer))));
+        for (let i = 0; i < x.length; i++) {
+          if (x[i] !== y[i]) throw Error(name + ' differs at word ' + i);
+        }
+        result.values += a.size / gpu.halfBytes;
+      }
+      a.destroy();
+      b.destroy();
+    }
+  }
+  await gpu.checkPipelines();
+  const error = await gpu.device.popErrorScope();
+  if (error) throw Error(error.message);
+  window.__result = result;
+} catch (e) { window.__result = { error: String(e), stack: e.stack }; }
+</script>

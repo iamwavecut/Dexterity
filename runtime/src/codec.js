@@ -10,7 +10,7 @@ const SEQ = 256;
 const MAX_X = 65535;
 
 const DECODE = `
-struct U { rows: u32, cols: u32, K: u32, L: u32, nseq: u32, perSeq: u32, pad0: u32, pad1: u32 };
+struct U { rows: u32, cols: u32, K: u32, L: u32, nseq: u32, perSeq: u32, rowStride: u32, colStride: u32 };
 @group(0) @binding(0) var<storage, read> bits: array<u32>;
 @group(0) @binding(1) var<storage, read> lut: array<f32>;
 @group(0) @binding(2) var<storage, read> scale: array<f32>;
@@ -25,29 +25,39 @@ fn readBits(pos: u32, n: u32) -> u32 {
 }
 @compute @workgroup_size(64)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
-  let q = (wg.y * ${MAX_X}u + wg.x) * 64u + li;
+  // Each 16 x 16 tile is one trellis. Decode its rows in parallel.
+  let id = (wg.y * ${MAX_X}u + wg.x) * 64u + li;
+  let q = id / 16u;
   if (q >= u.nseq) { return; }
-  let tiles = u.rows / 16u;
-  let b = q / tiles;
-  let i = q % tiles;
+  let r = id % u.rows;
+  let col = (id / u.rows) * 16u;
   let mask = (1u << u.L) - 1u;
-  var pos = q * u.perSeq;
-  var s = readBits(pos, u.L);
-  pos += u.L;
-  for (var t = 0u; t < ${SEQ}u; t++) {
-    if (t > 0u) {
-      s = ((s << u.K) | readBits(pos, u.K)) & mask;
-      pos += u.K;
-    }
-    let r = i * 16u + t / 16u;
-    out[r * u.cols + b * 16u + t % 16u] = lut[s] * scale[r];
+  // After ceil(L/K) transitions the L-bit state no longer depends on
+  // the seed. Replay only those codes, including the first one in this row.
+  let first = (id % 16u) * 16u;
+  let base = q * u.perSeq;
+  let count = (u.L + u.K - 1u) / u.K;
+  var s = 0u;
+  if (first < count) { s = readBits(base, u.L); }
+  var pos = base + u.L + (first - min(first, count)) * u.K;
+  for (var t = 0u; t < min(first, count); t++) {
+    s = ((s << u.K) | readBits(pos, u.K)) & mask;
+    pos += u.K;
+  }
+  let dst = r * u.rowStride + col * u.colStride;
+  let factor = scale[r];
+  out[dst] = lut[s] * factor;
+  for (var j = 1u; j < 16u; j++) {
+    s = ((s << u.K) | readBits(pos, u.K)) & mask;
+    pos += u.K;
+    out[dst + j * u.colStride] = lut[s] * factor;
   }
 }`;
 
 // One inverse RPBH round, part 1: per (vector, block) FWHT in workgroup memory, then signs and
-// normalization. Reads X with strides (element se, vector sv); writes Y as [count, dim].
+// normalization. Both matrices store each vector contiguously.
 const FWHT = `
-struct U { count: u32, dim: u32, block: u32, se: u32, sv: u32, norm: f32, pad0: u32, pad1: u32 };
+struct U { count: u32, dim: u32, block: u32, norm: f32 };
 @group(0) @binding(0) var<storage, read> X: array<f32>;
 @group(0) @binding(1) var<storage, read> signs: array<f32>;
 @group(0) @binding(2) var<storage, read_write> Y: array<f32>;
@@ -60,13 +70,13 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let v = id / blocks;
   let base = (id % blocks) * u.block;
   if (v >= u.count) { return; }
-  for (var k = li; k < u.block; k += 256u) { sm[k] = X[v * u.sv + (base + k) * u.se]; }
+  for (var k = li; k < u.block; k += 256u) { sm[k] = X[v * u.dim + base + k]; }
   workgroupBarrier();
   var h = 1u;
   loop {
     if (h >= u.block) { break; }
     for (var p = li; p < u.block / 2u; p += 256u) {
-      let i = (p / h) * 2u * h + (p % h);
+      let i = p + (p & ~(h - 1u));
       let a = sm[i];
       let c = sm[i + h];
       sm[i] = a + c;
@@ -150,17 +160,18 @@ export class CodecDecoder {
     return this.tables.get(key);
   }
 
-  // Inverse rotation rounds over a [rows, cols] f32 matrix in `a`, along columns (overRows=false:
-  // each row is a vector) or along rows (each column is a vector). Uses `b` as scratch.
+  // Decode transposed for an output rotation. Restore row-major order
+  // during its last gather, before the input rotation.
   addInverseRotation(program, a, b, rows, cols, seed, overRows) {
     const count = overRows ? cols : rows, dim = overRows ? rows : cols;
-    const se = overRows ? cols : 1, sv = overRows ? 1 : cols;
     const rounds = this.rounds(dim, seed);
     for (let r = rounds.length - 1; r >= 0; r--) {
       const round = rounds[r];
-      const u1 = new ArrayBuffer(32);
-      new Uint32Array(u1).set([count, dim, round.block, se, sv]);
-      new Float32Array(u1, 20, 1)[0] = 1 / Math.sqrt(round.block);
+      const u1 = new ArrayBuffer(16);
+      new Uint32Array(u1).set([count, dim, round.block]);
+      new Float32Array(u1)[3] = 1 / Math.sqrt(round.block);
+      const transpose = overRows && r === 0;
+      const se = transpose ? cols : 1, sv = transpose ? 1 : dim;
       program.add(this.kernels.fwht, [a, round.signsBuf, b, this.gpu.uniform(u1)], grid(count * (dim / round.block)), 'tcq-fwht');
       program.add(this.kernels.gather, [b, round.inverseBuf, a, this.gpu.uniform(new Uint32Array([count, dim, se, sv]))], grid(Math.ceil(count * dim / 256)), 'tcq-gather');
     }
@@ -170,11 +181,17 @@ export class CodecDecoder {
   async decodeAll(onProgress) {
     const gpu = this.gpu;
     const entries = Object.entries(this.spec.tensors);
-    let maxPart = 0;
-    for (const [, t] of entries) for (const p of t.parts) if (p.codec === 'tcq') maxPart = Math.max(maxPart, p.rows * p.cols);
+    let maxPart = 0, maxBits = 0, maxRows = 0;
+    for (const [, t] of entries) for (const p of t.parts) if (p.codec === 'tcq') {
+      maxPart = Math.max(maxPart, p.rows * p.cols);
+      maxBits = Math.max(maxBits, this.bundle.bytesOf(p.data.bits).byteLength);
+      maxRows = Math.max(maxRows, p.rows);
+    }
     const a = gpu.buffer(maxPart * 4, undefined, 'tcq-a'), b = gpu.buffer(maxPart * 4, undefined, 'tcq-b');
+    const bitsBuf = gpu.buffer(maxBits + 8, undefined, 'tcq-bits');
+    const scaleBuf = gpu.buffer(maxRows * 4, undefined, 'tcq-scale');
     const out = {};
-    let done = 0;
+    let done = 0, pending = 0;
     for (const [name, t] of entries) {
       const dest = gpu.buffer(t.rows * t.cols * gpu.halfBytes, undefined, name);
       for (const p of t.parts) {
@@ -185,26 +202,32 @@ export class CodecDecoder {
         }
         const program = new Program(gpu);
         const words = this.bundle.bytesOf(p.data.bits);
-        const bitsBuf = gpu.buffer(words.byteLength + 8, undefined, 'tcq-bits');
+        // Writes and submissions share a queue. Each part consumes these
+        // buffers before the next write, without a CPU wait per part.
         gpu.device.queue.writeBuffer(bitsBuf, 0, words);
-        const scaleBuf = gpu.upload(f16ToF32(this.bundle.bytesOf(p.data.scale)));
+        gpu.device.queue.writeBuffer(scaleBuf, 0, f16ToF32(this.bundle.bytesOf(p.data.scale)));
         const nseq = p.rows * p.cols / SEQ;
-        const u = new Uint32Array([p.rows, p.cols, p.bits, p.L, nseq, p.L + (SEQ - 1) * p.bits, 0, 0]);
-        program.add(this.kernels.decode, [bitsBuf, this.lut, scaleBuf, a, gpu.uniform(u)], grid(Math.ceil(nseq / 64)), 'tcq-decode');
-        if (p.seedOut !== null && p.seedOut !== undefined) this.addInverseRotation(program, a, b, p.rows, p.cols, p.seedOut, true);
+        const transpose = p.seedOut != null;
+        const u = new Uint32Array([p.rows, p.cols, p.bits, p.L, nseq, p.L + (SEQ - 1) * p.bits,
+          transpose ? 1 : p.cols, transpose ? p.rows : 1]);
+        program.add(this.kernels.decode, [bitsBuf, this.lut, scaleBuf, a, gpu.uniform(u)], grid(Math.ceil(nseq * 16 / 64)), 'tcq-decode');
+        if (transpose) this.addInverseRotation(program, a, b, p.rows, p.cols, p.seedOut, true);
         this.addInverseRotation(program, a, b, p.rows, p.cols, p.seedIn, false);
         program.add(this.kernels.scatter, [a, dest, gpu.uniform(new Uint32Array([p.rows, p.cols, p.rowOffset, p.rowStride]))], grid(Math.ceil(p.rows * p.cols / 256)), 'tcq-scatter');
         program.run();
-        await gpu.device.queue.onSubmittedWorkDone();
-        bitsBuf.destroy();
-        scaleBuf.destroy();
+        if (++pending === 8) {
+          await gpu.device.queue.onSubmittedWorkDone();
+          pending = 0;
+        }
       }
       out[name] = dest;
       onProgress?.(++done, entries.length);
     }
-    a.destroy();
-    b.destroy();
-    gpu.allocated -= 2 * Math.ceil(maxPart * 4 / 16) * 16;
+    if (pending) await gpu.device.queue.onSubmittedWorkDone();
+    for (const buffer of [a, b, bitsBuf, scaleBuf]) {
+      gpu.allocated -= buffer.size;
+      buffer.destroy();
+    }
     return out;
   }
 }

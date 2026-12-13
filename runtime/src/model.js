@@ -181,32 +181,35 @@ class Plan {
     // Balance the groups. If nine heads fit, two groups of six use less space.
     this.visionBatch = Math.ceil(vh / Math.ceil(vh / fit));
     this.attentionElements = Math.max(this.visionBatch * perHead, decoder);
+    // Both MLPs and the merger run after attention. Their intermediates
+    // can overwrite scores. Normalized inputs are dead when attention
+    // writes its output, and GDN never runs alongside decoder attention.
+    const H = t.hidden_size;
     const scratch = {
-      S: B(Math.max(this.attentionElements, L * this.projW) * 4, 'scores / projection'),
+      S: B(Math.max(this.attentionElements * 4, L * this.projW * 4, L * t.intermediate_size * HB,
+        maxN * Math.max(v.intermediate_size, hd) * HB), 'scores / projection / MLP'),
       P: B(Math.max(this.attentionElements * HB, L * 6144 * 4), 'probabilities / convolution'),
     };
+    const activation = B(Math.max(maxN * hd, L * H, L * 2048) * HB, 'normalized input / attention output');
+    const qkv = B(Math.max(maxN * 3 * hd * HB, L * 5120 * 4), 'vision and decoder QKV / recurrence');
     // vision scratch (shared by both images)
     this.v = {
       patches: images.map(([a, b], i) => B(a * b * 1536 * HB, `patches${i}`)),
-      h: B(maxN * hd * 4, 'v.h'), x: B(maxN * hd * HB, 'v.x'), qkv: B(maxN * 3 * hd * HB, 'v.qkv'),
-      ...scratch, O: B(maxN * hd * HB, 'v.O'),
-      mlp: B(maxN * v.intermediate_size * HB, 'v.mlp'), merge: B((maxN / 4) * hd * 4 * HB, 'v.merge'),
+      h: B(maxN * hd * 4, 'v.h'), x: activation, qkv,
+      ...scratch, O: activation, mlp: scratch.S, merge: scratch.S,
       tables: images.map(([a, b]) => {
         const tb = visionTables(v, a, b);
         return { idx: g.upload(tb.idx), wt: g.upload(tb.wt), cos: g.upload(tb.cos), sin: g.upload(tb.sin) };
       }),
     };
     // language scratch
-    const H = t.hidden_size;
     this.l = {
-      h: B(L * H * 4, 'l.h'), x: B(L * H * HB, 'l.x'),
-      proj: scratch.S, conv: scratch.P, rec: B(L * 2048 * 4, 'l.rec'),
-      gn: B(L * 2048 * HB, 'l.gn'),
-      qkv: B(L * 5120 * 4, 'l.qkv'), Q: B(L * 8 * 256 * HB, 'l.Q'),
-      ...scratch, O: B(L * 2048 * HB, 'l.O'),
-      mlp: B(L * t.intermediate_size * HB, 'l.mlp'), out: B(L * H * 4, 'l.out'),
+      h: B(L * H * 4, 'l.h'), x: activation,
+      proj: scratch.S, conv: scratch.P, rec: qkv, gn: activation,
+      qkv, Q: activation, ...scratch, O: activation,
+      mlp: scratch.S, out: B(L * H * 4, 'l.out'),
       cos: B(L * 64 * 4, 'l.cos'), sin: B(L * 64 * 4, 'l.sin'),
-      rows: B(L * 4, 'l.rows'), src: B(L * H * 4, 'l.src'),
+      rows: B(L * 4, 'l.rows'), src: B((L - shape.imageRows.length) * H * 4, 'l.src'),
     };
     // A checkpoint ends just before the crop. Its tokens and RoPE positions
     // depend only on the instruction and the global frame at this shape.
@@ -215,11 +218,19 @@ class Plan {
     const shared = cachePrefix ? null : { ...recurrent(), ...attention() };
     this.layers = t.layer_types.map(kind => shared ?? (kind === 'linear_attention' ? recurrent() : attention()));
     if (cachePrefix) {
-      this.previous = B(this.v.patches[0].size, 'previous-frame');
-      this.changed = B(4, 'frame-change');
+      this.checksLeft = 2;
+      this.changed = B(8, 'image-changes');
       this.compare = new Program(g);
-      this.compare.add(g.pipeline(K.compareFrameKernel(), 'compare-frame'),
-        [this.v.patches[0], this.previous, this.changed], Math.ceil(this.previous.size / 4096));
+      // These embeddings precede text RoPE and do not depend on the prompt
+      // or crop coordinates. Keep them separate from the decoder residual.
+      this.images = images.map(([h, w], i) => {
+        const patches = this.v.patches[i];
+        const previous = B(patches.size, 'previous-patches');
+        const features = B(h * w / 4 * H * 4, 'vision-features');
+        this.compare.add(g.pipeline(K.compareFrameKernel(i), 'compare-image'),
+          [patches, previous, this.changed], Math.ceil(patches.size / 4096));
+        return { patches, previous, features };
+      });
     }
     // heads
     const I = shape.imageRows.length, P = this.promptCapacity;
@@ -229,11 +240,13 @@ class Plan {
       promptLN: B(P * 1024 * 4, 'h.promptLN'), actLN: B(2048 * 4, 'h.actLN'),
       queries: B((P + 1) * 256 * 4, 'h.queries'), heat: B(I * 4, 'h.heat'), logits: B(16 * 4, 'h.logits'),
     };
+    this.bindings = { vision: [[], []], language: [], suffix: [], heads: [] };
+    this.uniformSlots = [];
     this.buildPrograms();
   }
 
   // Reuse a completed plan's storage when only the text layout changed.
-  // Never carry recurrent state or a frame hit across a layout change.
+  // Only the vision embeddings can survive a layout change.
   reshape(shape) {
     const same = (a, b) => a[0] === b[0] && a[1] === b[1];
     if (shape.L > this.capacity || shape.promptLength > this.promptCapacity ||
@@ -255,19 +268,47 @@ class Plan {
       vision: [shape.frameGrid, shape.foveaGrid].map((grid, i) => this.buildVision(i, grid)),
       language: this.buildLanguage(), suffix: this.compare ? this.buildLanguage(shape.foveaRow) : null, heads: this.buildHeads(),
     };
+    if (this.indirect) this.buildDispatches();
   }
 
-  // Layers share the same dimensions, offsets and constants. Intern the
-  // packed bytes once per layout instead of uploading a buffer per dispatch.
+  // The grids and layer count stay fixed across reshapes. Each dispatch
+  // keeps its slot, but the row count and tile size can change.
+  buildDispatches() {
+    const { vision, language, suffix } = this.programs;
+    const sizes = [];
+    for (const [kind, program] of [...vision, language, suffix].entries()) {
+      for (const step of program.steps) {
+        step.indirectOffset = sizes.length * 4;
+        sizes.push(...step.workgroups, kind);
+      }
+    }
+    const g = this.gpu;
+    const data = new Uint32Array(sizes);
+    if (!this.indirect) {
+      this.sizes = g.buffer(data.byteLength, undefined, 'dispatch sizes');
+      this.indirect = g.buffer(data.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT, 'conditional dispatches');
+      this.compare.add(g.pipeline(K.dispatchKernel(), 'dispatch'), [this.changed, this.sizes, this.indirect],
+        Math.ceil(sizes.length / (4 * 64)));
+    }
+    g.device.queue.writeBuffer(this.sizes, 0, data);
+  }
+
+  // Intern identical parameters within a layout. On a completed plan, reuse
+  // the same buffers in first-use order so their bind groups stay valid.
   params(values) {
     const data = words(values);
     const key = new Uint32Array(data).join();
-    let buffer = this.uniforms.get(key);
-    if (!buffer) {
-      buffer = this.gpu.uniform(data);
-      this.uniforms.set(key, buffer);
+    if (this.uniforms.has(key)) return this.uniforms.get(key);
+    const index = this.uniforms.size;
+    let slot = this.uniformSlots[index];
+    if (!slot || slot.buffer.size < data.byteLength) {
+      slot = this.uniformSlots[index] = { key, buffer: this.gpu.uniform(data) };
+    } else if (slot.key !== key) {
+      this.gpu.device.queue.writeBuffer(slot.buffer, 0, data);
+      slot.key = key;
     }
-    return buffer;
+    this.uniforms.set(key, slot.buffer);
+    return slot.buffer;
   }
 
   mm(prog, kernel, { M, N, K: Kd, x, w, y, bias, xOff = 0, xStride = Kd, wOff = 0, wStride = Kd, yOff = 0, yStride = N, batch = 1, xBatch = 0, wBatch = 0, yBatch = 0, group = 1, kValid = 0, alpha = 1, shift = 0 }, label) {
@@ -288,7 +329,7 @@ class Plan {
   buildVision(i, [gh, gw]) {
     const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.v, v = m.vision;
     const N = gh * gw, D = v.hidden_size, heads = v.num_heads, hd = D / heads, Np = Math.ceil(N / 16) * 16;
-    const prog = new Program(g);
+    const prog = new Program(g, this.bindings.vision[i]);
     const tb = s.tables[i];
     // A small crop can fit all heads in the same space as a few frame heads.
     const batchSize = Math.min(heads, Math.floor(this.attentionElements / (N * Np)));
@@ -326,7 +367,7 @@ class Plan {
     const cut = this.compare && !start ? this.shape.foveaRow : 0;
     const resume = Number(start > 0);
     const offset = start * H;
-    const prog = new Program(g);
+    const prog = new Program(g, start ? this.bindings.suffix : this.bindings.language);
     if (!start) prog.add(k.scatter, [s.h, s.src, s.rows, this.params([this.shape.scatterRows, H, 0, 0])], Math.ceil(this.shape.scatterRows * H / 256), 'lm:embed');
     const rmsU = this.params([H, offset, H, 0, H, F(t.rms_norm_eps), 0, 0]);
     t.layer_types.forEach((kind, i) => {
@@ -361,7 +402,7 @@ class Plan {
   buildHeads() {
     const m = this.model, k = m.kernels, w = m.w, g = this.gpu, s = this.hd, out = this.l.out;
     const L = this.shape.L, I = this.shape.imageRows.length, P = this.shape.promptLength;
-    const prog = new Program(g);
+    const prog = new Program(g, this.bindings.heads);
     prog.add(k.lnGather32, [out, s.imgLN, s.imageRows, this.params([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0])], this.rows(I), 'heads');
     prog.add(k.pointerKeys, [s.imgLN, w['h.pointer_head.key.w'], w['h.pointer_head.key.b'], s.keys, s.imagePos], [4, Math.ceil(I / 16)], 'heads');
     prog.add(k.ln32, [out, s.promptLN, this.params([1024, 0, 1024, 0, 1024, F(1e-5), 0, 0])], this.rows(P), 'heads');
@@ -391,48 +432,76 @@ class Plan {
     q.writeBuffer(this.l.sin, 0, sin);
   }
 
-  encode(encoder, hit = false) {
-    this.programs.language.encode(encoder, 0, 1);
-    if (!hit) this.programs.vision[0].encode(encoder);
-    this.programs.vision[1].encode(encoder);
-    if (hit) this.programs.suffix.encode(encoder);
-    else this.programs.language.encode(encoder, 1);
-    this.programs.heads.encode(encoder);
-  }
-
-  // A new prompt always rebuilds the checkpoint. Copy the frame on the same
-  // command buffer in that case, without waiting for a comparison.
-  async matchesFrame(encoder) {
+  // Indirect dispatches save a round trip on devices with slow readback.
+  // On fast devices, omitting unused dispatches on the CPU costs less.
+  // Measure the first two real checks, including preprocessing. Do not
+  // switch paths because of a single compilation or scheduling stall.
+  async readChanges(encoder) {
     const device = this.gpu.device;
-    const flag = this.flag ??= device.createBuffer({ size: 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    encoder.clearBuffer(this.changed);
-    this.compare.encode(encoder);
-    encoder.copyBufferToBuffer(this.changed, 0, flag, 0, 4);
+    const flag = this.flag ??= device.createBuffer({ size: 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    encoder.copyBufferToBuffer(this.changed, 0, flag, 0, 8);
+    const start = performance.now();
     device.queue.submit([encoder.finish()]);
     await flag.mapAsync(GPUMapMode.READ);
-    const same = new Uint32Array(flag.getMappedRange())[0] === 0;
+    const [frame, crop] = new Uint32Array(flag.getMappedRange());
     flag.unmap();
-    return same;
+    if (this.checksLeft) {
+      if (performance.now() - start < 32) this.checksLeft = 0;
+      else if (--this.checksLeft === 0) this.buildDispatches();
+    }
+    return [frame === 0, crop === 0];
+  }
+
+  encode(encoder, probe = false, { resume = false, reuse = [false, false], indirect } = {}) {
+    const { language, suffix, vision, heads } = this.programs;
+    language.encode(encoder, 0, 1);
+    // For indirect dispatch, preload the saved features. Only a changed
+    // image overwrites them. A direct hit skips the corresponding pass.
+    const hit = probe || (resume && reuse[0]);
+    for (let i = hit ? 1 : 0; i < 2; i++) {
+      const features = !probe && this.images?.[i].features;
+      const offset = (i ? this.shape.foveaRow : this.shape.frameRow) * this.model.text.hidden_size * 4;
+      if (indirect || reuse[i]) encoder.copyBufferToBuffer(features, 0, this.l.h, offset, features.size);
+      if (!reuse[i]) {
+        vision[i].encode(encoder, 0, undefined, indirect);
+        if (features) encoder.copyBufferToBuffer(this.l.h, offset, features, 0, features.size);
+      }
+    }
+    if (hit) suffix.encode(encoder);
+    else if (indirect && resume) {
+      // The GPU enables exactly one decoder path. On a new prompt we
+      // always need the full decoder, even if both image encodings match.
+      language.encode(encoder, 1, undefined, indirect);
+      suffix.encode(encoder, 0, undefined, indirect);
+    } else language.encode(encoder, 1);
+    heads.encode(encoder);
   }
 
   async run(pre = []) {
     let encoder = this.gpu.device.createCommandEncoder();
     for (const p of pre) p.encode(encoder);
     const key = this.prefixKey;
-    const canReuse = this.compare && key !== undefined && key === this.savedKey;
+    const resume = this.imagesValid && key !== undefined && key === this.savedKey;
     this.savedKey = undefined;
-    let hit = false;
-    if (canReuse) {
-      hit = await this.matchesFrame(encoder);
-      encoder = this.gpu.device.createCommandEncoder();
+    let reuse, indirect;
+    if (this.imagesValid) {
+      this.imagesValid = false;
+      encoder.clearBuffer(this.changed);
+      this.compare.encode(encoder);
+      indirect = this.indirect;
+      if (!indirect) {
+        reuse = await this.readChanges(encoder);
+        encoder = this.gpu.device.createCommandEncoder();
+      }
     } else if (this.compare) {
-      encoder.copyBufferToBuffer(this.v.patches[0], 0, this.previous, 0, this.previous.size);
+      for (const { patches, previous } of this.images) encoder.copyBufferToBuffer(patches, 0, previous, 0, patches.size);
     }
-    return this.finish(encoder, hit, key);
+    return this.finish(encoder, { key, resume, reuse, indirect });
   }
 
   // The caller owns the same textures until the click check completes.
-  // The global patches stay untouched, so no frame comparison or flag readback is needed.
+  // Leave the cached image pair intact. The probe does not replace either
+  // the primary crop's features or its saved patches.
   runCrop(pixels, inputs) {
     if (!this.compare || inputs.patches || inputs.prefixKey === undefined || inputs.prefixKey !== this.savedKey) {
       throw new Error('A second crop requires a completed step with the same prompt and GPU frames');
@@ -441,21 +510,28 @@ class Plan {
     this.write(inputs);
     const encoder = this.gpu.device.createCommandEncoder();
     pixels.encodeCrop(encoder);
-    return this.finish(encoder, true, inputs.prefixKey);
+    return this.finish(encoder, { key: inputs.prefixKey, probe: true });
   }
 
-  async finish(encoder, hit, key) {
-    this.encode(encoder, hit);
+  async finish(encoder, { key, probe = false, resume = false, reuse = [false, false], indirect }) {
+    this.encode(encoder, probe, { resume, reuse, indirect });
     const I = this.shape.imageRows.length;
-    const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 16) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 18) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     encoder.copyBufferToBuffer(this.hd.heat, 0, readback, 0, I * 4);
     encoder.copyBufferToBuffer(this.hd.logits, 0, readback, I * 4, 16 * 4);
+    if (indirect) encoder.copyBufferToBuffer(this.changed, 0, readback, (I + 16) * 4, 8);
     this.gpu.device.queue.submit([encoder.finish()]);
     await readback.mapAsync(GPUMapMode.READ);
     const data = new Float32Array(readback.getMappedRange().slice(0));
     readback.unmap();
     this.savedKey = key;
-    return { prefixHit: hit, heatmap: data.subarray(0, I), status: data.subarray(I, I + 3), gesture: data.subarray(I + 8, I + 15) };
+    if (this.compare) this.imagesValid = true;
+    if (indirect) {
+      const [frame, crop] = new Uint32Array(data.buffer, (I + 16) * 4, 2);
+      reuse = [frame === 0, crop === 0];
+    }
+    const hit = probe || (resume && reuse[0]);
+    return { prefixHit: hit, visionHits: reuse, heatmap: data.subarray(0, I), status: data.subarray(I, I + 3), gesture: data.subarray(I + 8, I + 15) };
   }
 
   async profile(fine = false) {
