@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dexterity: privacy policy</title>
-<meta name="description" content="What the Dexterity extension for Chrome and Firefox reads, where it keeps it, and the one download it makes.">
+<meta name="description" content="What the Dexterity extension for Chrome and Firefox reads, where it keeps it, and when it contacts external services.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
@@ -37,8 +37,9 @@
   <p>The Performance chart stays in memory. It tracks local inference timing and weight sizes. It sends no telemetry.</p>
   <p><b>Chrome sync is off by default.</b> If you turn it on in Settings, Chrome copies the settings, the saved lists and the newest 60 runs to <code>chrome.storage.sync</code>. Chrome keeps that in your Google account when Chrome sync is on, under Google's own privacy policy. Dexterity never sees or receives that copy.</p>
 
-  <h2>The one download</h2>
-  <p>To get the model, the extension downloads one file from Hugging Face: <a href="https://huggingface.co/WaveCut/Dexterity">huggingface.co/WaveCut/Dexterity</a>. Hugging Face sees the request like any download, under <a href="https://huggingface.co/privacy">its privacy policy</a>. If you give another address or a local file instead, the extension uses that. It makes no other network requests.</p>
+  <h2>Model downloads and manual update checks</h2>
+  <p>To get the model, the extension downloads one file from Hugging Face: <a href="https://huggingface.co/WaveCut/Dexterity">huggingface.co/WaveCut/Dexterity</a>. Hugging Face sees the request like any download, under <a href="https://huggingface.co/privacy">its privacy policy</a>. If you give another address or a local file instead, the extension uses that.</p>
+  <p>For a manual installation, <b>Check for updates</b> requests the public list of Dexterity releases from GitHub. GitHub receives the request and your IP address under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">its privacy policy</a>. The extension compares versions locally. The request contains no tab data, commands or installed version. There are no background update checks by Dexterity.</p>
 
   <h2>Firefox permissions</h2>
   <p>Clicking the toolbar button grants temporary access to the active tab. Dexterity uses <b>activeTab</b> and <b>scripting</b> to capture the visible tab, find the page element at the pointer, draw the cursor and simulate input. It uses <b>storage</b> and <b>unlimitedStorage</b> to keep the weights and local data. The Firefox sidebar does not sync runs to a browser account.</p>

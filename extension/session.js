@@ -26,8 +26,7 @@
 
 import { RunMeter } from './performance.js';
 import { scriptLine } from './lines.js';
-import { namedClick } from './target.js';
-import { needsClickCheck, confirmClick } from './runtime/heads.js';
+import { needsClickCheck, confirmClick, StepGesture } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { readStep } from './runtime/step.js';
@@ -46,6 +45,7 @@ const POP_MS = 100, BURST_MS = 600;
 const LAND_MS = 35;
 const DEFER_MAX_MS = 150;
 const FAST_TICK_MS = 150;
+const STALL_STEPS = 3, STALL_PX = 12;
 const TICK_MS = [160, 400], TICK_START_MS = 220, TICK_MARGIN_MS = 40, ARRIVE = 0.4, MOVE_PX = 8;
 const FRAME_MS = 1000 / CONTROL_HZ;
 const GLIDE_PIN_MS = 30; // mouse.js: still this long after the gliding mouse stops
@@ -255,6 +255,7 @@ export class Session {
     this.instructions = opts.instructions?.length ? opts.instructions : [{ text: opts.instruction, endRule: opts.endRule }];
     this.index = 0;
     this.smooth = opts.motion === 'smooth' && opts.cursor === 'dexter';
+    this.idleSteps = 0;
     this.fast = opts.inference === 'fast';
     this.tick = this.smooth ? (this.fast ? FAST_TICK_MS : (eng?.tickMs || TICK_START_MS)) : FRAME_MS; // smooth: a frame of a travelling step
     this.clock = []; // [{ frame, at (performance ms), tick }]: from `frame` on, frames start every `tick` ms
@@ -523,7 +524,7 @@ export class Session {
   // once. Typing, a key, a scroll: the service worker sends the events, and the line ends when it
   // answers; the frames go on meanwhile, so the model's history holds what the page did.
   script() {
-    const action = scriptLine(this.current.text) || (this.opts.capture !== 'snapshot' && namedClick(this.current.text));
+    const action = scriptLine(this.current.text);
     this.scripted = !!action;
     if (!action) return;
     if (action.kind === 'wait' || action.kind === 'dance') {
@@ -545,16 +546,10 @@ export class Session {
     }
     if (action.kind !== 'drag') {
       const index = this.index;
-      if (action.kind === 'click') this.log(`line ${index + 1}: checking the exact label “${action.label}”`);
-      else this.log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
-      this.post({ to: 'background', type: action.kind === 'click' ? 'click-label' : 'keys', action }).then(answer => {
+      this.log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
+      this.post({ to: 'background', type: 'keys', action }).then(answer => {
         if (!this.running || this.index !== index) return;
-        if (answer?.ok && action.kind === 'click') {
-          this.pointer = answer.pointer;
-          const t = Date.now();
-          this.moves.push({ t, xy: this.pointer, clearAt: t + LAND_MS });
-          this.finish(`clicked “${action.label}” at (${this.pointer.join(', ')})`);
-        } else if (answer?.ok) this.finish(DONE_AS[action.kind]);
+        if (answer?.ok) this.finish(DONE_AS[action.kind]);
         else this.end(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
       }, e => { if (this.running && this.index === index) this.end(`line ${index + 1} failed: ${e.message || e}`); });
       return;
@@ -584,16 +579,19 @@ export class Session {
       this.rests.push({ from: at + GLIDE_PIN_MS + LAND_MS, to: Infinity });
       this.post({ to: 'background', type: 'path', cut: at });
     }
-    // Let the release reach the page before the next line inspects the target.
-    const last = this.index === this.instructions.length - 1 || reason === 'model status: impossible';
-    if (this.timers.size && (last || this.opts.capture === 'snapshot' || namedClick(this.instructions[this.index + 1].text))) { this.closing = reason; return; }
+    // In Firefox the next line may type into the field this click will focus.
+    const last = this.index === this.instructions.length - 1 || /impossible/.test(reason);
+    if (this.timers.size && (last || this.opts.capture === 'snapshot')) { this.closing = reason; return; }
     this.advance(reason);
   }
 
   advance(reason) {
-    if (this.index === this.instructions.length - 1 || reason === 'model status: impossible') return this.end(reason);
+    if (this.index === this.instructions.length - 1 || /impossible/.test(reason)) return this.end(reason);
     this.log(`instruction ${this.index + 1} of ${this.instructions.length}: ${reason}`);
     this.index++;
+    // A previous click can bias a new instruction toward the same spot.
+    // Start its visual history at the current pointer, keeping the live stream.
+    this.history = new History();
     this.results.length = 0; this.waiting = null; this.ending = null; this.endingFrame = null;
     this.player.next(this.current.endRule);
     this.since = performance.now();
@@ -644,7 +642,7 @@ export class Session {
 
   plan(step) {
     const { model, gpu, plans } = this.eng;
-    const key = `${this.width}x${this.height}:${this.fast}`;
+    const key = `${this.width}x${this.height}:${step.profile === PROFILES.fast}`;
     let entry = plans.get(key);
     // A previous session can still be reading back a result after Stop.
     const reusable = entry && !entry.busy && (entry.layout === step.key || entry.plan.reshape(step.shape));
@@ -681,7 +679,10 @@ export class Session {
     const t0 = performance.now();
     this.meter.begin(t0);
     const index = this.index;
-    const args = { instruction: this.current.text, width: this.width, height: this.height, states: w.states, times: w.times, profile: PROFILES[this.opts.inference] };
+    // If Fast keeps predicting an idle pointer, use the larger image for
+    // the rest of the run. Never turn an idle prediction into a forced click.
+    const profile = this.fast && this.idleSteps < STALL_STEPS ? PROFILES.fast : PROFILES.full;
+    const args = { instruction: this.current.text, width: this.width, height: this.height, states: w.states, times: w.times, profile };
     const step = this.eng.builder.build(args);
     const entry = this.plan(step);
     const { plan, pixels } = entry;
@@ -700,7 +701,7 @@ export class Session {
     const infer = async () => {
       const out = await plan.run([copy]);
       const read = readStep(out, step.readout);
-      if (!this.fast || !needsClickCheck(read, step.readout.leftHeld) ||
+      if (profile !== PROFILES.fast || !needsClickCheck(read, step.readout.leftHeld) ||
           !this.running || this.index !== index) return { read, out };
 
       // Inspect a distant candidate before moving. Keep the actual mouse history
@@ -718,6 +719,13 @@ export class Session {
       if (!this.running) return;
       const now = performance.now(), ms = now - t0;
       this.meter.finish(now);
+      if (index === this.index && profile === PROFILES.fast && this.current.endRule === 'release') {
+        const [x, y, left, right] = w.states.at(-1);
+        const idle = !left && !right && read.gesture === StepGesture.UP && read.done === null &&
+          Math.hypot((read.pointer[0] - x) * this.width, (read.pointer[1] - y) * this.height) < STALL_PX;
+        this.idleSteps = idle ? this.idleSteps + 1 : 0;
+        if (this.idleSteps === STALL_STEPS) this.log('The pointer stalled. Using Full detail for the rest of this run.');
+      }
       this.steps++; this.stepTimes.push(ms);
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });

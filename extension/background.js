@@ -5,7 +5,6 @@
 
 import { addRun, pull, onSyncChanged } from './data.js';
 import { keysOf, keyEvents, scriptLine, WHEEL_LINE_PX } from './lines.js';
-import { findTarget, namedClick } from './target.js';
 import { pickDance } from './fun.js';
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -74,27 +73,6 @@ async function dispatch(events, method = 'Input.dispatchMouseEvent') {
   finally { if (run.lock) await cdp('Input.setIgnoreInputEvents', { ignore: true }); }
 }
 
-// Hover can open a menu or move a control. Check the same document and
-// hit point again before sending a trusted press.
-async function clickNamed(r, action) {
-  const locate = async () => {
-    const [frame] = await api.scripting.executeScript({ target: { tabId: r.tabId }, func: findTarget, args: [action] });
-    if (run !== r || r.stopping) throw new Error('The run ended.');
-    if (!frame?.result || frame.result.error) throw new Error(frame?.result?.error || 'Cannot inspect the target.');
-    return { ...frame.result, documentId: frame.documentId };
-  };
-  if (r.mouse.left || r.mouse.right) throw new Error('A mouse button is down.');
-  const { x, y, documentId } = await locate();
-  const until = Date.now() + 150;
-  await sendMouse({ x, y, left: false, right: false, until, rest: until + 80 });
-  await pause(Math.max(0, until - Date.now()));
-  const check = await locate();
-  if (documentId !== check.documentId || x !== check.x || y !== check.y) throw new Error('The target moved after hover.');
-  await sendMouse({ x, y, left: true, right: false, glide: true, popUntil: Date.now() + 100 });
-  await sendMouse({ x, y, left: false, right: false, glide: true, burstUntil: Date.now() + 600 });
-  return [x, y];
-}
-
 // Lines without the model (lines.js): typing and keys into the focused element, wheel at the pointer.
 // They wait in the queue of the mouse commands, so the events keep their order. A key goes every
 // KEY_GAP_MS, a wheel line every WHEEL_GAP_MS, so that the person sees the page follow.
@@ -103,7 +81,6 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 function runLine(action) {
   const r = run;
   const job = r.queue.then(async () => {
-    if (action.kind === 'click') return clickNamed(r, action);
     if (action.kind === 'scroll') {
       const [x, y] = r.pointer ?? [0, 0];
       let left = Math.abs(action.dx || action.dy);
@@ -122,7 +99,7 @@ function runLine(action) {
       await pause(KEY_GAP_MS);
     }
   });
-  r.queue = job.catch(e => log(`input failed: ${e.message || e}`));
+  r.queue = job.catch(e => log(`keys failed: ${e.message || e}`));
   return job;
 }
 
@@ -130,34 +107,32 @@ function runLine(action) {
 // The overlay hears of it first, so that the cursor starts to move with the page. In smooth motion
 // (`glide`) the overlay already glides along the path and takes only the button changes.
 function applyMouse(c) {
-  run.queue = run.queue.then(() => sendMouse(c)).catch(e => log(`input failed: ${e.message || e}`));
-}
-
-async function sendMouse(c) {
   const m = run.mouse;
-  if (run.cursor !== 'hidden') {
-    const press = c.left && !m.left ? 'left' : c.right && !m.right ? 'right' : null;
-    const release = !c.left && m.left ? 'left' : !c.right && m.right ? 'right' : null;
-    api.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', x: c.x, y: c.y, until: c.until, rest: c.rest, popUntil: c.popUntil, burstUntil: c.burstUntil, press, release, glide: !!c.glide }).catch(() => {});
-  }
-  run.pointer = [c.x, c.y];
-  const held = m.left ? 'left' : m.right ? 'right' : 'none';
-  const events = [{ type: 'mouseMoved', x: c.x, y: c.y, button: held, buttons: (m.left ? 1 : 0) | (m.right ? 2 : 0) }];
-  for (const [key, name] of [['left', 'left'], ['right', 'right']]) {
-    if (c[key] === m[key]) continue;
-    if (c[key]) {
-      const now = performance.now(), p = m.lastPress;
-      const count = p && p.button === name && now - p.t < DOUBLE_CLICK_MS && Math.hypot(c.x - p.x, c.y - p.y) <= DOUBLE_CLICK_PX ? p.count + 1 : 1;
-      m.lastPress = { button: name, t: now, x: c.x, y: c.y, count };
-      m[key] = true;
-      events.push({ type: 'mousePressed', x: c.x, y: c.y, button: name, buttons: (m.left ? 1 : 0) | (m.right ? 2 : 0), clickCount: count });
-    } else {
-      m[key] = false;
-      events.push({ type: 'mouseReleased', x: c.x, y: c.y, button: name, buttons: (m.left ? 1 : 0) | (m.right ? 2 : 0), clickCount: m.lastPress?.count ?? 1 });
+  run.queue = run.queue.then(async () => {
+    if (run.cursor !== 'hidden') {
+      const press = c.left && !m.left ? 'left' : c.right && !m.right ? 'right' : null;
+      const release = !c.left && m.left ? 'left' : !c.right && m.right ? 'right' : null;
+      api.tabs.sendMessage(run.tabId, { type: 'dexter-cursor', x: c.x, y: c.y, until: c.until, rest: c.rest, popUntil: c.popUntil, burstUntil: c.burstUntil, press, release, glide: !!c.glide }).catch(() => {});
     }
-  }
-  if (c.scrollTicks) events.push({ type: 'mouseWheel', x: c.x, y: c.y, deltaX: 0, deltaY: -c.scrollTicks * LINE_PX });
-  await dispatch(events);
+    run.pointer = [c.x, c.y];
+    const held = m.left ? 'left' : m.right ? 'right' : 'none';
+    const events = [{ type: 'mouseMoved', x: c.x, y: c.y, button: held, buttons: (m.left ? 1 : 0) | (m.right ? 2 : 0) }];
+    for (const [key, name] of [['left', 'left'], ['right', 'right']]) {
+      if (c[key] === m[key]) continue;
+      if (c[key]) {
+        const now = performance.now(), p = m.lastPress;
+        const count = p && p.button === name && now - p.t < DOUBLE_CLICK_MS && Math.hypot(c.x - p.x, c.y - p.y) <= DOUBLE_CLICK_PX ? p.count + 1 : 1;
+        m.lastPress = { button: name, t: now, x: c.x, y: c.y, count };
+        m[key] = true;
+        events.push({ type: 'mousePressed', x: c.x, y: c.y, button: name, buttons: (m.left ? 1 : 0) | (m.right ? 2 : 0), clickCount: count });
+      } else {
+        m[key] = false;
+        events.push({ type: 'mouseReleased', x: c.x, y: c.y, button: name, buttons: (m.left ? 1 : 0) | (m.right ? 2 : 0), clickCount: m.lastPress?.count ?? 1 });
+      }
+    }
+    if (c.scrollTicks) events.push({ type: 'mouseWheel', x: c.x, y: c.y, deltaX: 0, deltaY: -c.scrollTicks * LINE_PX });
+    await dispatch(events);
+  }).catch(e => log(`input failed: ${e.message || e}`));
 }
 
 // Screencast frame formats (the fallback when tab video is not allowed): JPEG q50 is what the
@@ -179,7 +154,7 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
   const tab = await api.tabs.get(tabId);
   const fmt = FRAME_FORMATS[frames] || FRAME_FORMATS.jpeg50;
   const lines = (instructions?.length ? instructions.map(i => i.text) : [instruction]).filter(Boolean);
-  if (lines.length && lines.every(line => scriptLine(line) || namedClick(line))) capture = 'none';
+  if (lines.length && lines.every(line => scriptLine(line))) capture = 'none';
   // the entry of the run history (data.js); the offscreen document's messages fill in the rest
   const record = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), url: tab.url || '', title: tab.title || '', lines, done: 0 };
   run = { tabId, capture, cursor, lock, mime: fmt.mime, mouse: { left: false, right: false }, queue: Promise.resolve(), record };
@@ -235,7 +210,6 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
 
 async function cleanup(reason) {
   if (!run) return;
-  run.stopping = true;
   const { tabId, capture, lock, cursor } = run;
   blinkIcon(false);
   const ok = LINE_DONE.test(reason), failed = LINE_FAILED.test(reason);
@@ -317,15 +291,11 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.to !== 'background') return;
   if (msg.type === 'start') { start(msg).then(() => reply({ ok: true }), e => reply({ ok: false, error: String(e.message || e) })); return true; }
-  if (msg.type === 'stop') {
-    if (run) run.stopping = true;
-    post({ to: 'offscreen', type: 'stop', reason: 'stopped by the user' });
-    return;
-  }
+  if (msg.type === 'stop') { post({ to: 'offscreen', type: 'stop', reason: 'stopped by the user' }); return; }
   if (msg.type === 'mouse' && run) { applyMouse(msg.command); return; }
-  if (msg.type === 'keys' || msg.type === 'click-label') {
+  if (msg.type === 'keys') {
     if (!run) { reply({ ok: false, error: 'no run' }); return; }
-    runLine(msg.action).then(pointer => reply({ ok: true, pointer }), e => reply({ ok: false, error: String(e.message || e) }));
+    runLine(msg.action).then(() => reply({ ok: true }), e => reply({ ok: false, error: String(e.message || e) }));
     return true;
   }
   // a Wait or Dance line: the mouse stands up at the pointer from `from` to `until` (epoch ms)

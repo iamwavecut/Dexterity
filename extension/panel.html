@@ -106,7 +106,7 @@
         <div class="row"><button id="delete-yes" type="button" class="danger">Delete</button><button id="delete-no" type="button">Keep</button></div>
       </div>
       <label class="field">Inference <select id="inference"><option value="full">Full detail</option><option value="fast">Fast (experimental)</option></select></label>
-      <p class="hint">Use Full detail for small controls. Fast uses a smaller image and checks distant clicks with a second crop.</p>
+      <p class="hint">Use Full detail for small controls. Fast checks distant clicks with a second crop. If the pointer stalls, the rest of the run uses Full detail.</p>
       <details class="other" id="model-source">
         <summary id="model-source-label">Replace the weights</summary>
         <div class="row"><input id="url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="download" type="button">Download</button></div>
@@ -171,6 +171,11 @@
       <label class="check"><input id="keepHistory" type="checkbox"> Keep a history of runs on this computer</label>
       <label data-chromium class="check"><input id="sync" type="checkbox"> Sync settings, saved commands and history with my Google account</label>
       <p data-chromium class="hint">Sync uses Chrome sync: it works when you are signed in to Chrome with sync on. It keeps the newest 60 runs.</p>
+    </section>
+    <section id="updates" hidden>
+      <div class="row"><span></span><button type="button">Check for updates</button></div>
+      <div class="muted" role="status" aria-live="polite"></div>
+      <a target="_blank" rel="noopener noreferrer" hidden></a>
     </section>
   </div>
 </div>

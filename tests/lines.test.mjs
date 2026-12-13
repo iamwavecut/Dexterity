@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { scriptLine, keyEvents, keysOf, CTRL, META, SHIFT, DANCE_MS } from '../extension/lines.js';
 
 test('lines for the model stay with the model', () => {
-  for (const line of ['Click the "Reject all" button', 'Press the "Reject all" button', 'Press Enter to search',
+  for (const line of ['Click the "Sync State" menu row', 'Click “Item”', 'Click the "Sync" button',
+    'Click the "Reject all" button', 'Press the "Reject all" button', 'Press Enter to search',
     'Scroll down until "Next" is visible', 'Scroll down', 'Type the name into the search box', 'Drag "Slack" into "Connected"',
     'Dance with the "Settings" dialog', 'Dance floss on the button']) {
     assert.equal(scriptLine(line), null, line);

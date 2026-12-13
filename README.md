@@ -16,6 +16,8 @@ Research prototype. The 0.2.0 ZIP and source build offer **Settings → Model �
 
   Another way: unzip the file, click "Load unpacked" and choose the folder with `manifest.json` in it. Keep that folder: Chrome loads the extension from it.
 
+  For an unpacked Chromium extension or temporary Firefox installation, use **Settings → Check for updates**. This requests the public release list from GitHub and links to a newer stable ZIP for your browser. Store installations use browser updates.
+
   A ZIP install does not update itself. For a new version, remove Dexterity in `chrome://extensions` and drop the new ZIP; the panel then downloads the model again. For an unpacked folder, replace the folder and click the reload arrow on the extension's card. Chrome on Windows and macOS takes extensions from outside the Web Store only unpacked, so there is no `.crx` file.
 - From source: see [Run it](#run-it).
 
@@ -64,7 +66,6 @@ The model does one concrete action per instruction best, so a task is a list of 
 
 | Line | What the extension does |
 |---|---|
-| `Click the "Sync" button`, `Click the "Sync State" menu row`, `Click "Item"` | Chromium checks the exact label in the main document and checks the target again after hover. It stops if the match is missing, ambiguous or moves. |
 | `Drag from (x1, y1) to (x2, y2)` | A drag by CSS pixels of the tab. In the release episodes the planner made such drags itself. |
 | `Type "text"` | Types into the focused element, key by key: keydown, keypress, input, keyup, as from a keyboard. |
 | `Press Enter`, `Press Ctrl+A`, `Press Shift+Tab` | Presses one key with its modifiers. |
@@ -72,7 +73,7 @@ The model does one concrete action per instruction best, so a task is a list of 
 | `Wait 2 s` | Pauses, so that the page can load before the next line. From 1.5 s on, the Dexterity mouse stands up as the mascot and waits. |
 | `Dance`, `Dance floss`, `Dance the carlton for 5 s` | The mascot dances for 3 s, or as long as the line says: floss, bee's knees, cha-cha, carlton, hype, dab, horse, banana, take the L. Without a name it picks one. |
 
-For exact clicks, use double quotes and put one command on each line. If all lines use the commands in the table, Chromium skips screen capture and model loading. For a canvas or a control inside a frame, use a visual instruction such as `Click the blue Sync button at the top right`. Firefox uses the model for both forms of click.
+Click commands use the captured pixels, including commands such as `Click the "Sync" button`. Quotes are part of the model prompt. The model also sees canvas and WebGL content. You can describe an action without the exact label, for example `Click to open the list of items I own`. Each new line starts with fresh pointer history. In Fast mode, three idle predictions on a release-ended command switch the rest of the run to Full detail. It can miss small or similar targets. A button release ends the line with the default settings. It does not confirm that the intended action succeeded.
 
 In Chromium, keys go through the debugger (`Input.dispatchKeyEvent`), so the page gets trusted events and the browser inserts the text itself; a `KeyboardEvent` made by a script inserts nothing. Click a field first, for example with a model line "Click the "Search" box".
 
@@ -110,6 +111,8 @@ Run `node bench/firefox-test.mjs --model` to test the sidebar with a temporary p
 The Chrome build still goes to `dist/extension`. For either target, you can pass an output directory before `--target`. The build replaces the contents of that directory.
 
 ## Test it
+
+`EXTRA_FLAGS=--force-device-scale-factor=2 node bench/extension-test.mjs --canvas 2 --capture cdp --frames png` tests six clicks on one WebGL canvas. The number rotates the targets. The test checks the actual hit and model steps for each line. Add `--small` for 28 px rows.
 
 `node bench/extension-test.mjs` runs the built extension in Chrome for Testing (`CFT=<binary>`): 16 tasks on synthetic scenes by default, or `--cb all` for the component demos on their live ComponentBench v2 pages, where a task passes when the page shows its "Task completed" banner. On an Apple M2 Max, with the 3-bit weights and smooth motion, 15 of the 16 scene tasks hit their target. With the release prompts, 1 of the 5 component demos passes. With lines in the planner's style (a column name for a date, pixel drags for the lists and for a slider correction), 4 of 5 pass, as in the [site's recording](https://iamwavecut.github.io/Dexterity/#how); the context menu does not.
 

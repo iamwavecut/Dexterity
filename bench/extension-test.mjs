@@ -5,6 +5,8 @@
 //        [--capture cdp|tab] [--frames jpeg50|webp100|png] [--end release|status] [--cursor dexter|arrow|hidden]
 //        [--theme pink|blue|green|lilac|yellow] [--size 2.5] [--motion smooth|real] [--inference full|fast] [--lock on|off] [--video DIR]
 //        [--video-scale 1|2] [--dump DIR] [--max 30] [--headed] [--profile DIR] [--cb all|NAME,NAME]
+// --canvas [rotation] runs visual commands on a WebGL surface at 2015x1599.
+// --small reduces the canvas targets to 28 px. Use EXTRA_FLAGS=--force-device-scale-factor=2 for Retina.
 // --check-unload unloads and reloads the stored model through the panel before the first task.
 // --video records the page as a person sees it; --dump saves the model's two input frames per step.
 // --chain runs tasks of one scene as the lines of one run (the panel's multi-line commands): 6+7 is
@@ -32,18 +34,27 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 }, []));
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const weights = args.weights || '.cache/model/dexter-tcq3.bin';
-const targets = JSON.parse(fs.readFileSync(path.join(root, '.cache/scenes/targets.json')));
+const targets = args.canvas ? [] : JSON.parse(fs.readFileSync(path.join(root, '.cache/scenes/targets.json')));
 const tasks = (args.tasks ? String(args.tasks).split(',').map(Number) : targets.map((_, i) => i));
 // --scene NAME --text "a|b|c": one run of free lines on a scene, without targets (clicks only)
 const freeScene = args.scene ? String(args.scene) : null;
-const livePage = args.page ? String(args.page) : null;
+const canvas = args.canvas && [
+  ['Click the "Sync State" menu row', 'Sync State'],
+  ['Click the "Inventry" button', 'Inventory'],
+  ['Click the button to see where I am on the map', 'World Map'],
+  ['Click the gear menu for changing preferences', 'Settings'],
+  ['Click to open the list of items I own', 'Inventory'],
+  ['Click the Map button', 'World Map'],
+];
+const livePage = canvas ? `bench/canvas-test.html?shift=${args.canvas === true ? 0 : Number(args.canvas)}${args.small ? '&small' : ''}`
+  : args.page ? String(args.page) : null;
 const demos = SCENARIOS.flatMap(g => g.items).filter(i => i.task);
 const cbNames = args.cb ? String(args.cb).split(',') : null;
 const cbRuns = cbNames && demos.filter(i => cbNames.includes('all') || cbNames.includes(i.name) || cbNames.includes(i.task)).map(cb => ({ cb }));
 if (cbNames && !cbRuns.length) throw new Error(`no component demo named ${args.cb}`);
 const runs = cbRuns ?? (livePage ? [{ page: livePage }] : freeScene ? [null] : args.chain ? String(args.chain).split(',').map(c => c.split('+').map(Number)) : tasks.map(t => [t]));
 for (const r of runs) if (Array.isArray(r) && new Set(r.map(t => targets[t].scene)).size > 1) throw new Error(`chain ${r.join('+')} spans scenes`);
-const texts = args.text ? String(args.text).split('|') : null;
+const texts = canvas ? canvas.map(([prompt]) => prompt) : args.text ? String(args.text).split('|') : null;
 if ((freeScene || livePage) && !texts) throw new Error('--scene and --page need --text');
 if (texts && !freeScene && !livePage && (runs.length !== 1 || texts.length !== runs[0].length)) throw new Error('--text needs one chain with as many lines');
 const linesOf = run => (run ? run.map((i, k) => texts?.[k] ?? targets[i].task) : texts);
@@ -209,7 +220,7 @@ for (const run of runs) {
   const cb = run?.cb ?? null, live = run?.page ? (/^https?:/.test(run.page) ? run.page : `${base}/${run.page}`) : null, chain = Array.isArray(run) ? run : null;
   const t = cb ? cb.task : chain ? chain.join('+') : live ? 'page' : freeScene, target = chain ? targets[chain[0]] : { scene: cb || live ? null : freeScene };
   const lines = cb ? (args.lines ? String(args.lines).split('|') : cb.lines) : linesOf(chain);
-  const view = cb || live ? [1280, 720] : [1280, 800];
+  const view = canvas ? [2015, 1599] : cb || live ? [1280, 720] : [1280, 800];
   if (live && args['clear-cookies']) await context.clearCookies();
   if (cb) await scene.goto(cb.url, { waitUntil: 'networkidle', timeout: 60000 });
   else if (live) { await scene.goto(live, { waitUntil: 'domcontentloaded', timeout: 60000 }); await scene.waitForTimeout(3000); }
@@ -272,6 +283,14 @@ for (const run of runs) {
     lastStatus: steps.at(-1)?.status, gestures: steps.map(s => s.gesture), pointers: steps.map(s => s.pointer),
     logs: events.filter(e => e.type === 'log').map(e => e.text),
   };
+  if (canvas) {
+    row.lineHits = canvas.map(([, label], i) => {
+      const actual = report?.clicks[i];
+      return Number(!!actual?.trusted && actual.label === label && lineSteps[i] > 0);
+    });
+    row.success = row.hit = +(report?.clicks.length === lines.length && row.lineHits.every(Boolean));
+    if (!row.success) process.exitCode = 1;
+  }
   result.tasks.push(row);
   console.error(JSON.stringify({ task: t, hit: row.hit, ...(report ? { report } : {}), ...(cb ? { success: row.success, line: `${row.line}/${row.lines}`, banner: bannerAfter } : {}), ...(lines.length > 1 ? { lineHits: row.lineHits, clicks } : {}), clicked: row.clicked, steps: row.steps, lineSteps, medianMs: row.medianMs, deferMs: row.deferMs, seconds: row.seconds, tick: row.tickMs, dirty: [row.dirtyNewest, row.dirtyEarlier], latency: row.frameLatencyMs, reason: row.reason, click }));
   if (!ended) await worker.evaluate(() => globalThis.dexterity.cleanup('test timeout'));
