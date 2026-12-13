@@ -85,7 +85,7 @@ const grid2d = n => (n > 65535 ? [65535, Math.ceil(n / 65535)] : [n, 1]);
 
 export class GpuPixels {
   // targets: [frame patches buffer, fovea patches buffer] (Plan.v.patches)
-  constructor(gpu, width, height, targets, profile = PROFILES.full) {
+  constructor(gpu, width, height, targets, profile = PROFILES.full, scratch) {
     const { crop: FOVEA_CROP, render: FOVEA_RENDER } = profile;
     this.gpu = gpu;
     this.width = width; this.height = height;
@@ -100,10 +100,13 @@ export class GpuPixels {
     const up = a => gpu.upload(a);
     const fx = taps(width, w), fy = taps(height, h), cx = taps(FOVEA_CROP, FOVEA_RENDER);
     const frameMid = 3 * height * w, foveaMid = 3 * FOVEA_CROP * FOVEA_RENDER;
-    this.mid = gpu.buffer((2 * frameMid + foveaMid) * 4, undefined, 'pixels.mid');
+    // The global vertical pass finishes before the crop starts. Both
+    // finish before vision attention uses the plan's score buffer.
+    const bytes = Math.max(2 * frameMid, foveaMid) * 4;
+    this.mid = scratch?.size >= bytes ? scratch : gpu.buffer(bytes, undefined, 'pixels.mid');
     const t = { fxlo: up(fx.lo), fxw: up(fx.wt), fylo: up(fy.lo), fyw: up(fy.wt), clo: up(cx.lo), cw: up(cx.wt) };
     const uniform = vals => gpu.uniform(new Int32Array(vals));
-    this.foveaUniform = uniform([0, 0, FOVEA_CROP, FOVEA_RENDER, cx.count, 2 * frameMid, width, height]);
+    this.foveaUniform = uniform([0, 0, FOVEA_CROP, FOVEA_RENDER, cx.count, 0, width, height]);
     const prog = new Program(gpu);
     const frameTaps = (offset) => uniform([0, 0, height, w, fx.count, offset, width, height]);
     prog.add(hk, [this.earlier.createView(), t.fxlo, t.fxw, this.mid, frameTaps(0)], grid2d(Math.ceil(height * w / 256)), 'pixels');
@@ -113,7 +116,7 @@ export class GpuPixels {
     prog.add(vk, [this.mid, t.fylo, t.fyw, targets[0], uniform([w, h, fy.count, height, 0, frameMid, frameTotal, 0])], grid2d(Math.ceil(frameTotal / 256)), 'pixels');
     this.cropStart = prog.steps.length;
     prog.add(hk, [this.newest.createView(), t.clo, t.cw, this.mid, this.foveaUniform], grid2d(Math.ceil(FOVEA_CROP * FOVEA_RENDER / 256)), 'pixels');
-    prog.add(vk, [this.mid, t.clo, t.cw, targets[1], uniform([FOVEA_RENDER, FOVEA_RENDER, cx.count, FOVEA_CROP, 2 * frameMid, 2 * frameMid, foveaTotal, 0])], grid2d(Math.ceil(foveaTotal / 256)), 'pixels');
+    prog.add(vk, [this.mid, t.clo, t.cw, targets[1], uniform([FOVEA_RENDER, FOVEA_RENDER, cx.count, FOVEA_CROP, 0, 0, foveaTotal, 0])], grid2d(Math.ceil(foveaTotal / 256)), 'pixels');
     this.program = prog;
   }
 

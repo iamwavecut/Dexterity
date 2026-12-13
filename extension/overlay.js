@@ -132,6 +132,8 @@
     tinted = false;
   }
 
+  if (api.runtime.getManifest().sidebar_action) globalThis.dexterityHideCursor = hideNow;
+
   function showTint({ color, stops }) {
     const width = stops[stops.length - 1][0];
     const grad = dir => `linear-gradient(${dir}, ${stops.map(([d, a]) => `rgba(${color.join(',')},${a}) ${d}px`).join(', ')})`;

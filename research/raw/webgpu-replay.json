@@ -1,0 +1,348 @@
+{
+ "reference": "267968f",
+ "hardware": "Apple M2 Max, macOS arm64",
+ "fixture": "scene_12_near, TCQ-3, 1280 x 800. Times in ms. Each pair shares weights and uses separate plans. All checked values match bit for bit.",
+ "paired": {
+  "Chrome 158 Fast": {
+   "shape": "330:24,40:12,12:128:24",
+   "longer": "349:24,40:12,12:128:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 6,
+   "planBytes": [83408192, 85510032],
+   "withPixels": [96015584, 85534512],
+   "reshapeBytes": 0,
+   "newGroups": 0,
+   "indirect": false,
+   "checks": {
+    "heatmap": 8556,
+    "status": 93,
+    "gesture": 217,
+    "hidden": 10631168
+   },
+   "times": {
+    "before": {
+     "frame": [115.72, 107.47, 98.91, 94.41, 95.92, 93.99, 95.39],
+     "crop": [26.9, 24.01, 21.92, 21.59, 21.8, 22.45, 21.69],
+     "repeat": [16.16, 15.67, 16.17],
+     "prompt": [58.26, 56.43, 58.48]
+    },
+    "after": {
+     "frame": [112.8, 115.28, 91.88, 93.18, 92.83, 93.57, 91.44],
+     "crop": [26.88, 23.09, 21.45, 21.56, 24.99, 21.52, 21.59],
+     "repeat": [2.07, 1.75, 0.95],
+     "prompt": [57.14, 58.2, 61.32]
+    }
+   }
+  },
+  "Chrome for Testing 151 Fast": {
+   "shape": "330:24,40:12,12:128:24",
+   "longer": "349:24,40:12,12:128:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 6,
+   "planBytes": [83408192, 85510032],
+   "withPixels": [96015584, 85534512],
+   "reshapeBytes": 0,
+   "newGroups": 0,
+   "indirect": false,
+   "checks": {
+    "heatmap": 9660,
+    "status": 105,
+    "gesture": 245,
+    "hidden": 11982848
+   },
+   "times": {
+    "before": {
+     "frame": [116.24, 118.94, 113.19, 121.15, 121.64, 121.71, 129.98, 125.83, 121.29],
+     "crop": [27.14, 26.06, 27.31, 27.51, 27.91, 26.06, 25.09, 27.33, 25.37],
+     "repeat": [19.57, 18.31, 18.61],
+     "prompt": [67.38, 65.5, 67.56]
+    },
+    "after": {
+     "frame": [114.94, 117.72, 120.28, 120.59, 112.43, 117.45, 113.69, 120.57, 110.92],
+     "crop": [27.1, 25.27, 28.79, 27.95, 26.17, 28.69, 25.09, 27.44, 25.56],
+     "repeat": [2.04, 2.17, 1.12],
+     "prompt": [66.67, 67.24, 66.44]
+    }
+   }
+  },
+  "Chrome 158 Full": {
+   "shape": "1114:34,56:42,42:224:24",
+   "longer": "1133:34,56:42,42:224:43",
+   "half": true,
+   "subgroups": true,
+   "visionBatch": 2,
+   "planBytes": [182921648, 182921648],
+   "withPixels": [201962448, 182952912],
+   "reshapeBytes": 0,
+   "newGroups": 0,
+   "indirect": false,
+   "checks": {
+    "heatmap": 17423,
+    "status": 57,
+    "gesture": 133,
+    "hidden": 21829632
+   },
+   "times": {
+    "before": {
+     "frame": [312.58, 313.74, 313.84, 313.92, 320.81],
+     "crop": [],
+     "repeat": [103.25, 102.67, 103.28],
+     "prompt": [176.88, 171.1, 174.96]
+    },
+    "after": {
+     "frame": [312.29, 311.66, 310.79, 313.25, 311.34],
+     "crop": [],
+     "repeat": [2.76, 1.94, 1.5],
+     "prompt": [175.28, 171.34, 174.34]
+    }
+   }
+  },
+  "Chrome 158 Fast FP32, default limits, forced indirect": {
+   "shape": "330:24,40:12,12:128:24",
+   "longer": "349:24,40:12,12:128:43",
+   "half": false,
+   "subgroups": false,
+   "visionBatch": 6,
+   "planBytes": [108614976, 112818064],
+   "withPixels": [121222368, 112842544],
+   "reshapeBytes": 0,
+   "newGroups": 0,
+   "indirect": true,
+   "checks": {
+    "heatmap": 7452,
+    "status": 81,
+    "gesture": 189,
+    "hidden": 9279488
+   },
+   "times": {
+    "before": {
+     "frame": [185.66, 162.06, 161.82, 161.88, 161.84],
+     "crop": [33.2, 32.73, 33.08, 33.38, 33.09],
+     "repeat": [32.41, 32.86, 32.42],
+     "prompt": [98.58, 97.86, 99.43]
+    },
+    "after": {
+     "frame": [147.75, 150.02, 148.14, 148.71, 147.94],
+     "crop": [31.53, 32.19, 32.05, 32.22, 31.67],
+     "repeat": [12.62, 11.9, 11.6],
+     "prompt": [93.16, 91.94, 93.19]
+    }
+   }
+  },
+  "Chrome 158 Full FP32, default limits, forced indirect": {
+   "shape": "1114:34,56:42,42:224:24",
+   "longer": "1133:34,56:42,42:224:43",
+   "half": false,
+   "subgroups": false,
+   "visionBatch": 2,
+   "planBytes": [238315952, 238315952],
+   "withPixels": [257356752, 238347216],
+   "reshapeBytes": 0,
+   "newGroups": 0,
+   "indirect": true,
+   "checks": {
+    "heatmap": 15589,
+    "status": 51,
+    "gesture": 119,
+    "hidden": 19548160
+   },
+   "times": {
+    "before": {
+     "frame": [538.94, 516.88, 516.91],
+     "crop": [],
+     "repeat": [180.7, 179.56, 178.38],
+     "prompt": [297.34, 292.15, 297.91]
+    },
+    "after": {
+     "frame": [496.91, 498.23, 497.89],
+     "crop": [],
+     "repeat": [16.62, 16.62, 15.56],
+     "prompt": [283.8, 270.44, 277.63]
+    }
+   }
+  },
+  "Firefox 162 Fast": {
+   "shape": "330:24,40:12,12:128:24",
+   "longer": "349:24,40:12,12:128:43",
+   "half": true,
+   "subgroups": false,
+   "visionBatch": 6,
+   "planBytes": [83408192, 85510032],
+   "withPixels": [96015584, 85534512],
+   "reshapeBytes": 0,
+   "newGroups": 0,
+   "indirect": true,
+   "checks": {
+    "heatmap": 8556,
+    "status": 93,
+    "gesture": 217,
+    "hidden": 10631168
+   },
+   "times": {
+    "before": {
+     "frame": [293.42, 300.1, 191.7, 202.08, 193, 200.08, 193.24],
+     "crop": [97, 100.08, 96.82, 100.04, 98.96, 100, 99.26],
+     "repeat": [99.3, 99.98, 97.04],
+     "prompt": [96.22, 99.94, 97.72]
+    },
+    "after": {
+     "frame": [299.9, 292.94, 200.04, 192.98, 199.86, 193.18, 200.04],
+     "crop": [100.04, 98.94, 100.04, 98.96, 100.08, 97.36, 99.88],
+     "repeat": [99.96, 92.56, 100.08],
+     "prompt": [99.92, 96.64, 100.04]
+    }
+   }
+  }
+ },
+ "extension": "Chrome for Testing 151. TCQ-3, 1280 x 800, tab video, smooth motion, Dexterity cursor and input lock. Each build starts with a new test profile and runs Fast before Full. Each task ends on release or after 8 s. Step median is the upper middle sample. p95 uses nearest rank.",
+ "fast": {
+  "before": {
+   "summary": {
+    "steps": 30,
+    "medianMs": 124,
+    "p95Ms": 196,
+    "seconds": 16.6,
+    "miss": [6],
+    "dirty": 1,
+    "prefixHits": 0,
+    "probes": 10,
+    "probeHits": 10,
+    "refined": 8,
+    "frameHits": 1,
+    "cropHits": 2,
+    "promptHits": 0,
+    "decoderHits": 0
+   },
+   "tasks": [
+    {"task": "0", "hit": 1, "click": [646, 388, 1], "stepMs": [465], "hostMs": [13.3], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.8, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "1", "hit": 1, "click": [631, 236, 1], "stepMs": [141], "hostMs": [2.6], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 0, "cropHits": 1, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "2", "hit": 1, "click": [686, 447, 1], "stepMs": [128], "hostMs": [3.7], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "3", "hit": 1, "click": [799, 440, 1], "stepMs": [136], "hostMs": [1.4], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "4", "hit": 1, "click": [205, 233, 1], "stepMs": [122, 139, 112], "hostMs": [1.5, 0.5, 0.5], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "5", "hit": 1, "click": [360, 15, 1], "stepMs": [127, 137], "hostMs": [0.6, 1.1], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "6", "hit": 0, "click": [378, 196, 1], "stepMs": [123, 112], "hostMs": [1.6, 0.5], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "7", "hit": 1, "click": [312, 332, 1], "stepMs": [150], "hostMs": [1.4], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "8", "hit": 1, "click": [409, 306, 1], "stepMs": [151, 113], "hostMs": [1.4, 0.9], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "9", "hit": 1, "click": [1236, 18, 1], "stepMs": [123, 112, 116], "hostMs": [2, 1, 0.9], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.7, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "10", "hit": 1, "click": [84, 234, 1], "stepMs": [124, 142], "hostMs": [1.2, 0.5], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "11", "hit": 1, "click": [1120, 30, 1], "stepMs": [122, 112, 119], "hostMs": [1.2, 0.4, 2.2], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.7, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "12", "hit": 1, "click": [260, 24, 1], "stepMs": [120, 147], "hostMs": [1.2, 1.4], "deferMs": [0, 297], "dirtyNewest": 1, "dirtyEarlier": 0, "seconds": 1.2, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "13", "hit": 1, "click": [77, 337, 1], "stepMs": [124, 167], "hostMs": [0.8, 1.1], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "14", "hit": 1, "click": [272, 212, 1], "stepMs": [124, 144], "hostMs": [2.1, 1.7], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "15", "hit": 1, "click": [207, 319, 1], "stepMs": [121, 196], "hostMs": [1.9, 1.1], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0}
+   ]
+  },
+  "after": {
+   "summary": {
+    "steps": 30,
+    "medianMs": 120,
+    "p95Ms": 151,
+    "seconds": 16.2,
+    "miss": [6],
+    "dirty": 0,
+    "prefixHits": 0,
+    "probes": 10,
+    "probeHits": 10,
+    "refined": 8,
+    "frameHits": 2,
+    "cropHits": 2,
+    "promptHits": 14,
+    "decoderHits": 0
+   },
+   "tasks": [
+    {"task": "0", "hit": 1, "click": [646, 388, 1], "stepMs": [134], "hostMs": [14], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "1", "hit": 1, "click": [631, 236, 1], "stepMs": [120], "hostMs": [3.3], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "2", "hit": 1, "click": [686, 447, 1], "stepMs": [122], "hostMs": [2.8], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "3", "hit": 1, "click": [799, 440, 1], "stepMs": [114], "hostMs": [1.7], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "4", "hit": 1, "click": [203, 232, 1], "stepMs": [117, 136, 110], "hostMs": [1.9, 0.5, 0.7], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 0, "promptHits": 2, "decoderHits": 0},
+    {"task": "5", "hit": 1, "click": [360, 15, 1], "stepMs": [120, 140], "hostMs": [0.7, 0.9], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 1, "decoderHits": 0},
+    {"task": "6", "hit": 0, "click": [378, 196, 1], "stepMs": [126, 110], "hostMs": [2.1, 1.3], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 1, "decoderHits": 0},
+    {"task": "7", "hit": 1, "click": [312, 332, 1], "stepMs": [152], "hostMs": [2], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 0, "decoderHits": 0},
+    {"task": "8", "hit": 1, "click": [410, 306, 1], "stepMs": [151, 109], "hostMs": [1.5, 0.7], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 0, "promptHits": 1, "decoderHits": 0},
+    {"task": "9", "hit": 1, "click": [1236, 18, 1], "stepMs": [127, 108, 109], "hostMs": [1.6, 0.5, 0.5], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.7, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 2, "decoderHits": 0},
+    {"task": "10", "hit": 1, "click": [84, 233, 1], "stepMs": [120, 137], "hostMs": [1.6, 2.5], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 1, "decoderHits": 0},
+    {"task": "11", "hit": 1, "click": [1120, 30, 1], "stepMs": [117, 110, 108], "hostMs": [1.6, 0.5, 0.4], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.7, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 2, "decoderHits": 0},
+    {"task": "12", "hit": 1, "click": [261, 23, 1], "stepMs": [119, 135], "hostMs": [1.5, 0.8], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 1, "decoderHits": 0},
+    {"task": "13", "hit": 1, "click": [77, 337, 1], "stepMs": [123, 136], "hostMs": [0.8, 1.2], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 1, "decoderHits": 0},
+    {"task": "14", "hit": 1, "click": [272, 212, 1], "stepMs": [118, 136], "hostMs": [2.2, 1.4], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 1, "probeHits": 1, "refined": 1, "promptHits": 1, "decoderHits": 0},
+    {"task": "15", "hit": 1, "click": [207, 319, 1], "stepMs": [123, 110], "hostMs": [2.5, 2], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 1, "decoderHits": 0}
+   ]
+  }
+ },
+ "full": {
+  "before": {
+   "summary": {
+    "steps": 27,
+    "medianMs": 515,
+    "p95Ms": 831,
+    "seconds": 30.2,
+    "miss": [5],
+    "dirty": 0,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "frameHits": 2,
+    "cropHits": 3,
+    "promptHits": 0,
+    "decoderHits": 0
+   },
+   "tasks": [
+    {"task": "0", "hit": 1, "click": [640, 384, 1], "stepMs": [433], "hostMs": [18.7], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "1", "hit": 1, "click": [637, 236, 1], "stepMs": [333], "hostMs": [4.1], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.9, "frameHits": 0, "cropHits": 1, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "2", "hit": 1, "click": [683, 442, 1], "stepMs": [398], "hostMs": [3.4], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "3", "hit": 1, "click": [789, 442, 1], "stepMs": [270], "hostMs": [1.6], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.8, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "4", "hit": 1, "click": [202, 223, 1], "stepMs": [509, 521], "hostMs": [2.9, 9.1], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.2, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "5", "hit": 0, "click": [352, 28, 1], "stepMs": [517, 514], "hostMs": [1.9, 3.4], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.2, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "6", "hit": 1, "click": [264, 164, 1], "stepMs": [515, 511], "hostMs": [2.7, 3.7], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.2, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "7", "hit": 1, "click": [312, 333, 1], "stepMs": [515], "hostMs": [2.7], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "8", "hit": 1, "click": [403, 308, 1], "stepMs": [518], "hostMs": [2.5], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "9", "hit": 1, "click": [1232, 27, 1], "stepMs": [291, 515, 513], "hostMs": [2.2, 3.7, 2.4], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.5, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "10", "hit": 1, "click": [83, 238, 1], "stepMs": [513, 507], "hostMs": [5.8, 1.9], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.2, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "11", "hit": 1, "click": [1120, 32, 1], "stepMs": [401, 601], "hostMs": [2.3, 1.5], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "12", "hit": 1, "click": [255, 28, 1], "stepMs": [564, 680], "hostMs": [2, 1.3], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.5, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "13", "hit": 1, "click": [99, 336, 1], "stepMs": [775, 831], "hostMs": [7.1, 2.2], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 3.1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "14", "hit": 1, "click": [291, 222, 1], "stepMs": [761, 853], "hostMs": [3.1, 1.7], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.6, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "15", "hit": 1, "click": [200, 318, 1], "stepMs": [607, 642], "hostMs": [3, 2.2], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.8, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0}
+   ]
+  },
+  "after": {
+   "summary": {
+    "steps": 27,
+    "medianMs": 442,
+    "p95Ms": 454,
+    "seconds": 23.7,
+    "miss": [5],
+    "dirty": 1,
+    "prefixHits": 0,
+    "probes": 0,
+    "probeHits": 0,
+    "refined": 0,
+    "frameHits": 2,
+    "cropHits": 3,
+    "promptHits": 0,
+    "decoderHits": 0
+   },
+   "tasks": [
+    {"task": "0", "hit": 1, "click": [640, 384, 1], "stepMs": [465], "hostMs": [18], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "1", "hit": 1, "click": [637, 236, 1], "stepMs": [350], "hostMs": [4], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.9, "frameHits": 0, "cropHits": 1, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "2", "hit": 1, "click": [683, 442, 1], "stepMs": [449], "hostMs": [3.2], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "3", "hit": 1, "click": [789, 442, 1], "stepMs": [235], "hostMs": [1.7], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.8, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "4", "hit": 1, "click": [202, 223, 1], "stepMs": [454, 444], "hostMs": [2.8, 5.2], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "5", "hit": 0, "click": [352, 28, 1], "stepMs": [445, 444], "hostMs": [1.9, 2.1], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "6", "hit": 1, "click": [264, 164, 1], "stepMs": [450, 443], "hostMs": [2.6, 1.7], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "7", "hit": 1, "click": [312, 333, 1], "stepMs": [445], "hostMs": [2.6], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "8", "hit": 1, "click": [403, 308, 1], "stepMs": [443], "hostMs": [2.4], "deferMs": [0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 0.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "9", "hit": 1, "click": [1232, 27, 1], "stepMs": [260, 444, 442], "hostMs": [2.3, 1.5, 1.6], "deferMs": [0, 0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 2.3, "frameHits": 1, "cropHits": 1, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "10", "hit": 1, "click": [82, 237, 1], "stepMs": [446, 436], "hostMs": [6, 1.3], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "11", "hit": 1, "click": [1120, 32, 1], "stepMs": [401, 386], "hostMs": [3, 1.9], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.6, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "12", "hit": 1, "click": [255, 28, 1], "stepMs": [393, 384], "hostMs": [2.2, 1.3], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.7, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "13", "hit": 1, "click": [100, 336, 1], "stepMs": [402, 389], "hostMs": [1.5, 8.8], "deferMs": [0, 151], "dirtyNewest": 1, "dirtyEarlier": 0, "seconds": 1.7, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "14", "hit": 1, "click": [291, 222, 1], "stepMs": [395, 443], "hostMs": [5.5, 1.3], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.3, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0},
+    {"task": "15", "hit": 1, "click": [200, 318, 1], "stepMs": [436, 442], "hostMs": [2.5, 1.4], "deferMs": [0, 0], "dirtyNewest": 0, "dirtyEarlier": 0, "seconds": 1.9, "frameHits": 0, "cropHits": 0, "prefixHits": 0, "probes": 0, "probeHits": 0, "refined": 0, "promptHits": 0, "decoderHits": 0}
+   ]
+  }
+ }
+}

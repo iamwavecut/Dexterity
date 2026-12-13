@@ -5,6 +5,7 @@
 //        [--capture cdp|tab] [--frames jpeg50|webp100|png] [--end release|status] [--cursor dexter|arrow|hidden]
 //        [--theme pink|blue|green|lilac|yellow] [--size 2.5] [--motion smooth|real] [--inference full|fast] [--lock on|off] [--video DIR]
 //        [--video-scale 1|2] [--dump DIR] [--max 30] [--headed] [--profile DIR] [--cb all|NAME,NAME]
+// --check-unload unloads and reloads the stored model through the panel before the first task.
 // --video records the page as a person sees it; --dump saves the model's two input frames per step.
 // --chain runs tasks of one scene as the lines of one run (the panel's multi-line commands): 6+7 is
 // task 6, then task 7 on the same stream; each line must click its own target. --text "a|b" gives
@@ -128,6 +129,28 @@ result.load = await panel.evaluate(async () => {
 });
 console.error(JSON.stringify({ store: result.store, load: result.load }));
 
+if (args['check-unload']) {
+  // The panel may have opened before the test stored the weights.
+  await panel.reload();
+  await panel.click('#model-link');
+  const status = () => panel.evaluate(() => chrome.runtime.sendMessage({ to: 'offscreen', type: 'status' }));
+  const file = () => panel.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const f = await (await root.getFileHandle('dexter.bin')).getFile();
+    return { bytes: f.size, modified: f.lastModified };
+  });
+  const before = await file();
+  await panel.click('#unload');
+  await panel.waitForSelector('#load:enabled');
+  if ((await status()).loaded !== false) throw new Error('The engine is still loaded.');
+  const after = await file();
+  if (after.bytes !== size || after.modified !== before.modified) throw new Error('Unload changed the weights file.');
+  await panel.click('#load');
+  await panel.waitForSelector('#unload:enabled', { timeout: 60000 });
+  if (!(await status()).loaded) throw new Error('Reload failed.');
+  result.unload = { bytesKept: after.bytes, reloaded: true };
+}
+
 // Resize the window so that the view (innerWidth x innerHeight) is exactly width x height.
 async function fitView(page, width, height) {
   const session = await context.newCDPSession(page);
@@ -241,6 +264,8 @@ for (const run of runs) {
     success: cb ? +!!bannerAfter?.shown : null, bannerBefore, bannerAfter, line: summary?.instruction ?? null, lines: lines.length,
     clicked: clicks ? clicks.length >= lines.length : null, hit: chain ? +boxes.every((b, i) => inside(clicks[i], b)) : null, click, clicks, lineHits: boxes.map((b, i) => inside(clicks[i], b)),
     steps: steps.length,
+    frameHits: steps.filter(s => s.visionHits?.[0]).length, cropHits: steps.filter(s => s.visionHits?.[1]).length,
+    decoderHits: steps.filter(s => s.decoderHit).length, promptHits: steps.filter(s => s.promptHit).length,
     prefixHits: steps.filter(s => s.prefixHit).length, probes: steps.filter(s => s.refined != null).length, probeHits: steps.filter(s => s.probeHit).length, refined: steps.filter(s => s.refined).length,
     lineSteps, lineTimes: events.filter(e => e.type === 'instruction').map(e => e.at), stepMs: steps.map(s => s.ms), medianMs: summary?.medianMs ?? null, hostMs: steps.map(s => s.hostMs),
     deferMs: steps.map(s => s.deferMs), tickMs: summary?.tickMs ?? null, seconds: summary?.seconds ?? null, dirtyNewest: summary?.dirtyNewest ?? null, dirtyEarlier: summary?.dirtyEarlier ?? null, frameLatencyMs: summary?.frameLatencyMs ?? null,

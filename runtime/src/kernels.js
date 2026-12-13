@@ -111,12 +111,24 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 }
 
 // ---------------------------------------------------------------------------------------------
+// Emit the fixed reduction tree with constant offsets. Keep barriers outside
+// the lane checks and preserve the original pairings for float32 sums.
+function reduceTree(width, array = 'red', { max = false, lane = 'li', index = lane, last = 1 } = {}) {
+  const steps = [];
+  for (let n = width / 2; n >= last; n /= 2) {
+    const a = `${array}[${index}]`, b = `${array}[${index} + ${n}u]`;
+    const op = max ? `${a} = max(${a}, ${b})` : `${a} += ${b}`;
+    steps.push(`if (${lane} < ${n}u) { ${op}; } workgroupBarrier();`);
+  }
+  return steps.join('\n  ');
+}
+
 // Row reductions share one 256-thread workgroup per row and a tree reduction in workgroup memory.
 const REDUCE = `
 var<workgroup> red: array<f32, 256>;
 fn reduce_sum(v: f32, li: u32) -> f32 {
   red[li] = v; workgroupBarrier();
-  for (var s = 128u; s > 0u; s >>= 1u) { if (li < s) { red[li] += red[li + s]; } workgroupBarrier(); }
+  ${reduceTree(256)}
   let r = red[0]; workgroupBarrier(); return r;
 }`;
 
@@ -197,14 +209,14 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     m = max(m, logits(base + i, i, limit));
   }
   maxima[li] = max(m.x, m.y); workgroupBarrier();
-  for (var s = 64u; s > 0u; s >>= 1u) { if (li < s) { maxima[li] = max(maxima[li], maxima[li + s]); } workgroupBarrier(); }
+  ${reduceTree(128, 'maxima', { max: true })}
   let mx = maxima[0];
   var sum = vec2f(0.0);
   for (var i = li; i < (limit + 1u) / 2u; i += 128u) {
     sum += exp(logits(base + i, i, limit) - mx);
   }
   sums[li] = sum; workgroupBarrier();
-  for (var s = 64u; s > 0u; s >>= 1u) { if (li < s) { sums[li] += sums[li + s]; } workgroupBarrier(); }
+  ${reduceTree(128, 'sums')}
   let inv = 1.0 / (sums[0].x + sums[0].y);
   for (var i = li; i < ld; i += 128u) {
     var p = vec2f(0.0);
@@ -301,7 +313,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   var y = acc / (1.0 + exp(-acc));
   if (g < u.keyGroups) {
     red[li] = y * y; workgroupBarrier();
-    for (var s = 64u; s > 0u; s >>= 1u) { if (li < s) { red[li] += red[li + s]; } workgroupBarrier(); }
+    ${reduceTree(128)}
     y = y * inverseSqrt(red[0] + 1e-6);
     if (g < u.qGroups) { y = y * u.qScale; }
   }
@@ -309,30 +321,22 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 }`;
 }
 
-// Four adjacent value rows share q, k and the two projections. Each lane
-// keeps four independent state vectors. The reduction order stays unchanged.
-// Use a single subgroup per workgroup or reduce four sets in shared memory.
+// A subgroup processes four value rows. The portable kernel processes
+// two rows with 16 lanes and pairs the same dot products as the 32-lane tree.
 export function gdnRecurrenceKernel({ subgroups = true }) {
-  const rows = subgroups ? 1 : 4;
-  const reduce = subgroups ? 'subgroupAdd(x)' : 'wg_sum(x, lane, row)';
-  return `${subgroups ? 'enable subgroups;' : ''}
+  const bindings = `${subgroups ? 'enable subgroups;' : ''}
 struct U { L: u32, ldQKV: u32, ldProj: u32, aOff: u32, bOff: u32, kOff: u32, vOff: u32, heads: u32, cut: u32, resume: u32 };
 @group(0) @binding(0) var<storage, read> QKV: array<vec4f>;
 @group(0) @binding(1) var<storage, read> Proj: array<f32>;
-@group(0) @binding(2) var<storage, read_write> Out: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> Out: array<${subgroups ? 'vec4f' : 'vec2f'}>;
 @group(0) @binding(3) var<storage, read_write> State: array<vec4f>;
 @group(0) @binding(4) var<uniform> u: U;
-${subgroups ? '' : `var<workgroup> red: array<vec4f, 128>;
-fn wg_sum(x: vec4f, lane: u32, row: u32) -> vec4f {
-  let i = row * 32u + lane;
-  red[i] = x; workgroupBarrier();
-  for (var s = 16u; s > 0u; s >>= 1u) { if (lane < s) { red[i] += red[i + s]; } workgroupBarrier(); }
-  let r = red[row * 32u]; workgroupBarrier(); return r;
-}`}
-@compute @workgroup_size(32, ${rows})
-fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u) {
-  let lane = lid.x; let row = lid.y;
-  let h = wg.y; let dv = wg.x * ${rows}u + row;
+`;
+  if (!subgroups) return bindings + gdnPortable;
+  return bindings + `
+@compute @workgroup_size(32)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) lane: u32) {
+  let h = wg.y; let dv = wg.x;
   let sBase = (h * 32u + dv) * 128u + lane;
   var s0: vec4f; var s1: vec4f; var s2: vec4f; var s3: vec4f;
   if (u.resume != 0u) {
@@ -348,11 +352,11 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec
     let v = QKV[base + u.vOff / 4u + dv];
     s0 *= decay; s1 *= decay; s2 *= decay; s3 *= decay;
     var x = vec4f(dot(s0, k), dot(s1, k), dot(s2, k), dot(s3, k));
-    let mem = ${reduce};
+    let mem = subgroupAdd(x);
     let delta = (v - mem) * beta;
     s0 += k * delta.x; s1 += k * delta.y; s2 += k * delta.z; s3 += k * delta.w;
     x = vec4f(dot(s0, q), dot(s1, q), dot(s2, q), dot(s3, q));
-    let o = ${reduce};
+    let o = subgroupAdd(x);
     if (lane == 0u) { Out[(t * u.heads + h) * 32u + dv] = o; }
     if (t + 1u == u.cut) {
       State[sBase] = s0; State[sBase + 32u] = s1;
@@ -361,6 +365,55 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec
   }
 }`;
 }
+
+// The output at t does not feed the recurrence. Sum it alongside the
+// memory lookup at t+1, then flush the last output after the loop.
+// Lanes add terms 16 apart in registers and share only the middle stages.
+const gdnPortable = `
+var<workgroup> red: array<vec4f, 64>;
+fn wg_sum(x: vec4f, lane: u32, row: u32) -> vec4f {
+  let i = row * 16u + lane;
+  red[i] = x; workgroupBarrier();
+  ${reduceTree(16, 'red', { lane: 'lane', index: 'i', last: 2 })}
+  let r = red[row * 16u] + red[row * 16u + 1u];
+  workgroupBarrier();
+  return r;
+}
+@compute @workgroup_size(16, 4)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u) {
+  let lane = lid.x; let row = lid.y;
+  let h = wg.y; let dv = wg.x * 4u + row;
+  let sBase = (h * 64u + dv) * 64u + lane;
+  var a: vec4f; var b: vec4f; var c: vec4f; var d: vec4f;
+  if (u.resume != 0u) {
+    a = State[sBase]; b = State[sBase + 16u];
+    c = State[sBase + 32u]; d = State[sBase + 48u];
+  }
+  var prev: vec2f;
+  for (var t = 0u; t < u.L; t++) {
+    let decay = Proj[t * u.ldProj + u.aOff + h];
+    let beta = Proj[t * u.ldProj + u.bOff + h];
+    let base = t * (u.ldQKV / 4u) + h * 32u;
+    let q0 = QKV[base + lane]; let q1 = QKV[base + lane + 16u];
+    let k0 = QKV[base + u.kOff / 4u + lane]; let k1 = QKV[base + u.kOff / 4u + lane + 16u];
+    let values = QKV[base + u.vOff / 4u + dv / 2u];
+    let v = select(values.xy, values.zw, dv % 2u != 0u);
+    a *= decay; b *= decay; c *= decay; d *= decay;
+    let mem = vec2f(dot(a, k0), dot(c, k0)) + vec2f(dot(b, k1), dot(d, k1));
+    let pair = wg_sum(vec4f(mem, prev), lane, row);
+    if (lane == 0u && t > 0u) { Out[((t - 1u) * u.heads + h) * 64u + dv] = pair.zw; }
+    let delta = (v - pair.xy) * beta;
+    a += k0 * delta.x; b += k1 * delta.x;
+    c += k0 * delta.y; d += k1 * delta.y;
+    prev = vec2f(dot(a, q0), dot(c, q0)) + vec2f(dot(b, q1), dot(d, q1));
+    if (t + 1u == u.cut) {
+      State[sBase] = a; State[sBase + 16u] = b;
+      State[sBase + 32u] = c; State[sBase + 48u] = d;
+    }
+  }
+  let last = wg_sum(vec4f(0.0, 0.0, prev), lane, row);
+  if (lane == 0u) { Out[((u.L - 1u) * u.heads + h) * 64u + dv] = last.zw; }
+}`;
 
 // Gated RMSNorm of each value head: out = w * rmsnorm(y) * silu(z), f16 output.
 export function gdnNormKernel() {
@@ -378,7 +431,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let i = t * u.heads * 128u + h * 128u + li;
   let y = Yv[i];
   red[li] = y * y; workgroupBarrier();
-  for (var s = 64u; s > 0u; s >>= 1u) { if (li < s) { red[li] += red[li + s]; } workgroupBarrier(); }
+  ${reduceTree(128)}
   let inv = inverseSqrt(red[0] / 128.0 + u.eps);
   let z = Z[t * u.ldZ + u.zOff + h * 128u + li];
   Out[i] = f16(Wt[li] * (y * inv) * (z / (1.0 + exp(-z))));
@@ -416,7 +469,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   else { src = row + u.heads * 2u * u.headDim + (slot - u.heads) * u.headDim; w = Kn[li]; }
   let x = QKV[src + li];
   red[li] = x * x; workgroupBarrier();
-  for (var s = 128u; s > 0u; s >>= 1u) { if (li < s) { red[li] += red[li + s]; } workgroupBarrier(); }
+  ${reduceTree(256)}
   let y = x * inverseSqrt(red[0] / f32(u.headDim) + u.eps) * (1.0 + w);
   vals[li] = y; workgroupBarrier();
   var r = y;
@@ -583,21 +636,53 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 
-// Compare both temporal slices after resize and normalization. Only one flag
-// crosses the device boundary. Every invocation owns one previous-frame word.
-export function compareFrameKernel() {
+// Compare the resized patches, including both temporal slices of the frame.
+// Each image has its own flag and each invocation owns four previous words.
+export function compareFrameKernel(image = 0) {
   return `
 @group(0) @binding(0) var<storage, read> current: array<vec4u>;
 @group(0) @binding(1) var<storage, read_write> previous: array<vec4u>;
-@group(0) @binding(2) var<storage, read_write> changed: atomic<u32>;
+@group(0) @binding(2) var<storage, read_write> changed: array<atomic<u32>>;
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= arrayLength(&current)) { return; }
   let x = current[i];
   if (any(x != previous[i])) {
-    atomicStore(&changed, 1u);
+    atomicStore(&changed[${image}], 1u);
     previous[i] = x;
   }
+}`;
+}
+
+// The frame and crop decide which of four recorded programs need work.
+// A program with zero workgroups writes nothing.
+export function dispatchKernel() {
+  return `
+@group(0) @binding(0) var<storage, read> changed: array<u32>;
+@group(0) @binding(1) var<storage, read> sizes: array<vec4u>;
+@group(0) @binding(2) var<storage, read_write> args: array<vec4u>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&sizes)) { return; }
+  let s = sizes[i];
+  // The host sets the last flag only when all non-image inputs match.
+  let suffix = changed[0] == 0u && (changed[1] != 0u || changed[2] == 0u);
+  let run = vec4u(changed[0], changed[1], changed[0], u32(suffix));
+  args[i] = select(vec4u(0), s, run[s.w] != 0u);
+}`;
+}
+
+// Each workgroup copies 128 vectors of 16 bytes. A 1024-element row
+// occupies one group in float16 or two in float32.
+export const PROMPT_COPY_BYTES = 128 * 16;
+export function copyPromptKernel() {
+  return `
+@group(0) @binding(0) var<storage, read> src: array<vec4u>;
+@group(0) @binding(1) var<storage, read_write> dst: array<vec4u>;
+@compute @workgroup_size(128)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  dst[id.x] = src[id.x];
 }`;
 }

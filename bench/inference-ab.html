@@ -9,11 +9,15 @@ import { GpuPixels } from '/runtime/src/pixels.js';
 import { PROFILES } from '/runtime/src/preprocess.js';
 import { StepBuilder } from '/runtime/src/step.js';
 
-try {
+async function run() {
   const params = new URLSearchParams(location.search);
   const runs = Number(params.get('runs') || 7);
   const attention = params.has('attention');
-  const base = attention ? '/.cache/vision-ab/base' : '/.cache/inference-base';
+  const engines = params.has('engines');
+  const replay = engines || params.has('replay');
+  const throughput = replay || params.has('throughput');
+  const base = engines ? '/.cache/engines/base' : replay ? '/.cache/replay/base' : throughput ? '/.cache/throughput/base'
+    : attention ? '/.cache/vision-ab/base' : '/.cache/inference-base';
   const { DexterModel: Reference } = await import(base + '/model.js');
   const { GpuPixels: ReferencePixels } = await import(base + '/pixels.js');
   // ?portable uses only the default WebGPU limits and no optional features.
@@ -25,51 +29,95 @@ try {
     Tokenizer.fetch('/.cache/web/tokenizer.json'), fetch('/tests/vectors/layout.json').then(r => r.json()),
   ]);
   const model = await DexterModel.load(gpu, weights);
-  const builder = new StepBuilder({
+  const options = {
     config: weights.meta, tokenizer, half: gpu.half, embed: (id, out, offset) => out.set(model.embedding.row(id), offset),
     stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
-  });
+  };
+  const builder = new StepBuilder(options);
   const v = vectors.find(x => x.fire === 'scene_12_near');
   const [width, height] = v.source_wh, profile = PROFILES[params.get('profile') || 'fast'];
   const args = { width, height, profile, states: structuredClone(v.states), times: v.times, instruction: 'Go to the next month' };
   const initial = builder.build(args);
+  if (engines && params.has('host')) {
+    const { StepBuilder: OldBuilder } = await import(base + '/step.js');
+    const old = new OldBuilder(options);
+    const before = old.build(args);
+    for (const key of ['cos', 'sin']) {
+      if (!before.inputs[key].every((v, i) => Object.is(initial.inputs[key][i], v))) throw Error(key + ' differs');
+    }
+    const times = [[], []];
+    for (let trial = 0; trial < 10; trial++) {
+      for (const j of trial % 2 ? [1, 0] : [0, 1]) {
+        const current = [old, builder][j];
+        const start = performance.now();
+        for (let n = 0; n < 60; n++) {
+          args.states.at(-1)[0] = n / 60;
+          current.build(args);
+        }
+        if (trial) times[j].push((performance.now() - start) / 60);
+      }
+    }
+    const views = [model.embedding.lut, model.embedding.scale, model.embedding.words, ...Object.values(model.host)];
+    const buffers = new Set(views.map(view => view.buffer));
+    if (buffers.has(weights.bytes.buffer)) throw Error('A host tensor retains the weight bundle');
+    const retained = Array.from(buffers).reduce((sum, buffer) => sum + buffer.byteLength, 0);
+    const error = await gpu.device.popErrorScope();
+    if (error) throw Error(error.message);
+    return { times, retained, file: weights.bytes.length };
+  }
   // Share the decoded weights. Each runtime has its own pipelines, plan and textures.
   const baseline = new Reference(gpu, model.config, model.w);
   baseline.compileKernels();
-  const cachePrefix = profile === PROFILES.fast;
+  const fast = profile === PROFILES.fast;
   function setup(m, Pixels, step) {
     const start = gpu.allocated;
-    const plan = m.plan(step.shape, { cachePrefix, reserve: attention || m === model ? 32 : 0 });
+    const plan = m.plan(step.shape, {
+      cachePrefix: fast || replay || (throughput && m === model), reserve: throughput || attention || m === model ? 32 : 0,
+    });
     const bytes = gpu.allocated - start;
-    const pixels = new Pixels(gpu, width, height, plan.v.patches, profile);
+    const pixels = new Pixels(gpu, width, height, plan.v.patches, profile, plan.v.S);
     for (const name of ['earlier', 'newest']) pixels.writeFrame(pixels[name], px.get(name), 3);
-    return { plan, pixels, bytes };
+    const withPixels = gpu.allocated - start;
+    if (throughput && params.has('indirect') && (replay || m === model)) plan.buildDispatches();
+    return { plan, pixels, bytes, withPixels };
   }
   const plans = [setup(baseline, ReferencePixels, initial), setup(model, GpuPixels, initial)];
   const planBytes = plans.map(p => p.bytes);
-  if (attention) {
+  const withPixels = plans.map(p => p.withPixels);
+  if (attention || throughput) {
     const { v, l } = plans[1].plan;
     if (v.S !== l.S || v.P !== l.P || l.S !== l.proj || l.P !== l.conv) throw Error('Expected two shared scratch buffers');
-    if (planBytes[1] >= planBytes[0]) throw Error('Expected a smaller plan');
+    if (replay) {
+      if (plans[1].pixels.mid !== v.S || withPixels[1] >= withPixels[0]) throw Error('Expected shared pixel storage');
+      if (engines && (plans[1].plan.hd.imgLN !== v.S || plans[1].plan.hd.keys !== v.P)) throw Error('Expected shared head storage');
+    } else if (planBytes[1] >= planBytes[0]) throw Error('Expected a smaller plan');
   }
   await gpu.checkPipelines();
   const checks = { heatmap: 0, status: 0, gesture: 0, hidden: 0 };
   const times = { before: { frame: [], crop: [] }, after: { frame: [], crop: [] } };
-  async function compare(step, crop, reverse, measure) {
+  async function compare(step, crop, reverse, measure, { name, hits, prefix = false, prompt = false } = {}) {
     const outputs = [];
     for (const i of reverse ? [1, 0] : [0, 1]) {
       const { plan, pixels } = plans[i];
       const start = performance.now();
       pixels.setFovea(step.foveaOrigin);
       let result;
-      if (crop && (attention || i === 1)) result = await plan.runCrop(pixels, step.inputs);
+      if (crop && (throughput || attention || i === 1)) result = await plan.runCrop(pixels, step.inputs);
       else {
         plan.write(step.inputs);
         result = await plan.run([pixels]);
       }
       const elapsed = performance.now() - start;
-      if (result.prefixHit !== crop) throw Error('Wrong checkpoint decision');
-      if (measure) times[i ? 'after' : 'before'][crop ? 'crop' : 'frame'].push(+elapsed.toFixed(2));
+      if (result.prefixHit !== (crop || (prefix && (fast || replay || i === 1)))) throw Error('Wrong checkpoint decision');
+      if (i === 1 && hits && hits.some((v, j) => v !== result.visionHits?.[j])) throw Error('Wrong image reuse in ' + name);
+      if (replay && i === 1) {
+        if (result.decoderHit !== (name === 'repeat')) throw Error('Wrong decoder reuse in ' + (name || 'frame'));
+        if (result.promptHit !== (prompt && fast)) throw Error('Wrong prompt reuse in ' + (name || 'frame'));
+      }
+      if (measure) {
+        const samples = times[i ? 'after' : 'before'];
+        (samples[name ?? (crop ? 'crop' : 'frame')] ??= []).push(+elapsed.toFixed(2));
+      }
       outputs[i] = result;
     }
     // Read the entire last layer outside the measured interval, after both calls.
@@ -96,22 +144,26 @@ try {
     }
     const x = (i + 1) / (runs + 1);
     args.states.at(-1)[0] = x;
-    await compare(builder.build(args), false, i % 2, i >= 0);
-    if (cachePrefix) await compare(builder.build({ ...args, focus: [1 - x, 0.1] }), true, i % 2, i >= 0);
+    await compare(builder.build(args), false, i % 2, i >= 0, { prompt: i >= 0 });
+    if (fast) await compare(builder.build({ ...args, focus: [1 - x, 0.1] }), true, i % 2, i >= 0);
   }
 
   // Cross a 16-column attention boundary and a 32-query pointer block.
   // Compare reused storage with a fresh reference plan after each change.
-  const longer = builder.build({ ...args, instruction: args.instruction + ' on the calendar that is open at the top of the page, using the arrow on the right' });
+  const instruction = args.instruction + ' on the calendar that is open at the top of the page, using the arrow on the right';
+  const longer = builder.build({ ...args, instruction });
   const current = plans[1].plan;
   if (longer.shape.promptLength <= 32 || Math.ceil(longer.shape.L / 16) === current.Lp) throw Error('Fixture did not cross a boundary');
   if (current.reshape({ ...initial.shape, L: current.capacity + 1 })) throw Error('Accepted an oversize layout');
   if (current.reshape({ ...initial.shape, frameGrid: [2, 2] })) throw Error('Accepted a different image grid');
-  let reshapeBytes;
+  let reshapeBytes, newGroups;
+  const groups = () => Object.values(current.programs).flat().filter(Boolean).flatMap(p => p.steps.map(s => s.bindGroup));
   for (const step of [longer, initial]) {
+    const previous = new Set(groups());
     const allocated = gpu.allocated;
     if (!current.reshape(step.shape)) throw Error('Could not reuse scratch');
     reshapeBytes ??= gpu.allocated - allocated;
+    newGroups ??= groups().filter(g => !previous.has(g)).length;
     plans[0] = setup(baseline, ReferencePixels, step);
     for (const name of ['earlier', 'newest']) {
       const { pixels } = plans[1];
@@ -119,11 +171,50 @@ try {
     }
     await compare(step, false, false, false);
   }
+
+  if (throughput) {
+    if (newGroups || reshapeBytes) throw Error('Unexpected allocations while changing the prompt');
+    // Keep the crop in the middle so the modified top strip stays outside it.
+    const center = { ...args, focus: [0.5, 0.5] };
+    const short = builder.build(center);
+    const long = builder.build({ ...center, instruction });
+    await compare(short, false, false, false, { name: 'crop change', hits: [true, false], prefix: true });
+    if (fast) {
+      await compare(initial, true, true, false);
+      // The probe keeps the primary images but overwrites the decoder output.
+      if (replay) await compare(short, false, false, false, { name: 'after probe', hits: [true, true], prefix: true });
+    }
+    let active = short;
+    const repeats = Number(params.get('repeats') || 3);
+    for (let i = 0; i < repeats; i++) {
+      await compare(active, false, i % 2, true, { name: 'repeat', hits: [true, true], prefix: true });
+      active = active === short ? long : short;
+      for (const { plan } of plans) if (!plan.reshape(active.shape)) throw Error('Could not reshape');
+      await compare(active, false, i % 2, true, { name: 'prompt', hits: [true, true] });
+    }
+    if (replay) {
+      // Refill the same arrays in place, keeping the image bytes unchanged.
+      // Change one state embedding and then just the pointer geometry.
+      const { rows, imagePositions } = active.inputs;
+      rows[rows.length - 5 * 1024] += 0.125;
+      await compare(active, false, true, false, { name: 'history', hits: [true, true], prefix: true });
+      imagePositions[0] += 0.01;
+      await compare(active, false, false, false, { name: 'geometry', hits: [true, true], prefix: true });
+    }
+    for (const name of ['earlier', 'newest']) {
+      const frame = px.get(name).slice();
+      frame.fill(17, 0, width * 3 * 8);
+      for (const { pixels } of plans) pixels.writeFrame(pixels[name], frame, 3);
+      await compare(active, false, false, false, { name, hits: [false, true], prompt: true });
+    }
+  }
   const error = await gpu.device.popErrorScope();
   if (error) throw Error(error.message);
-  window.__result = {
+  return {
     shape: initial.key, longer: longer.key, half: gpu.half, subgroups: gpu.subgroups, visionBatch: current.visionBatch,
-    planBytes, reshapeBytes, checks, times,
+    planBytes, withPixels, reshapeBytes, newGroups, indirect: !!current.indirect, checks, times,
   };
-} catch (e) { window.__result = { error: e.stack || String(e) }; }
+}
+
+try { window.__result = await run(); } catch (e) { window.__result = { error: String(e), stack: e.stack }; }
 </script>

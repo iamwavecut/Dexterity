@@ -8,7 +8,7 @@ import { join } from 'node:path';
 test('Firefox builds without model assets and leaves Chrome output alone', t => {
   const root = mkdtempSync(join(tmpdir(), 'dexterity-build-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const name of ['tools/build_extension.mjs', 'extension', 'runtime/src']) {
+  for (const name of ['tools/build_extension.mjs', 'extension', 'runtime/src', 'LICENSE', 'NOTICE']) {
     cpSync(new URL('../' + name, import.meta.url), join(root, name), { recursive: true });
   }
   const build = (...args) => execFileSync(process.execPath, ['tools/build_extension.mjs', ...args], { cwd: root, stdio: 'pipe' });
@@ -16,17 +16,19 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   const preview = 'dist/extension-firefox';
   build('--target', 'firefox');
   const ff = manifest(preview);
-  assert.deepEqual(ff.permissions, ['storage', 'unlimitedStorage']);
+  assert.deepEqual(ff.permissions, ['storage', 'unlimitedStorage', 'activeTab', 'scripting']);
   assert.equal(ff.host_permissions, undefined);
-  for (const file of [ff.sidebar_action.default_panel, ...ff.background.scripts, 'engine.js', 'runtime/model.js']) {
+  for (const file of [ff.sidebar_action.default_panel, ...ff.background.scripts, 'engine.js', 'session.js', 'firefox.js', 'firefox-input.js', 'runtime/model.js']) {
     assert.ok(existsSync(join(root, preview, file)));
   }
   assert.equal(existsSync(join(root, preview, 'assets/tokenizer.json')), false);
 
   mkdirSync(join(root, '.cache/web'), { recursive: true });
-  writeFileSync(join(root, '.cache/web/tokenizer.json'), '{}');
+  writeFileSync(join(root, '.cache/web/tokenizer.json'), '{"vocab":["a","b"],"merges":["a b"],"added":[]}');
   build('custom-ff', '--target', 'firefox');
-  assert.ok(existsSync(join(root, 'custom-ff/assets/tokenizer.json')));
+  const asset = name => JSON.parse(readFileSync(join(root, 'custom-ff/assets', name)));
+  assert.deepEqual(asset('tokenizer.json'), { vocab: ['a', 'b'], added: [] });
+  assert.deepEqual(asset('merges.json'), ['a b']);
   assert.deepEqual(manifest('custom-ff'), ff);
   build('custom');
   assert.equal(manifest('custom').background.service_worker, 'background.js');
@@ -36,7 +38,7 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   assert.ok(existsSync(join(root, 'custom/assets/tokenizer.json')));
 });
 
-test('Firefox opens the sidebar and unsupported starts leave the controller idle', async t => {
+test('Firefox opens the sidebar and cannot start the Chromium CDP controller', async t => {
   let click, opened = false;
   const event = { addListener() {} };
   globalThis.browser = {

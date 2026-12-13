@@ -3,6 +3,29 @@ import test from 'node:test';
 import { needsClickCheck, confirmClick, StepGesture } from '../runtime/src/heads.js';
 import { PROFILES, frameSize, prepareFrames } from '../runtime/src/preprocess.js';
 import { StepBuilder } from '../runtime/src/step.js';
+import { Program } from '../runtime/src/gpu.js';
+
+test('a dispatch reuses bindings only for the same pipeline and ordered buffers', () => {
+  const gpu = { device: { createBindGroup: descriptor => descriptor } };
+  const pipeline = () => ({ getBindGroupLayout: () => ({}) });
+  const a = {}, b = {}, first = pipeline(), second = pipeline();
+  const bindings = [];
+  function record(pipeline, buffers, rows) {
+    const program = new Program(gpu, bindings);
+    program.add({ pipeline }, buffers, [rows, 2]);
+    return program.steps[0];
+  }
+  const original = record(first, [a, b], 24);
+  const resized = record(first, [a, b], 43);
+  assert.equal(resized.bindGroup, original.bindGroup);
+  assert.deepEqual(resized.workgroups, [43, 2, 1]);
+  const reordered = record(first, [b, a], 43);
+  assert.notEqual(reordered.bindGroup, original.bindGroup);
+  const changed = record(second, [b, a], 43);
+  assert.notEqual(changed.bindGroup, reordered.bindGroup);
+  assert.notEqual(record(second, [b], 43).bindGroup, changed.bindGroup);
+  assert.equal(bindings.length, 1);
+});
 
 test('only distant unheld clicks can request a second crop', () => {
   for (const gesture of Object.values(StepGesture)) {
