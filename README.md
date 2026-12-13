@@ -1,6 +1,6 @@
 # Dexterity
 
-Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally in the browser. A Manifest V3 extension with its own WebGPU runtime watches the tab and moves the mouse. Frames and weights stay on the machine.
+Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally in Chrome. A Manifest V3 extension with its own WebGPU runtime watches the tab and moves the mouse. Frames and weights stay on the machine.
 
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
@@ -9,7 +9,6 @@ Research prototype. The 0.1.1 ZIP and source build offer **Settings â†’ Model â†
 
 ## Install
 
-### Chrome
 - The [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) is reviewing version 0.1.0.
 - Download [dexterity-0.1.1.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.1.zip) (2.8 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
   1. Open `chrome://extensions` and turn on Developer mode.
@@ -18,14 +17,6 @@ Research prototype. The 0.1.1 ZIP and source build offer **Settings â†’ Model â†
   Another way: unzip the file, click "Load unpacked" and choose the folder with `manifest.json` in it. Keep that folder: Chrome loads the extension from it.
 
   A ZIP install does not update itself. For a new version, remove Dexterity in `chrome://extensions` and drop the new ZIP; the panel then downloads the model again. For an unpacked folder, replace the folder and click the reload arrow on the extension's card. Chrome on Windows and macOS takes extensions from outside the Web Store only unpacked, so there is no `.crx` file.
-
-### Firefox (experimental)
-- Build the Firefox package from source (see [Run it](#run-it)).
-- Open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on..." and choose `dist/extension-firefox/manifest.json`.
-- Click the Dexterity toolbar button to open the sidebar.
-
-Firefox support is experimental. The extension builds and loads in Firefox, but a full run needs tab capture and trusted input APIs that Chrome exposes (`tabCapture`/debugger). On Firefox the extension reports what is missing instead of failing silently.
-
 - From source: see [Run it](#run-it).
 
 ## Layout
@@ -58,19 +49,10 @@ npm install
 node tools/build_extension.mjs
 ```
 
-Chrome:
 1. Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose `dist/extension`.
 2. On the tab you want to control, click the extension icon to open the side panel. Tab video needs this click; without it the extension falls back to the CDP screencast.
 3. The first time, the panel checks WebGPU and storage and offers the model download from Hugging Face. A download that stops goes on from where it stopped, and the file is checked against its SHA-256. "Other source" takes another address or a local file, such as your own `.cache/model/dexter-tcq3.bin`.
 4. On the Run tab, write one mouse action per line, or pick a scenario, and click "Start on this tab".
-
-Firefox (experimental):
-```sh
-node tools/build_extension.mjs dist/extension-firefox --target firefox
-```
-1. Open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on..." and choose `dist/extension-firefox/manifest.json`.
-2. Click the Dexterity toolbar button to open the sidebar.
-3. The model download and panel UI work the same way as in Chrome. Running the agent requires browser APIs for tab capture and trusted input that Firefox does not expose to extensions yet (see issue #7), so a run will report the missing capability.
 
 The panel has three tabs. Run: commands, scenarios, saved lists, the run's stats and log. History: past runs with their lines and result; "Use these lines" puts them back into the editor. Settings: the mouse (cursor, colour, size, motion), the run (how a line ends, time limit, tab lock, capture), the model (load, delete, replace) and the data. The history stays on the computer by default. With sync on, the settings, saved lists and the newest 60 runs go through `chrome.storage.sync` to the Google account that Chrome syncs with.
 
@@ -87,11 +69,28 @@ The model does one concrete action per instruction best, so a task is a list of 
 
 The keys go through the debugger (`Input.dispatchKeyEvent`), so the page gets trusted events and the browser inserts the text itself; a `KeyboardEvent` made by a script inserts nothing. Click a field first, for example with a model line "Click the "Search" box".
 
-During a run the tab's edges are tinted and the page ignores your mouse and keyboard; the panel's Stop button ends the run. The tip of the Dexterity mouse's nose is the pointer. The nose points where it goes and stays so when it stops, and the tail keeps the shape of the path it came by. On a press its eyes open wide and its whiskers come out; on the release the whiskers fly apart in a ring. Its eyes follow your pointer when the tab is not locked. Pick its colour and size in Settings. When a run ends well the mouse stands up and dances (the first win is a dab); when it fails, it facepalms. The same mascot lives in the side panel: it waves when the panel opens, thinks while the model works, types with the Type lines, dances during the download and falls asleep after two idle minutes; click it for a dance. While a run goes on, the toolbar icon blinks. Before a frame goes to the model, the extension removes the tint and draws the standard arrow at the pointer, as the Dexter client's frames show the system cursor. The mouse is larger than the arrow, so the model sees it beside the arrow; on the 16 test tasks this changed no hit and no step count.
+During a run the tab's edges are tinted and the page ignores your mouse and keyboard; the side panel's Stop button ends the run. The tip of the Dexterity mouse's nose is the pointer. The nose points where it goes and stays so when it stops, and the tail keeps the shape of the path it came by. On a press its eyes open wide and its whiskers come out; on the release the whiskers fly apart in a ring. Its eyes follow your pointer when the tab is not locked. Pick its colour and size in Settings. When a run ends well the mouse stands up and dances (the first win is a dab); when it fails, it facepalms. The same mascot lives in the side panel: it waves when the panel opens, thinks while the model works, types with the Type lines, dances during the download and falls asleep after two idle minutes; click it for a dance. While a run goes on, the toolbar icon blinks. Before a frame goes to the model, the extension removes the tint and draws the standard arrow at the pointer, as the Dexter client's frames show the system cursor. The mouse is larger than the arrow, so the model sees it beside the arrow; on the 16 test tasks this changed no hit and no step count.
 
 Motion is "Smooth" by default. The model's actions are rows of 33 ms; in real time the four rows of a step move the pointer in 133 ms, however far it goes, and the mouse jumps. In smooth mode the extension slows its frame clock while the mouse travels: each row of a step that moves takes about 210 ms on an M2 Max (the time follows the step time), the mouse glides through the rows' points, and a click lands when the mouse arrives. Idle and in-place rows keep 33 ms. The model gets the same input as in real time: the history keeps the 30 Hz times of the rows, and each frame is captured when the mouse is still at the pointer. "Real time" runs the rows at 30 Hz, as the Dexter client does.
 
-Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 GB on GPUs without `shader-f16`. A Firefox build is also produced (`--target firefox`); see the Firefox notes above for current API limits.
+Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 GB on GPUs without `shader-f16`.
+
+## Firefox sidebar preview for developers
+
+The experimental Firefox target lets you edit and save scenarios locally and preview the mouse in Settings. It requests only storage access. It does not download the model, capture tabs, or send input. [Issue #7](https://github.com/iamwavecut/Dexterity/issues/7) tracks tab control.
+
+Build the preview with Node.js. The preview needs no weights or tokenizer.
+
+```sh
+node tools/build_extension.mjs --target firefox
+```
+
+1. In Firefox, open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on** and select `dist/extension-firefox/manifest.json`.
+3. Click the Dexterity toolbar button to open the sidebar.
+4. Save a scenario, reopen the sidebar and select the scenario under **Saved**.
+
+The Chrome build still goes to `dist/extension`. For either target, you can pass an output directory before `--target`. The build replaces the contents of that directory.
 
 ## Test it
 

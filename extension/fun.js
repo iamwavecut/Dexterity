@@ -1,13 +1,12 @@
 // Which dance the Dexterity mouse does (clips of mascot.js): after a run whose lines all went through,
 // and for a `Dance` line without a name. It does not repeat the dance before; the first run that goes
 // through ends with the dab, and every tenth with the horse ride and its lasso. The counts stay in
-// B.storage.local ('fun').
-const B = globalThis.browser ?? globalThis.chrome;
+// chrome.storage.local ('fun').
 export const DANCES = ['chacha', 'beesKnees', 'floss', 'carlton', 'hype', 'banana', 'takeTheL'];
 export const FIRST_WIN = 'dab', TENTH_WIN = 'horse';
 
 export async function pickDance({ win = false } = {}) {
-  const { fun = { wins: 0, last: null } } = await B.storage.local.get('fun');
+  const { fun = { wins: 0, last: null } } = await chrome.storage.local.get('fun');
   let clip = null;
   if (win) {
     fun.wins = (fun.wins || 0) + 1;
@@ -18,6 +17,6 @@ export async function pickDance({ win = false } = {}) {
     clip = pool[Math.floor(Math.random() * pool.length)];
   }
   fun.last = clip;
-  await B.storage.local.set({ fun });
+  await chrome.storage.local.set({ fun });
   return clip;
 }

@@ -34,7 +34,6 @@ import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { StepBuilder, readStep } from './runtime/step.js';
 import { StepPlayer, History, CONTROL_HZ, ACTION_OFFSET, REQUEST_STRIDE, normToScreen } from './runtime/player.js';
-const B = globalThis.browser ?? globalThis.chrome;
 
 const WEIGHTS_FILE = 'dexter.bin';
 const RING = 12;
@@ -64,7 +63,7 @@ const DONE_AS = { type: 'typed', press: 'key pressed', scroll: 'scrolled', wait:
 // POSE_TURN_MS. The frames painted meanwhile are dirty, so the model of the next line sees the cursor.
 const POSE_MIN_MS = 1500, POSE_BACK_MS = 500, POSE_TURN_MS = 220;
 const median = a => (a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : null);
-const post = msg => B.runtime.sendMessage(msg).catch(() => {});
+const post = msg => chrome.runtime.sendMessage(msg).catch(() => {});
 const toPanel = (type, data = {}) => post({ to: 'panel', type, ...data });
 const log = text => { console.log(text); toPanel('log', { text }); };
 
@@ -83,7 +82,7 @@ async function loadEngine() {
     const bundle = new Bundle(await file.arrayBuffer());
     if (!bundle.meta.codec?.embedding) throw new Error('the weights bundle has no token embedding table (export it with tools/export_tcq.py --embed-bits)');
     const model = await DexterModel.load(gpu, bundle, { onProgress: (i, n) => { if (i % 50 === 0 || i === n) toPanel('load', { stage: 'upload', done: i, total: n }); } });
-    const tokenizer = await Tokenizer.fetch(B.runtime.getURL('assets/tokenizer.json'));
+    const tokenizer = await Tokenizer.fetch(chrome.runtime.getURL('assets/tokenizer.json'));
     const builder = new StepBuilder({
       config: bundle.meta, tokenizer, half: gpu.half,
       embed: (id, out, o) => out.set(model.embedding.row(id), o),
@@ -535,7 +534,7 @@ class Session {
     if (action.kind !== 'drag') {
       const index = this.index;
       log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
-      B.runtime.sendMessage({ to: 'background', type: 'keys', action }).then(answer => {
+      chrome.runtime.sendMessage({ to: 'background', type: 'keys', action }).then(answer => {
         if (!this.running || this.index !== index) return;
         if (answer?.ok) this.finish(DONE_AS[action.kind]);
         else this.end(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
@@ -753,7 +752,7 @@ class Session {
   }
 }
 
-B.runtime.onMessage.addListener((msg, sender, reply) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.to !== 'offscreen') return;
   if (msg.type === 'load') { loadEngine().then(e => reply({ ok: true, ms: e.loadMs }), e => reply({ ok: false, error: String(e.message || e) })); return true; }
   if (msg.type === 'run') {
