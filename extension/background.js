@@ -4,7 +4,7 @@
 // It also keeps the run history and brings the person's synced data in (data.js).
 
 import { addRun, pull, onSyncChanged } from './data.js';
-import { keysOf, keyEvents, WHEEL_LINE_PX } from './lines.js';
+import { keysOf, keyEvents, scriptLine, WHEEL_LINE_PX } from './lines.js';
 import { pickDance } from './fun.js';
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -154,6 +154,7 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
   const tab = await api.tabs.get(tabId);
   const fmt = FRAME_FORMATS[frames] || FRAME_FORMATS.jpeg50;
   const lines = (instructions?.length ? instructions.map(i => i.text) : [instruction]).filter(Boolean);
+  if (lines.length && lines.every(line => scriptLine(line))) capture = 'none';
   // the entry of the run history (data.js); the offscreen document's messages fill in the rest
   const record = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), url: tab.url || '', title: tab.title || '', lines, done: 0 };
   run = { tabId, capture, cursor, lock, mime: fmt.mime, mouse: { left: false, right: false }, queue: Promise.resolve(), record };
@@ -198,7 +199,7 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     const shown = overlay ? await api.tabs.sendMessage(tabId, { type: 'dexter-cursor', mode: cursor === 'hidden' ? 'none' : cursor, theme, size, x: startXY[0], y: startXY[1], tint }).catch(() => null) : null;
     if (tint && !shown?.view) log('the tint did not show (no overlay in this page)');
     if (overlay) Object.assign(run, { show: { mode: cursor === 'hidden' ? 'none' : cursor, theme, size, tint: shown?.view ? tint : null }, pointer: startXY });
-    const answer = await api.runtime.sendMessage({ to: 'offscreen', type: 'run', instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
+    const answer = await api.runtime.sendMessage({ to: 'offscreen', type: 'run', runId: record.id, instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
     if (!answer?.ok) throw new Error(answer?.error || 'the offscreen document did not answer');
     blinkIcon(true);
   } catch (e) {
@@ -248,11 +249,25 @@ async function reshow() {
   } catch (e) { log(`new page: no overlay (${e.message || e})`); }
 }
 
+// Acknowledge capture immediately, but never queue a stream of large messages
+// in the offscreen document. Keep only the latest image during a decode.
+async function forwardFrame(r, params) {
+  r.pendingFrame = params;
+  if (r.decoding) return;
+  r.decoding = true;
+  while (run === r && r.pendingFrame) {
+    const { data, metadata } = r.pendingFrame;
+    r.pendingFrame = null;
+    await post({ to: 'offscreen', type: 'frame', runId: r.record.id, data, mime: r.mime, time: metadata?.timestamp });
+  }
+  r.decoding = false;
+}
+
 if (api.debugger?.onEvent) api.debugger.onEvent.addListener((source, method, params) => {
   if (!run || source.tabId !== run.tabId) return;
-  if (method === 'Page.screencastFrame') {
+  if (method === 'Page.screencastFrame' && run.capture === 'cdp') {
     api.debugger.sendCommand(source, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
-    post({ to: 'offscreen', type: 'frame', data: params.data, mime: run.mime, time: params.metadata?.timestamp });
+    forwardFrame(run, params);
   } else if (method === 'Page.frameNavigated' && !params.frame.parentId) {
     if (run.show?.tint) post({ to: 'offscreen', type: 'view', w: 0, h: 0, at: Date.now() });
     if (params.type === 'BackForwardCacheRestore') reshow(); // the old document, no DOMContentLoaded

@@ -95,7 +95,7 @@ export class GpuPixels {
     this.foveaGrid = [FOVEA_RENDER / PATCH, FOVEA_RENDER / PATCH];
     const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
     this.earlier = gpu.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage, label: 'frame.earlier' });
-    this.newest = gpu.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage, label: 'frame.newest' });
+    this.newest = gpu.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: usage | GPUTextureUsage.COPY_SRC, label: 'frame.newest' });
     const hk = gpu.pipeline(HORIZONTAL, 'pixels.horizontal'), vk = gpu.pipeline(VERTICAL, 'pixels.vertical');
     const up = a => gpu.upload(a);
     const fx = taps(width, w), fy = taps(height, h), cx = taps(FOVEA_CROP, FOVEA_RENDER);

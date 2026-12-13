@@ -6,34 +6,31 @@ import { Tokenizer } from './runtime/tokenizer.js';
 import { StepBuilder } from './runtime/step.js';
 import { WEIGHTS_FILE } from './weights.js';
 
-async function readTokenizer() {
-  const url = new URL('./assets/tokenizer.json', import.meta.url);
-  if (!globalThis.browser?.runtime.getManifest().sidebar_action) return Tokenizer.fetch(url);
-  const [vocabulary, merges] = await Promise.all([url, new URL('merges.json', url)].map(async file => {
-    const response = await fetch(file);
-    if (!response.ok) throw new Error('Missing tokenizer data.');
-    return response.json();
-  }));
-  return new Tokenizer({ ...vocabulary, merges });
+async function readAsset(name) {
+  try {
+    const response = await fetch(new URL('./assets/' + name, import.meta.url));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    throw new Error(`Could not read ${name}. ${error.message || error}`, { cause: error });
+  }
 }
 
-async function readBundle(toPanel) {
-  const root = await navigator.storage.getDirectory();
-  const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
-  toPanel('load', { stage: 'read', bytes: file.size });
-  return Bundle.fromFile(file);
+export async function readTokenizer() {
+  // Chromium offscreen documents lack getManifest(). Use the packaged data itself.
+  const data = await readAsset('tokenizer.json');
+  if (data.merges === undefined) data.merges = await readAsset('merges.json');
+  return new Tokenizer(data);
 }
 
 export async function createEngine(toPanel) {
   const t0 = performance.now();
   const gpu = await createDevice();
   try {
-    const [bundle, tokenizer] = await Promise.all([
-      readBundle(toPanel),
-      readTokenizer().catch(() => {
-        throw new Error('Missing or invalid tokenizer. Export the tokenizer and rebuild the extension.');
-      }),
-    ]);
+    const root = await navigator.storage.getDirectory();
+    const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
+    toPanel('load', { stage: 'read', bytes: file.size });
+    const [bundle, tokenizer] = await Promise.all([Bundle.fromFile(file), readTokenizer()]);
     if (!bundle.meta.codec?.embedding) throw new Error('the weights bundle has no token embedding table (export it with tools/export_tcq.py --embed-bits)');
     gpu.device.pushErrorScope('validation');
     const model = await DexterModel.load(gpu, bundle, {

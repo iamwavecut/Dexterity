@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Visual input test</title>
+<style>body { margin: 0; overflow: hidden } canvas { display: block }</style>
+<canvas></canvas>
+<script type="module">
+// The only visible element is one WebGL drawing surface. Only the test page
+// knows which action each region triggers. The extension sees the pixels.
+const canvas = document.querySelector('canvas');
+const gl = canvas.getContext('webgl2', { antialias: false });
+const texture = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, texture);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+const buffer = gl.createFramebuffer();
+gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer);
+gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+const labels = ['Inventory', 'World Map', 'Research', 'Sync State', 'Settings'];
+const params = new URLSearchParams(location.search);
+const shift = Number(params.get('shift') || 0);
+const small = params.has('small');
+const clicks = [];
+let regions = [];
+function draw() {
+  const w = canvas.width = innerWidth, h = canvas.height = innerHeight;
+  const layer = new OffscreenCanvas(w, h);
+  const ctx = layer.getContext('2d');
+  ctx.fillStyle = '#122030';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#304358';
+  const size = 56;
+  for (let i = 0; i < w / size; i++) for (let j = 0; j < h / size; j++) {
+    ctx.strokeRect(i * size, j * size, size, size);
+  }
+  ctx.fillStyle = '#152334';
+  ctx.fillRect(0, 0, 310, h);
+  ctx.fillStyle = '#efcc85';
+  ctx.font = 'bold 24px system-ui';
+  ctx.fillText('COMMAND POST', 32, 70);
+  ctx.textBaseline = 'middle';
+  ctx.font = small ? '14px system-ui' : '20px system-ui';
+  regions = labels.map((_, i) => {
+    const label = labels[(i + shift) % labels.length];
+    const x = 24, y = 116 + (small ? 32 : 78) * i, width = 262, height = small ? 28 : 60;
+    ctx.fillStyle = '#314a62';
+    ctx.fillRect(x, y, width, height);
+    ctx.fillStyle = '#f9fafb';
+    ctx.fillText(label, x + 24, y + height / 2);
+    return { label, x, y, width, height };
+  });
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer);
+  gl.blitFramebuffer(0, 0, w, h, 0, h, w, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+}
+canvas.onclick = e => {
+  const target = regions.find(r => e.clientX >= r.x && e.clientX < r.x + r.width && e.clientY >= r.y && e.clientY < r.y + r.height);
+  clicks.push({ label: target?.label ?? null, trusted: e.isTrusted });
+};
+window.__report = () => ({ clicks, width: canvas.width, height: canvas.height, dpr: devicePixelRatio });
+window.onresize = draw;
+draw();
+</script>

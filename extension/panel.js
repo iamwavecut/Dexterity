@@ -2,6 +2,7 @@
 // Run (commands: templates, scenarios, saved lists; start/stop; live stats and log), History (past
 // runs, kept by the service worker), Settings (the mouse, the run, the model, the data). The
 // Dexterity mascot (mascot.js) in the header shows what goes on.
+import { setupUpdates } from './updates.js';
 import { showPerformance } from './performance.js';
 import { TEMPLATES, SCENARIOS, endRuleFor, linesOf } from './scenarios.js';
 import { scriptLine } from './lines.js';
@@ -600,6 +601,7 @@ api.storage.onChanged.addListener(async (changes, area) => {
 });
 
 // ---------- Start ----------
+setupUpdates(api, $('updates'));
 (async () => {
   if (!sidebar) await pull().catch(() => {});
   applySettings(await loadSettings());
