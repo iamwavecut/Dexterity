@@ -14,6 +14,8 @@ export function findTarget({ label, role }) {
   const expected = normalize(label);
   const buttons = 'button, input[type=button], input[type=submit], [role=button]';
   const links = 'a[href], [role=link]';
+  // Component libraries also render navigation as a class on a generic container.
+  const menus = 'nav, aside, menu, [role=navigation], [role=menu], [role=menubar], .nav, .navbar, .navigation, .menu, .sidebar';
   const controls = buttons + ', ' + links + ', [role=menuitem], [role=tab], [onclick]';
   const candidates = new Set(document.querySelectorAll(controls));
   // Custom menu rows often have a click listener on a div and a nested label.
@@ -31,7 +33,7 @@ export function findTarget({ label, role }) {
   for (const el of candidates) {
     if (role === 'link' && !el.matches(links)) continue;
     if (role === 'button' && el.matches(links) && !el.matches(buttons)) continue;
-    if (role === 'menu' && el.matches(buttons) && !el.closest('nav, aside, [role=navigation], [role=menu], [role=menubar]')) continue;
+    if (role === 'menu' && el.matches(buttons) && !el.closest(menus)) continue;
     const text = el instanceof HTMLInputElement ? el.value : el.innerText;
     if (normalize(text) !== expected && normalize(el.getAttribute('aria-label')) !== expected) continue;
     if (el.closest('[inert], [aria-disabled=true], [aria-hidden=true]') || el.matches(':disabled')) continue;

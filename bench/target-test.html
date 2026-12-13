@@ -5,15 +5,25 @@
      Expect three trusted clicks in order. The last line must stop without a click. -->
 <style>
   body { margin: 0; background: #1d2128; color: white; font: 14px system-ui; }
-  nav { float: left; width: 205px; height: 100vh; background: #282c32; }
-  nav div, button { display: block; padding: 10px 20px; cursor: pointer; }
+  .nav { float: left; width: 205px; height: 100vh; background: #282c32; }
+  .nav > div, button { display: block; padding: 10px 20px; cursor: pointer; }
   button { background: #30648b; color: white; border: 0; display: inline-block; margin: 8px; }
+  .nav button { display: flex; width: 100%; margin: 0; gap: 8px; }
   main { padding: 60px 60px 60px 300px; }
   #cover { position: absolute; inset: 0; background: silver; }
 </style>
-<nav><div>Item</div><div id="state"><span>Sync State</span></div></nav>
+<nav-component>
+  <div class="nav">
+    <div>Item</div>
+    <div class="scroll">
+      <button id="state" type="button"><img alt="" width="16" height="16"><div>Sync State</div></button>
+    </div>
+  </div>
+</nav-component>
 <main>
   <h1>Overview</h1>
+  <!-- A menu command must ignore this matching button outside navigation. -->
+  <button id="decoy">Sync State</button>
   <section hidden>
     <button>Auto <span>Sync</span></button><button>Sync</button><button disabled>Sync</button>
     <button>Duplicate</button><button>Duplicate</button>
@@ -23,8 +33,8 @@
 <script>
   const clicks = [];
   document.addEventListener('click', event => {
-    const target = event.target.closest('button, nav div');
-    clicks.push({ label: target?.innerText, trusted: event.isTrusted });
+    const target = event.target.closest('button, .nav > div');
+    clicks.push({ id: target?.id, label: target?.innerText.trim(), trusted: event.isTrusted });
     if (target?.id === 'state') document.querySelector('section').hidden = false;
   });
   window.__report = () => ({ clicks, dpr: devicePixelRatio, width: innerWidth, height: innerHeight });
