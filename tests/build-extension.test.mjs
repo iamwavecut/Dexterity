@@ -16,19 +16,41 @@ test('Firefox builds without model assets and leaves Chrome output alone', t => 
   const preview = 'dist/extension-firefox';
   build('--target', 'firefox');
   const ff = manifest(preview);
-  assert.deepEqual(ff.permissions, ['storage']);
+  assert.deepEqual(ff.permissions, ['storage', 'unlimitedStorage']);
   assert.equal(ff.host_permissions, undefined);
-  for (const file of [ff.sidebar_action.default_panel, ...ff.background.scripts]) {
+  for (const file of [ff.sidebar_action.default_panel, ...ff.background.scripts, 'engine.js', 'runtime/model.js']) {
     assert.ok(existsSync(join(root, preview, file)));
   }
-  assert.equal(existsSync(join(root, preview, 'offscreen.js')), false);
+  assert.equal(existsSync(join(root, preview, 'assets/tokenizer.json')), false);
 
   mkdirSync(join(root, '.cache/web'), { recursive: true });
   writeFileSync(join(root, '.cache/web/tokenizer.json'), '{}');
+  build('custom-ff', '--target', 'firefox');
+  assert.ok(existsSync(join(root, 'custom-ff/assets/tokenizer.json')));
+  assert.deepEqual(manifest('custom-ff'), ff);
   build('custom');
   assert.equal(manifest('custom').background.service_worker, 'background.js');
-  assert.equal(existsSync(join(root, 'custom/firefox')), false);
+  assert.equal(existsSync(join(root, 'custom/manifest.firefox.json')), false);
   assert.equal(existsSync(join(root, 'dist/extension')), false);
   assert.throws(() => build('custom', '--target', 'typo'), /Usage/);
   assert.ok(existsSync(join(root, 'custom/assets/tokenizer.json')));
+});
+
+test('Firefox opens the sidebar and unsupported starts leave the controller idle', async t => {
+  let click, opened = false;
+  const event = { addListener() {} };
+  globalThis.browser = {
+    runtime: { onStartup: event, onMessage: event },
+    storage: { onChanged: event },
+    action: { onClicked: { addListener(fn) { click = fn; } } },
+    sidebarAction: { open() { opened = true; } },
+  };
+  t.after(() => { delete globalThis.browser; delete globalThis.dexterity; });
+  await import('../extension/background.js');
+  click();
+  assert.equal(opened, true);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(globalThis.dexterity.start({ tabId: 1 }), /trusted input/);
+    assert.equal(globalThis.dexterity.run, null);
+  }
 });

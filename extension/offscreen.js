@@ -24,18 +24,15 @@
 // mouse arrives. At the first row of a travelling step it waits until the next frame (a beat), so
 // the request of the next step gets a frame with the mouse still at the pointer.
 
-import { createDevice } from './runtime/gpu.js';
-import { Bundle } from './runtime/bundle.js';
-import { DexterModel } from './runtime/model.js';
-import { Tokenizer } from './runtime/tokenizer.js';
+import { createEngine } from './engine.js';
 import { scriptLine } from './lines.js';
 import { needsClickCheck, confirmClick } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
-import { StepBuilder, readStep } from './runtime/step.js';
+import { readStep } from './runtime/step.js';
 import { StepPlayer, History, CONTROL_HZ, ACTION_OFFSET, REQUEST_STRIDE, normToScreen } from './runtime/player.js';
+const api = globalThis.browser ?? globalThis.chrome;
 
-const WEIGHTS_FILE = 'dexter.bin';
 const RING = 12;
 const ARROW = [[0, 0], [0, 17], [4, 13], [7, 20], [9, 19], [6, 12], [12, 12]];
 // Ease of the Dexterity mouse for a move of `px` pixels (ms); the overlay lands by then. After the
@@ -63,7 +60,7 @@ const DONE_AS = { type: 'typed', press: 'key pressed', scroll: 'scrolled', wait:
 // POSE_TURN_MS. The frames painted meanwhile are dirty, so the model of the next line sees the cursor.
 const POSE_MIN_MS = 1500, POSE_BACK_MS = 500, POSE_TURN_MS = 220;
 const median = a => (a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : null);
-const post = msg => chrome.runtime.sendMessage(msg).catch(() => {});
+const post = msg => api.runtime.sendMessage(msg).catch(() => {});
 const toPanel = (type, data = {}) => post({ to: 'panel', type, ...data });
 const log = text => { console.log(text); toPanel('log', { text }); };
 
@@ -73,26 +70,8 @@ let session = null;
 
 async function loadEngine() {
   if (engine) return engine;
-  loading ??= (async () => {
-    const t0 = performance.now();
-    const gpu = await createDevice();
-    const root = await navigator.storage.getDirectory();
-    const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
-    toPanel('load', { stage: 'read', bytes: file.size });
-    const bundle = new Bundle(await file.arrayBuffer());
-    if (!bundle.meta.codec?.embedding) throw new Error('the weights bundle has no token embedding table (export it with tools/export_tcq.py --embed-bits)');
-    const model = await DexterModel.load(gpu, bundle, { onProgress: (i, n) => { if (i % 50 === 0 || i === n) toPanel('load', { stage: 'upload', done: i, total: n }); } });
-    const tokenizer = await Tokenizer.fetch(chrome.runtime.getURL('assets/tokenizer.json'));
-    const builder = new StepBuilder({
-      config: bundle.meta, tokenizer, half: gpu.half,
-      embed: (id, out, o) => out.set(model.embedding.row(id), o),
-      stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
-    });
-    engine = { gpu, model, builder, plans: new Map(), loadMs: Math.round(performance.now() - t0), adapter: gpu.adapter.info?.description || gpu.adapter.info?.architecture || '', half: gpu.half };
-    toPanel('loaded', { ms: engine.loadMs, half: gpu.half, adapter: engine.adapter, gpuMB: Math.round(gpu.allocated / 1e6) });
-    return engine;
-  })();
-  try { return await loading; } catch (e) { loading = null; throw e; }
+  loading ??= createEngine(toPanel);
+  try { engine = await loading; return engine; } finally { loading = null; }
 }
 
 // Composition of a model frame on the GPU, from the newest captured frame into a ring texture:
@@ -534,7 +513,7 @@ class Session {
     if (action.kind !== 'drag') {
       const index = this.index;
       log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
-      chrome.runtime.sendMessage({ to: 'background', type: 'keys', action }).then(answer => {
+      api.runtime.sendMessage({ to: 'background', type: 'keys', action }).then(answer => {
         if (!this.running || this.index !== index) return;
         if (answer?.ok) this.finish(DONE_AS[action.kind]);
         else this.end(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
@@ -752,7 +731,7 @@ class Session {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.to !== 'offscreen') return;
   if (msg.type === 'load') { loadEngine().then(e => reply({ ok: true, ms: e.loadMs }), e => reply({ ok: false, error: String(e.message || e) })); return true; }
   if (msg.type === 'run') {

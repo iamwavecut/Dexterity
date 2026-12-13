@@ -23,7 +23,7 @@ export class DexterModel {
     this.kernels = {};
   }
 
-  static async load(gpu, bundle, { onProgress } = {}) {
+  static async load(gpu, bundle, { onProgress, onDecode } = {}) {
     const weights = {};
     const decoder = bundle.meta.codec ? new CodecDecoder(gpu, bundle) : null;
     const skip = decoder ? decoder.partTensors() : new Set();
@@ -33,7 +33,7 @@ export class DexterModel {
       weights[name] = bundle.dtype(name) === 'f16' ? gpu.uploadHalf(bytes, undefined, name) : gpu.upload(bytes, undefined, name);
       onProgress?.(i + 1, names.length);
     });
-    if (decoder) Object.assign(weights, await decoder.decodeAll());
+    if (decoder) Object.assign(weights, await decoder.decodeAll(onDecode));
     // Host copies of the small tensors the CPU side needs.
     const host = {};
     for (const name of ['h.state_proj.w', 'h.state_proj.b', 'h.head_tokens.w']) host[name] = bundle.get(name);

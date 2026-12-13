@@ -20,6 +20,7 @@
 // viewport that the strips cover, so the overlay reports it.
 (() => {
   if (window.__dexterityOverlay) return;
+  const api = globalThis.browser ?? globalThis.chrome;
   window.__dexterityOverlay = true;
   const host = document.createElement('div');
   host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
@@ -155,13 +156,13 @@
     const v = view();
     if (`${v.w}x${v.h}` === reported) return;
     reported = `${v.w}x${v.h}`;
-    chrome.runtime.sendMessage({ to: 'offscreen', type: 'view', ...v }).catch(() => {});
+    api.runtime.sendMessage({ to: 'offscreen', type: 'view', ...v }).catch(() => {});
     nudge();
   }
   const sizes = new ResizeObserver(report);
   sizes.observe(strips[0]); sizes.observe(strips[2]);
 
-  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  api.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type !== 'dexter-cursor') return;
     if (!host.isConnected) attach();
     const t = Date.now();

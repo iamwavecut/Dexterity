@@ -1,16 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Dexterity (Firefox preview)",
+  "name": "Dexterity (Firefox experimental)",
   "version": "0.1.1",
-  "description": "Edit and save scenarios and preview the Dexterity mouse. This development build cannot control tabs.",
+  "description": "Prepare commands and load Dexter-1 on WebGPU in the Firefox sidebar. Tab control is unavailable.",
   "browser_specific_settings": {
     "gecko": {
       "id": "dexterity@iamwavecut.github.io",
       "strict_min_version": "128.0"
     }
   },
-  "permissions": ["storage"],
-  "background": { "scripts": ["background.js"] },
+  "permissions": ["storage", "unlimitedStorage"],
+  "background": { "scripts": ["background.js"], "type": "module" },
   "sidebar_action": {
     "open_at_install": false,
     "default_panel": "panel.html",
@@ -18,5 +18,6 @@
     "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
   },
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
-  "action": { "default_title": "Dexterity", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } }
+  "action": { "default_title": "Dexterity", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
 }

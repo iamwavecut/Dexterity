@@ -8,7 +8,8 @@ import { DANCES } from './fun.js';
 import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
 import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
-const sidebarOnly = !!api.runtime.getManifest().sidebar_action;
+const sidebar = !!api.runtime.getManifest().sidebar_action;
+let localEngine = null; // Firefox keeps the model alive while the sidebar is open.
 
 const GESTURES = ['up', 'hold', 'click', 'double click', 'right click', 'scroll up', 'scroll down'];
 const $ = id => document.getElementById(id);
@@ -24,7 +25,7 @@ function log(text) {
 }
 
 // ---------- Tabs ----------
-const tabs = sidebarOnly ? ['run', 'settings'] : ['run', 'history', 'settings'];
+const tabs = sidebar ? ['run', 'settings'] : ['run', 'history', 'settings'];
 function showTab(name) {
   for (const t of tabs) {
     const on = t === name;
@@ -89,7 +90,7 @@ function setTheme(name, save = true) {
   for (const { m } of Object.values(mascots)) m.setTheme(theme);
   kickMascots();
   if (save) saveSettings({ theme }).then(s => { settings = s; });
-  if (save && !sidebarOnly) send({ to: 'background', type: 'theme', theme, size: settings.size }).catch(() => {});
+  if (save && !sidebar) send({ to: 'background', type: 'theme', theme, size: settings.size }).catch(() => {});
 }
 for (const [key, t] of Object.entries(THEMES)) {
   const label = document.createElement('label');
@@ -104,7 +105,7 @@ for (const [key, t] of Object.entries(THEMES)) {
 $('size').addEventListener('input', () => { const k = Number($('size').value); $('size-out').textContent = `${k}×`; preview.setSize(k); kickPreview(); });
 $('size').addEventListener('change', async () => {
   settings = await saveSettings({ size: Number($('size').value) });
-  if (!sidebarOnly) send({ to: 'background', type: 'theme', theme: settings.theme, size: settings.size }).catch(() => {});
+  if (!sidebar) send({ to: 'background', type: 'theme', theme: settings.theme, size: settings.size }).catch(() => {});
   previewGlide();
 });
 addEventListener('pointermove', e => {
@@ -204,6 +205,16 @@ function danceWhileDownloading(on) {
   next(); dancing = setInterval(next, 4000);
 }
 
+function lockWeights() {
+  $('delete-confirm').hidden = $('model-error').hidden = true;
+  $('load').disabled = $('delete').disabled = $('file').disabled = $('download').disabled = true;
+}
+function modelError(message) {
+  log(message);
+  $('model-error').textContent = message;
+  $('model-error').hidden = false;
+}
+
 async function getWeights(source, strict) {
   if (busy) return;
   const onboarding = !$('onboarding').hidden;
@@ -211,6 +222,7 @@ async function getWeights(source, strict) {
   const status = onboarding ? $('ob-status') : null;
   $('ob-error').hidden = true;
   if (onboarding) { $('ob-progress').hidden = false; $('ob-download').hidden = true; } else bar.hidden = false;
+  lockWeights();
   busy = new AbortController();
   danceWhileDownloading(true);
   const show = (done, total, rate) => {
@@ -225,12 +237,16 @@ async function getWeights(source, strict) {
     log(`stored ${mb(got.bytes)}${got.verified ? ', SHA-256 checked' : ''}`);
     danceWhileDownloading(false);
     if (got.verified) react('dab', 2400);
-    await weightsInfo();
+    if (sidebar) {
+      localEngine?.gpu.device.destroy();
+      localEngine = null;
+      loaded = false;
+    }
     showApp();
-    loadModel();
+    await loadModel();
   } catch (e) {
     const msg = e.name === 'AbortError' ? 'Download stopped. Start it again to go on from where it stopped.' : `Download failed: ${e.message || e}`;
-    if (onboarding) { $('ob-error').textContent = msg; $('ob-error').hidden = false; } else log(msg);
+    if (onboarding) { $('ob-error').textContent = msg; $('ob-error').hidden = false; } else { modelError(msg); await weightsInfo(); }
     danceWhileDownloading(false);
     if (e.name !== 'AbortError') react('facepalm', REACT_MS);
   } finally {
@@ -247,20 +263,35 @@ $('file').onchange = () => { const f = $('file').files[0]; if (f) getWeights(f, 
 
 async function weightsInfo() {
   const w = await stored();
+  $('file').disabled = $('download').disabled = false;
   $('weights').textContent = w ? `${MODEL.name}: ${mb(w.bytes)}, stored ${new Date(w.at).toLocaleString()}${loaded ? ', loaded' : ''}` : 'No weights stored.';
   $('load').disabled = !w || loaded; $('load').textContent = loaded ? 'Loaded' : 'Load model'; $('delete').disabled = !w;
   return w;
 }
 
 async function loadModel() {
-  $('load').disabled = true;
+  lockWeights();
   $('engine').textContent = 'loading…';
   mood('think');
-  await send({ to: 'background', type: 'ensure-offscreen' });
-  const answer = await send({ to: 'offscreen', type: 'load' });
-  if (!answer?.ok) { $('engine').textContent = 'load failed'; log(`load failed: ${answer?.error}`); mood('wait'); react('facepalm', REACT_MS); }
-  await weightsInfo();
-  return answer?.ok;
+  try {
+    if (sidebar) {
+      const { createEngine } = await import('./engine.js');
+      localEngine = await createEngine((type, data) => onPanelMessage({ to: 'panel', type, ...data }));
+    } else {
+      const ready = await send({ to: 'background', type: 'ensure-offscreen' });
+      if (!ready?.ok) throw new Error(ready?.error || 'No offscreen document');
+      const answer = await send({ to: 'offscreen', type: 'load' });
+      if (!answer?.ok) throw new Error(answer?.error || 'The engine did not respond');
+    }
+    return true;
+  } catch (e) {
+    $('engine').textContent = 'load failed';
+    modelError(`Load failed. ${e.message || e}`);
+    mood('wait'); react('facepalm', REACT_MS);
+    return false;
+  } finally {
+    await weightsInfo();
+  }
 }
 $('load').onclick = loadModel;
 
@@ -268,15 +299,21 @@ $('delete').onclick = () => { $('delete-confirm').hidden = false; $('delete-no')
 $('delete-no').onclick = () => { $('delete-confirm').hidden = true; };
 $('delete-yes').onclick = async () => {
   if (running) { log('stop the run first'); return; }
-  await send({ to: 'background', type: 'ensure-offscreen' }).catch(() => {});
-  const answer = await send({ to: 'offscreen', type: 'unload' }).catch(() => null);
-  if (answer && !answer.ok) { log(`delete: ${answer.error}`); return; }
+  if (sidebar) {
+    localEngine?.gpu.device.destroy();
+    localEngine = null;
+  } else {
+    await send({ to: 'background', type: 'ensure-offscreen' }).catch(() => {});
+    const answer = await send({ to: 'offscreen', type: 'unload' }).catch(() => null);
+    if (answer && !answer.ok) { log(`delete: ${answer.error}`); return; }
+  }
   await remove();
+  $('model-error').hidden = true;
   loaded = false; $('engine').textContent = 'model not loaded';
   $('delete-confirm').hidden = true;
   log('model deleted');
   await weightsInfo();
-  showOnboarding();
+  if (!sidebar) showOnboarding();
 };
 
 // ---------- Commands ----------
@@ -372,7 +409,7 @@ function setRunning(on) {
   $('start').classList.toggle('stop', on);
 }
 $('start').onclick = async () => {
-  if (sidebarOnly) return;
+  if (sidebar) return;
   if (running) { send({ to: 'background', type: 'stop' }); return; }
   const lines = linesOf(box.value);
   if (!lines.length) { log('enter a command first'); return; }
@@ -420,14 +457,14 @@ $('clear-history').onclick = async () => { await clearHistory(); renderHistory()
 
 // ---------- Messages ----------
 globalThis.events = []; // read by bench/extension-test.mjs
-api.runtime.onMessage.addListener(msg => {
+function onPanelMessage(msg) {
   if (msg.to !== 'panel') return;
   globalThis.events.push(msg.type === 'preview' ? { type: 'preview' } : msg);
   if (msg.type === 'model-frames') return;
   switch (msg.type) {
     case 'log': log(msg.text); break;
     case 'load':
-      $('engine').textContent = msg.stage === 'read' ? `reading ${mb(msg.bytes)}…` : `uploading ${msg.done}/${msg.total}`;
+      $('engine').textContent = msg.stage === 'read' ? `reading ${mb(msg.bytes)}…` : `${msg.stage === 'decode' ? 'decoding' : 'uploading'} ${msg.done}/${msg.total}`;
       break;
     case 'loaded':
       loaded = true;
@@ -460,7 +497,8 @@ api.runtime.onMessage.addListener(msg => {
       break;
     }
   }
-});
+}
+api.runtime.onMessage.addListener(onPanelMessage);
 // the service worker writes the history; another browser's sync may change the data
 api.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local') return;
@@ -471,22 +509,25 @@ api.storage.onChanged.addListener(async (changes, area) => {
 
 // ---------- Start ----------
 (async () => {
-  if (!sidebarOnly) await pull().catch(() => {});
+  if (!sidebar) await pull().catch(() => {});
   applySettings(await loadSettings());
   saved = await loadScenarios(); fillScenarios();
   const text = (await api.storage.local.get('instruction')).instruction;
   if (text != null) box.value = text;
-  if (sidebarOnly) {
-    $('engine').textContent = 'Firefox preview';
+  $('url').value = MODEL.url;
+  if (sidebar) {
+    $('engine').textContent = 'Firefox experimental';
     $('sidebar-note').hidden = false;
     $('tab-run').textContent = 'Commands';
     $('tab-history').hidden = true;
     $('start').disabled = true;
     $('start').textContent = 'Tab control unavailable';
     for (const section of document.querySelectorAll('[data-agent]')) section.hidden = true;
+    $('model-source-label').textContent = 'Download or import weights';
+    $('model-source').open = !(await weightsInfo());
+    $('model-note').hidden = false;
     return showApp();
   }
-  $('url').value = MODEL.url;
   const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);
   loaded = !!status?.loaded;
   if (loaded) $('engine').textContent = 'ready';
