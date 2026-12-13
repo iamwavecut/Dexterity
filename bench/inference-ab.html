@@ -9,13 +9,14 @@ import { GpuPixels } from '/runtime/src/pixels.js';
 import { PROFILES } from '/runtime/src/preprocess.js';
 import { StepBuilder } from '/runtime/src/step.js';
 
-try {
+async function run() {
   const params = new URLSearchParams(location.search);
   const runs = Number(params.get('runs') || 7);
   const attention = params.has('attention');
-  const replay = params.has('replay');
+  const engines = params.has('engines');
+  const replay = engines || params.has('replay');
   const throughput = replay || params.has('throughput');
-  const base = replay ? '/.cache/replay/base' : throughput ? '/.cache/throughput/base'
+  const base = engines ? '/.cache/engines/base' : replay ? '/.cache/replay/base' : throughput ? '/.cache/throughput/base'
     : attention ? '/.cache/vision-ab/base' : '/.cache/inference-base';
   const { DexterModel: Reference } = await import(base + '/model.js');
   const { GpuPixels: ReferencePixels } = await import(base + '/pixels.js');
@@ -28,14 +29,42 @@ try {
     Tokenizer.fetch('/.cache/web/tokenizer.json'), fetch('/tests/vectors/layout.json').then(r => r.json()),
   ]);
   const model = await DexterModel.load(gpu, weights);
-  const builder = new StepBuilder({
+  const options = {
     config: weights.meta, tokenizer, half: gpu.half, embed: (id, out, offset) => out.set(model.embedding.row(id), offset),
     stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
-  });
+  };
+  const builder = new StepBuilder(options);
   const v = vectors.find(x => x.fire === 'scene_12_near');
   const [width, height] = v.source_wh, profile = PROFILES[params.get('profile') || 'fast'];
   const args = { width, height, profile, states: structuredClone(v.states), times: v.times, instruction: 'Go to the next month' };
   const initial = builder.build(args);
+  if (engines && params.has('host')) {
+    const { StepBuilder: OldBuilder } = await import(base + '/step.js');
+    const old = new OldBuilder(options);
+    const before = old.build(args);
+    for (const key of ['cos', 'sin']) {
+      if (!before.inputs[key].every((v, i) => Object.is(initial.inputs[key][i], v))) throw Error(key + ' differs');
+    }
+    const times = [[], []];
+    for (let trial = 0; trial < 10; trial++) {
+      for (const j of trial % 2 ? [1, 0] : [0, 1]) {
+        const current = [old, builder][j];
+        const start = performance.now();
+        for (let n = 0; n < 60; n++) {
+          args.states.at(-1)[0] = n / 60;
+          current.build(args);
+        }
+        if (trial) times[j].push((performance.now() - start) / 60);
+      }
+    }
+    const views = [model.embedding.lut, model.embedding.scale, model.embedding.words, ...Object.values(model.host)];
+    const buffers = new Set(views.map(view => view.buffer));
+    if (buffers.has(weights.bytes.buffer)) throw Error('A host tensor retains the weight bundle');
+    const retained = Array.from(buffers).reduce((sum, buffer) => sum + buffer.byteLength, 0);
+    const error = await gpu.device.popErrorScope();
+    if (error) throw Error(error.message);
+    return { times, retained, file: weights.bytes.length };
+  }
   // Share the decoded weights. Each runtime has its own pipelines, plan and textures.
   const baseline = new Reference(gpu, model.config, model.w);
   baseline.compileKernels();
@@ -60,6 +89,7 @@ try {
     if (v.S !== l.S || v.P !== l.P || l.S !== l.proj || l.P !== l.conv) throw Error('Expected two shared scratch buffers');
     if (replay) {
       if (plans[1].pixels.mid !== v.S || withPixels[1] >= withPixels[0]) throw Error('Expected shared pixel storage');
+      if (engines && (plans[1].plan.hd.imgLN !== v.S || plans[1].plan.hd.keys !== v.P)) throw Error('Expected shared head storage');
     } else if (planBytes[1] >= planBytes[0]) throw Error('Expected a smaller plan');
   }
   await gpu.checkPipelines();
@@ -155,7 +185,8 @@ try {
       if (replay) await compare(short, false, false, false, { name: 'after probe', hits: [true, true], prefix: true });
     }
     let active = short;
-    for (let i = 0; i < 3; i++) {
+    const repeats = Number(params.get('repeats') || 3);
+    for (let i = 0; i < repeats; i++) {
       await compare(active, false, i % 2, true, { name: 'repeat', hits: [true, true], prefix: true });
       active = active === short ? long : short;
       for (const { plan } of plans) if (!plan.reshape(active.shape)) throw Error('Could not reshape');
@@ -179,9 +210,11 @@ try {
   }
   const error = await gpu.device.popErrorScope();
   if (error) throw Error(error.message);
-  window.__result = {
+  return {
     shape: initial.key, longer: longer.key, half: gpu.half, subgroups: gpu.subgroups, visionBatch: current.visionBatch,
     planBytes, withPixels, reshapeBytes, newGroups, indirect: !!current.indirect, checks, times,
   };
-} catch (e) { window.__result = { error: String(e), stack: e.stack }; }
+}
+
+try { window.__result = await run(); } catch (e) { window.__result = { error: String(e), stack: e.stack }; }
 </script>

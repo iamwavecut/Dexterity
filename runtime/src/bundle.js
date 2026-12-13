@@ -23,6 +23,36 @@ export class Bundle {
     this.start = header.start;
   }
 
+  // The exporter puts the long-lived embedding table last. Read those
+  // tensors separately so the rest of the file can be collected after upload.
+  static async fromFile(file) {
+    const head = await file.slice(0, 256 * 1024).arrayBuffer();
+    const length = 12 + new DataView(head).getUint32(8, true);
+    if (length > head.byteLength) return new Bundle(await file.arrayBuffer());
+    const header = new Bundle(head);
+    const data = header.meta.codec?.embedding?.data;
+    if (!data) return new Bundle(await file.arrayBuffer());
+    const names = new Set([data.bits, data.scale]);
+    const start = Math.min(...Array.from(names, n => header.entry(n).offset));
+    if (Object.entries(header.tensors).some(([n, e]) => !names.has(n) && e.offset + e.nbytes > start)) {
+      return new Bundle(await file.arrayBuffer());
+    }
+    const [main, ...tables] = await Promise.all([
+      file.slice(0, header.start + start).arrayBuffer(),
+      ...Array.from(names, n => {
+        const { offset, nbytes } = header.entry(n);
+        const begin = header.start + offset;
+        return file.slice(begin, begin + nbytes).arrayBuffer();
+      }),
+    ]);
+    header.bytes = new Uint8Array(main);
+    header.separate = new Map(Array.from(names, (n, i) => {
+      if (tables[i].byteLength !== header.entry(n).nbytes) throw new Error(`truncated tensor: ${n}`);
+      return [n, new Uint8Array(tables[i])];
+    }));
+    return header;
+  }
+
   static async fetch(url, onProgress) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -56,6 +86,7 @@ export class Bundle {
 
   // Raw bytes of a tensor (no copy).
   bytesOf(name) {
+    if (this.separate?.has(name)) return this.separate.get(name);
     const e = this.entry(name);
     return this.bytes.subarray(this.start + e.offset, this.start + e.offset + e.nbytes);
   }
@@ -64,9 +95,10 @@ export class Bundle {
   get(name) {
     const e = this.entry(name);
     const Ctor = ARRAYS[e.dtype];
-    const begin = this.bytes.byteOffset + this.start + e.offset;
-    if (begin % Ctor.BYTES_PER_ELEMENT === 0) return new Ctor(this.bytes.buffer, begin, e.nbytes / Ctor.BYTES_PER_ELEMENT);
-    return new Ctor(this.bytes.slice(this.start + e.offset, this.start + e.offset + e.nbytes).buffer);
+    const bytes = this.bytesOf(name);
+    if (bytes.byteLength !== e.nbytes) throw new Error(`truncated tensor: ${name}`);
+    if (bytes.byteOffset % Ctor.BYTES_PER_ELEMENT === 0) return new Ctor(bytes.buffer, bytes.byteOffset, e.nbytes / Ctor.BYTES_PER_ELEMENT);
+    return new Ctor(bytes.slice().buffer);
   }
 
   shape(name) { return this.entry(name).shape; }

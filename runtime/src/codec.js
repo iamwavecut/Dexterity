@@ -56,68 +56,104 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 
 // One inverse RPBH round, part 1: per (vector, block) FWHT in workgroup memory, then signs and
 // normalization. Both matrices store each vector contiguously.
-const FWHT = `
+const FWHT_BINDINGS = `
 struct U { count: u32, dim: u32, block: u32, norm: f32 };
-@group(0) @binding(0) var<storage, read> X: array<f32>;
-@group(0) @binding(1) var<storage, read> signs: array<f32>;
-@group(0) @binding(2) var<storage, read_write> Y: array<f32>;
+@group(0) @binding(0) var<storage, read> X: array<vec4f>;
+@group(0) @binding(1) var<storage, read> signs: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> Y: array<vec4f>;
 @group(0) @binding(3) var<uniform> u: U;
-var<workgroup> sm: array<f32, 4096>;
-@compute @workgroup_size(256)
+`;
+const FWHT = `${FWHT_BINDINGS}
+// Each lane starts with four consecutive values. The first two
+// butterfly stages stay in registers. Larger stages exchange vectors.
+var<workgroup> sm: array<vec4f, 1024>;
+@compute @workgroup_size(128)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let blocks = u.dim / u.block;
   let id = wg.y * ${MAX_X}u + wg.x;
   let v = id / blocks;
-  let base = (id % blocks) * u.block;
   if (v >= u.count) { return; }
-  for (var k = li; k < u.block; k += 256u) { sm[k] = X[v * u.dim + base + k]; }
+  let n = u.block / 4u;
+  let base = (id % blocks) * n;
+  let start = v * (u.dim / 4u) + base;
+  for (var k = li; k < n; k += 128u) {
+    let a = X[start + k];
+    let b = vec4f(a.x + a.y, a.x - a.y, a.z + a.w, a.z - a.w);
+    sm[k] = vec4f(b.xy + b.zw, b.xy - b.zw);
+  }
   workgroupBarrier();
-  var h = 1u;
-  loop {
-    if (h >= u.block) { break; }
-    for (var p = li; p < u.block / 2u; p += 256u) {
+  for (var h = 1u; h < n; h *= 2u) {
+    for (var p = li; p < n / 2u; p += 128u) {
       let i = p + (p & ~(h - 1u));
-      let a = sm[i];
-      let c = sm[i + h];
-      sm[i] = a + c;
-      sm[i + h] = a - c;
+      let a = sm[i]; let b = sm[i + h];
+      sm[i] = a + b; sm[i + h] = a - b;
     }
     workgroupBarrier();
-    h = h * 2u;
   }
-  for (var k = li; k < u.block; k += 256u) { Y[v * u.dim + base + k] = sm[k] * signs[base + k] * u.norm; }
+  for (var k = li; k < n; k += 128u) { Y[start + k] = sm[k] * signs[base + k] * u.norm; }
 }`;
 
-// Part 2: out[v * sv + k * se] = Y[v * dim + inverse[k]].
-const GATHER = `
-struct U { count: u32, dim: u32, se: u32, sv: u32 };
+// One subgroup per block. Keep all intermediate results in registers.
+// The upper lane computes lower - upper to match the scalar butterfly.
+function subgroupFwht(block) {
+  const count = block / 128;
+  const each = f => Array.from({ length: count }, (_, i) => f(i)).join('\n  ');
+  const combine = [];
+  for (let h = 1; h < count; h *= 2) {
+    for (let i = 0; i < count; i++) {
+      if (i & h) continue;
+      combine.push(`{ let a = x${i}; x${i} = a + x${i + h}; x${i + h} = a - x${i + h}; }`);
+    }
+  }
+  return `enable subgroups;
+${FWHT_BINDINGS}
+@compute @workgroup_size(32)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(subgroup_invocation_id) lane: u32) {
+  let id = wg.y * ${MAX_X}u + wg.x;
+  let start = id * ${block / 4}u + lane;
+  let offset = start % (u.dim / 4u);
+  ${each(i => `var x${i}: vec4f;
+  {
+    let a = X[start + ${32 * i}u];
+    let b = vec4f(a.x + a.y, a.x - a.y, a.z + a.w, a.z - a.w);
+    x${i} = vec4f(b.xy + b.zw, b.xy - b.zw);
+  }`)}
+  for (var h = 1u; h < 32u; h *= 2u) {
+    ${each(i => `{
+      let y = subgroupShuffleXor(x${i}, h);
+      x${i} = select(x${i} + y, y - x${i}, (lane & h) != 0u);
+    }`)}
+  }
+  ${combine.join('\n  ')}
+  ${each(i => `Y[start + ${32 * i}u] = x${i} * signs[offset + ${32 * i}u] * u.norm;`)}
+}`;
+}
+
+// The final input permutation also converts and interleaves the rows.
+// The output rotation transposes 16 columns together for adjacent stores.
+function gather({ transpose = false, store = false } = {}) {
+  const dtype = store ? 'f16' : 'f32';
+  return `${store ? 'enable f16;' : ''}
+struct U { count: u32, dim: u32, stride: u32, offset: u32 };
 @group(0) @binding(0) var<storage, read> Y: array<f32>;
 @group(0) @binding(1) var<storage, read> inverse: array<u32>;
-@group(0) @binding(2) var<storage, read_write> X: array<f32>;
+@group(0) @binding(2) var<storage, read_write> X: array<${dtype}>;
 @group(0) @binding(3) var<uniform> u: U;
+${transpose ? `
+@compute @workgroup_size(16, 16)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= u.count || id.y >= u.dim) { return; }
+  X[id.y * u.count + id.x] = Y[id.x * u.dim + inverse[id.y]];
+}` : `
 @compute @workgroup_size(256)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let e = (wg.y * ${MAX_X}u + wg.x) * 256u + li;
   if (e >= u.count * u.dim) { return; }
   let v = e / u.dim;
   let k = e % u.dim;
-  X[v * u.sv + k * u.se] = Y[v * u.dim + inverse[k]];
-}`;
-
-const SCATTER = `
-enable f16;
-struct U { rows: u32, cols: u32, rowOffset: u32, rowStride: u32 };
-@group(0) @binding(0) var<storage, read> src: array<f32>;
-@group(0) @binding(1) var<storage, read_write> dst: array<f16>;
-@group(0) @binding(2) var<uniform> u: U;
-@compute @workgroup_size(256)
-fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
-  let e = (wg.y * ${MAX_X}u + wg.x) * 256u + li;
-  if (e >= u.rows * u.cols) { return; }
-  let r = e / u.cols;
-  let c = e % u.cols;
-  dst[(u.rowOffset + r * u.rowStride) * u.cols + c] = f16(src[e]);
-}`;
+  X[u.offset + v * u.stride + k] = ${dtype}(Y[v * u.dim + inverse[k]]);
+}`}`;
+}
 
 function grid(n) {
   return n <= MAX_X ? [n, 1] : [MAX_X, Math.ceil(n / MAX_X)];
@@ -135,8 +171,9 @@ export class CodecDecoder {
     this.kernels = {
       decode: gpu.pipeline(DECODE, 'tcq-decode'),
       fwht: gpu.pipeline(FWHT, 'tcq-fwht'),
-      gather: gpu.pipeline(GATHER, 'tcq-gather'),
-      scatter: gpu.pipeline(SCATTER, 'tcq-scatter'),
+      gather: gpu.pipeline(gather(), 'tcq-gather'),
+      transpose: gpu.pipeline(gather({ transpose: true }), 'tcq-transpose'),
+      store: gpu.pipeline(gather({ store: true }), 'tcq-store'),
     };
     this.tables = new Map();
     this.lut = gpu.upload(bundle.get(this.spec.lut), undefined, 'tcq-lut');
@@ -162,7 +199,9 @@ export class CodecDecoder {
 
   // Decode transposed for an output rotation. Restore row-major order
   // during its last gather, before the input rotation.
-  addInverseRotation(program, a, b, rows, cols, seed, overRows) {
+  addInverseRotation(program, a, b, part, overRows, dest) {
+    const { rows, cols } = part;
+    const seed = overRows ? part.seedOut : part.seedIn;
     const count = overRows ? cols : rows, dim = overRows ? rows : cols;
     const rounds = this.rounds(dim, seed);
     for (let r = rounds.length - 1; r >= 0; r--) {
@@ -171,9 +210,21 @@ export class CodecDecoder {
       new Uint32Array(u1).set([count, dim, round.block]);
       new Float32Array(u1)[3] = 1 / Math.sqrt(round.block);
       const transpose = overRows && r === 0;
-      const se = transpose ? cols : 1, sv = transpose ? 1 : dim;
-      program.add(this.kernels.fwht, [a, round.signsBuf, b, this.gpu.uniform(u1)], grid(count * (dim / round.block)), 'tcq-fwht');
-      program.add(this.kernels.gather, [b, round.inverseBuf, a, this.gpu.uniform(new Uint32Array([count, dim, se, sv]))], grid(Math.ceil(count * dim / 256)), 'tcq-gather');
+      const store = !overRows && r === 0;
+      const groups = count * (dim / round.block);
+      let fwht = this.kernels.fwht;
+      // A single subgroup must cover exactly one block. Larger grids
+      // need the bounds check in the shared-memory kernel.
+      if (this.gpu.subgroups && round.block >= 128 && round.block <= 1024 && groups <= MAX_X) {
+        fwht = this.kernels[round.block] ??= this.gpu.pipeline(subgroupFwht(round.block), 'tcq-fwht');
+      }
+      program.add(fwht, [a, round.signsBuf, b, this.gpu.uniform(u1)], grid(groups), 'tcq-fwht');
+      const stride = store ? part.rowStride * cols : dim;
+      const offset = store ? part.rowOffset * cols : 0;
+      const u2 = this.gpu.uniform(new Uint32Array([count, dim, stride, offset]));
+      const kernel = transpose ? this.kernels.transpose : store ? this.kernels.store : this.kernels.gather;
+      const work = transpose ? [Math.ceil(count / 16), Math.ceil(dim / 16)] : grid(Math.ceil(count * dim / 256));
+      program.add(kernel, [b, round.inverseBuf, store ? dest : a, u2], work);
     }
   }
 
@@ -211,9 +262,8 @@ export class CodecDecoder {
         const u = new Uint32Array([p.rows, p.cols, p.bits, p.L, nseq, p.L + (SEQ - 1) * p.bits,
           transpose ? 1 : p.cols, transpose ? p.rows : 1]);
         program.add(this.kernels.decode, [bitsBuf, this.lut, scaleBuf, a, gpu.uniform(u)], grid(Math.ceil(nseq * 16 / 64)), 'tcq-decode');
-        if (transpose) this.addInverseRotation(program, a, b, p.rows, p.cols, p.seedOut, true);
-        this.addInverseRotation(program, a, b, p.rows, p.cols, p.seedIn, false);
-        program.add(this.kernels.scatter, [a, dest, gpu.uniform(new Uint32Array([p.rows, p.cols, p.rowOffset, p.rowStride]))], grid(Math.ceil(p.rows * p.cols / 256)), 'tcq-scatter');
+        if (transpose) this.addInverseRotation(program, a, b, p, true);
+        this.addInverseRotation(program, a, b, p, false, dest);
         program.run();
         if (++pending === 8) {
           await gpu.device.queue.onSubmittedWorkDone();
@@ -236,9 +286,12 @@ export class CodecDecoder {
 // Used for the token embeddings: the table stays compressed; a prompt needs a few dozen rows.
 export class RowTable {
   constructor(bundle, spec) {
-    this.words = bundle.get(spec.data.bits);
-    this.scale = new Float16Array(bundle.get(spec.data.scale).buffer, bundle.get(spec.data.scale).byteOffset, spec.rows);
-    this.lut = bundle.get(spec.lut);
+    // These are the only large CPU tensors needed after model load.
+    // Own the bytes so a small view cannot retain the entire weight file.
+    const own = view => view.byteLength === view.buffer.byteLength ? view : view.slice();
+    this.words = own(bundle.get(spec.data.bits));
+    this.scale = new Float16Array(own(bundle.get(spec.data.scale)).buffer, 0, spec.rows);
+    this.lut = bundle.get(spec.lut).slice();
     this.rows = spec.rows; this.dim = spec.cols; this.bits = spec.bits; this.L = spec.L;
     this.rounds = rotationRounds(spec.cols, spec.seed);
     this.cache = new Map();

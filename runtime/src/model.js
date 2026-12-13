@@ -46,7 +46,7 @@ export class DexterModel {
     if (decoder) Object.assign(weights, await decoder.decodeAll(onDecode));
     // Host copies of the small tensors the CPU side needs.
     const host = {};
-    for (const name of ['h.state_proj.w', 'h.state_proj.b', 'h.head_tokens.w']) host[name] = bundle.get(name);
+    for (const name of ['h.state_proj.w', 'h.state_proj.b', 'h.head_tokens.w']) host[name] = bundle.get(name).slice();
     const model = new DexterModel(gpu, bundle.meta, weights);
     model.host = host;
     // Token embeddings: row-coded table decoded on the CPU per prompt token.
@@ -142,17 +142,35 @@ export function textRopeTables(text, positions, L) {
   const theta = rope.rope_theta;
   const inv = new Float32Array(half);
   for (let i = 0; i < half; i++) inv[i] = Math.fround(1 / Math.pow(Math.fround(theta), Math.fround((2 * i) / rotary)));
+  // The frame, crop and history reuse grid positions. Evaluate each
+  // frequency once per distinct position, with the original f32 rounding.
   const cos = new Float32Array(L * rotary), sin = new Float32Array(L * rotary);
+  const table = new Map();
+  function phases(pos) {
+    let values = table.get(pos);
+    if (!values) {
+      values = new Float32Array(rotary);
+      for (let i = 0; i < half; i++) {
+        const a = Math.fround(pos * inv[i]);
+        values[i] = Math.cos(a); values[half + i] = Math.sin(a);
+      }
+      table.set(pos, values);
+    }
+    return values;
+  }
+  const axes = new Uint8Array(half);
+  for (let i = 0; i < half; i++) {
+    if (i % 3 === 1 && i < section[1] * 3) axes[i] = 1;
+    else if (i % 3 === 2 && i < section[2] * 3) axes[i] = 2;
+  }
+  const rows = [];
   for (let t = 0; t < L; t++) {
+    for (let axis = 0; axis < 3; axis++) rows[axis] = phases(positions[axis * L + t]);
+    const row = t * rotary;
     for (let i = 0; i < half; i++) {
-      // interleaved m-RoPE: frequency i uses axis 1 when i%3==1 and i < 3*section[1], axis 2 when i%3==2 and i < 3*section[2]
-      let axis = 0;
-      if (i % 3 === 1 && i < section[1] * 3) axis = 1;
-      else if (i % 3 === 2 && i < section[2] * 3) axis = 2;
-      const a = Math.fround(positions[axis * L + t] * inv[i]);
-      const c = Math.cos(a), s = Math.sin(a);
-      cos[t * rotary + i] = c; cos[t * rotary + half + i] = c;
-      sin[t * rotary + i] = s; sin[t * rotary + half + i] = s;
+      const values = rows[axes[i]];
+      cos[row + i] = cos[row + half + i] = values[i];
+      sin[row + i] = sin[row + half + i] = values[half + i];
     }
   }
   return { cos, sin, rotary };
@@ -253,7 +271,8 @@ class Plan {
     const I = shape.imageRows.length, P = this.promptCapacity;
     this.hd = {
       imageRows: g.upload(shape.imageRows), imagePos: g.upload(shape.imagePositions),
-      imgLN: B(I * 1024 * 4, 'h.imgLN'), keys: B(I * 256 * 4, 'h.keys'),
+      // Attention and recurrence have finished before the heads run.
+      imgLN: scratch.S, keys: scratch.P,
       promptLN: B(P * 1024 * 4, 'h.promptLN'), actLN: B(2048 * 4, 'h.actLN'),
       queries: B((P + 1) * 256 * 4, 'h.queries'), heat: B(I * 4, 'h.heat'), logits: B(16 * 4, 'h.logits'),
     };
@@ -478,24 +497,41 @@ class Plan {
     q.writeBuffer(this.l.sin, 0, sin);
   }
 
+  // The mapped buffer holds the heatmap, 16 logits and two change flags.
+  // A direct cache check can reuse it after unmapping the previous step.
+  stage(encoder, output, flags) {
+    const bytes = this.shape.imageRows.length * 4;
+    const buffer = this.readback ??= this.gpu.device.createBuffer({
+      size: bytes + 72, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    if (output) {
+      encoder.copyBufferToBuffer(this.hd.heat, 0, buffer, 0, bytes);
+      encoder.copyBufferToBuffer(this.hd.logits, 0, buffer, bytes, 64);
+    }
+    if (flags) encoder.copyBufferToBuffer(this.changed, 0, buffer, bytes + 64, 8);
+    this.gpu.device.queue.submit([encoder.finish()]);
+    return buffer;
+  }
+
   // Indirect dispatches save a round trip on devices with slow readback.
   // On fast devices, omitting unused dispatches on the CPU costs less.
   // Measure the first two real checks, including preprocessing. Do not
   // switch paths because of a single compilation or scheduling stall.
-  async readChanges(encoder) {
-    const device = this.gpu.device;
-    const flag = this.flag ??= device.createBuffer({ size: 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    encoder.copyBufferToBuffer(this.changed, 0, flag, 0, 8);
+  async readChanges(encoder, repeat) {
+    // When the CPU inputs match, read the previous result alongside
+    // the flags. A hit then needs only one queue submission and map.
     const start = performance.now();
-    device.queue.submit([encoder.finish()]);
+    const flag = this.stage(encoder, repeat, true);
     await flag.mapAsync(GPUMapMode.READ);
-    const [frame, crop] = new Uint32Array(flag.getMappedRange());
+    const bytes = flag.getMappedRange();
+    const [frame, crop] = new Uint32Array(bytes, bytes.byteLength - 8, 2);
+    const data = repeat && !frame && !crop ? new Float32Array(bytes.slice(0)) : null;
     flag.unmap();
     if (this.checksLeft) {
       if (performance.now() - start < 32) this.checksLeft = 0;
       else if (--this.checksLeft === 0) this.buildDispatches();
     }
-    return [frame === 0, crop === 0];
+    return { reuse: [frame === 0, crop === 0], data };
   }
 
   encode(encoder, probe = false, { resume = false, reuse = [false, false], indirect } = {}) {
@@ -541,7 +577,9 @@ class Plan {
       this.compare.encode(encoder);
       indirect = this.indirect;
       if (!indirect) {
-        reuse = await this.readChanges(encoder);
+        const checked = await this.readChanges(encoder, repeat);
+        reuse = checked.reuse;
+        if (checked.data) return this.result(checked.data, key, reuse, { resume, repeat });
         encoder = this.gpu.device.createCommandEncoder();
       }
     } else if (this.compare) {
@@ -565,24 +603,25 @@ class Plan {
   }
 
   async finish(encoder, { key, probe = false, resume = false, reuse = [false, false], indirect, repeat = false }) {
-    if (!(repeat && reuse[0] && reuse[1])) this.encode(encoder, probe, { resume, reuse, indirect });
+    this.encode(encoder, probe, { resume, reuse, indirect });
     const I = this.shape.imageRows.length;
-    const readback = this.readback ??= this.gpu.device.createBuffer({ size: (I + 18) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    encoder.copyBufferToBuffer(this.hd.heat, 0, readback, 0, I * 4);
-    encoder.copyBufferToBuffer(this.hd.logits, 0, readback, I * 4, 16 * 4);
-    if (indirect) encoder.copyBufferToBuffer(this.changed, 0, readback, (I + 16) * 4, 8);
-    this.gpu.device.queue.submit([encoder.finish()]);
+    const readback = this.stage(encoder, true, indirect);
     await readback.mapAsync(GPUMapMode.READ);
     const data = new Float32Array(readback.getMappedRange().slice(0));
     readback.unmap();
-    this.savedKey = key;
-    this.savedInputs = this.pendingInputs;
-    this.pendingInputs = null;
-    if (this.compare) this.imagesValid = true;
     if (indirect) {
       const [frame, crop] = new Uint32Array(data.buffer, (I + 16) * 4, 2);
       reuse = [frame === 0, crop === 0];
     }
+    return this.result(data, key, reuse, { resume, repeat, probe });
+  }
+
+  result(data, key, reuse, { resume, repeat, probe = false }) {
+    const I = this.shape.imageRows.length;
+    this.savedKey = key;
+    this.savedInputs = this.pendingInputs;
+    this.pendingInputs = null;
+    if (this.compare) this.imagesValid = true;
     const hit = probe || (resume && reuse[0]);
     return {
       prefixHit: hit, visionHits: reuse, decoderHit: repeat && reuse[0] && reuse[1],

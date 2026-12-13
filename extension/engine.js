@@ -6,17 +6,23 @@ import { Tokenizer } from './runtime/tokenizer.js';
 import { StepBuilder } from './runtime/step.js';
 import { WEIGHTS_FILE } from './weights.js';
 
+async function readBundle(toPanel) {
+  const root = await navigator.storage.getDirectory();
+  const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
+  toPanel('load', { stage: 'read', bytes: file.size });
+  return Bundle.fromFile(file);
+}
+
 export async function createEngine(toPanel) {
   const t0 = performance.now();
   const gpu = await createDevice();
   try {
-    const tokenizer = await Tokenizer.fetch(new URL('./assets/tokenizer.json', import.meta.url)).catch(() => {
-      throw new Error('Missing or invalid tokenizer. Export the tokenizer and rebuild the extension.');
-    });
-    const root = await navigator.storage.getDirectory();
-    const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
-    toPanel('load', { stage: 'read', bytes: file.size });
-    const bundle = new Bundle(await file.arrayBuffer());
+    const [bundle, tokenizer] = await Promise.all([
+      readBundle(toPanel),
+      Tokenizer.fetch(new URL('./assets/tokenizer.json', import.meta.url)).catch(() => {
+        throw new Error('Missing or invalid tokenizer. Export the tokenizer and rebuild the extension.');
+      }),
+    ]);
     if (!bundle.meta.codec?.embedding) throw new Error('the weights bundle has no token embedding table (export it with tools/export_tcq.py --embed-bits)');
     gpu.device.pushErrorScope('validation');
     const model = await DexterModel.load(gpu, bundle, {

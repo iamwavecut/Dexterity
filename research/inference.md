@@ -2,9 +2,11 @@
 
 Both profiles run in WebGPU with the same TCQ-3 weights. Full detail remains the default. Select **Settings → Model → Inference → Fast (experimental)** in a source build to try the smaller input.
 
+The [browser engine study](browser-engines.md) covers the latest model loader, host memory, input preparation and paired comparisons against `54439a2`.
+
 ## Prompt reuse and identical steps
 
-On December 13, 2026, we compared the source build with `267968f` on an Apple M2 Max. Fast can now reuse part of the prompt computation when the screen changes. Both profiles can skip the decoder when every input matches the preceding step. [Raw measurements](raw/webgpu-replay.json) include the timings, buffer requests and click traces.
+On December 13, 2026, we compared `54439a2` with `267968f` on an Apple M2 Max. Fast can now reuse part of the prompt computation when the screen changes. Both profiles can skip the decoder when every input matches the preceding step. [Raw measurements](raw/webgpu-replay.json) include the timings, buffer requests and click traces.
 
 ### Paired WebGPU steps
 
