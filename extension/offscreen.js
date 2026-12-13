@@ -21,7 +21,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'load') { loadEngine().then(e => reply({ ok: true, ms: e.loadMs }), e => reply({ ok: false, error: String(e.message || e) })); return true; }
   if (msg.type === 'run') {
     (async () => {
-      const eng = await loadEngine();
+      const eng = msg.capture === 'none' ? null : await loadEngine();
       if (session) throw new Error('a session is already running');
       session = new Session({ preview: true, ...msg }, eng, event => {
         if (event.type === 'ended') session = null;
@@ -31,7 +31,15 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
     })().then(() => reply({ ok: true }), e => { log(`run failed: ${e.message || e}`); session?.end(`failed: ${e.message || e}`); post({ to: 'background', type: 'ended', reason: String(e.message || e) }); reply({ ok: false, error: String(e.message || e) }); });
     return true;
   }
-  if (msg.type === 'frame') { session?.source.pushImage(msg.data, msg.mime, msg.time).catch(() => {}); return; }
+  if (msg.type === 'frame') {
+    const active = session;
+    if (!active || active.opts.runId !== msg.runId) return;
+    active.source.pushImage(msg.data, msg.mime, msg.time).then(() => reply(true), error => {
+      reply(false);
+      active.end(`failed to decode frame: ${error.message || error}`);
+    });
+    return true;
+  }
   if (msg.type === 'view') { session?.setView(msg); return; }
   if (msg.type === 'stop') { session?.end(msg.reason || 'stopped'); return; }
   if (msg.type === 'status') { reply({ loaded: !!engine, running: !!session, info: engine?.info, sample: engine?.sample }); return; }

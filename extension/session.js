@@ -26,6 +26,7 @@
 
 import { RunMeter } from './performance.js';
 import { scriptLine } from './lines.js';
+import { namedClick } from './target.js';
 import { needsClickCheck, confirmClick } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
@@ -155,7 +156,13 @@ class FrameSource {
   }
   // Screencast images. time: the screencast's swap time (s since the epoch).
   async pushImage(base64, mime = 'image/jpeg', time = 0) {
-    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    let bytes;
+    if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(base64);
+    else {
+      const binary = atob(base64);
+      bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    }
     const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
     this.pushBitmap(bitmap, time);
   }
@@ -231,7 +238,7 @@ export class Session {
     this.moves = []; // pointer and button changes: { t (epoch ms), xy, clearAt (frames painted from then show the overlay at rest) }
     this.held = { left: false, right: false };
     this.views = opts.view ? [opts.view] : []; // tint geometry from the overlay: { at, w, h }
-    // A Firefox run of explicit commands needs no model, capture or GPU.
+    // A run of explicit commands needs no model, capture or GPU.
     this.ring = [];
     if (eng) {
       const { gpu } = eng;
@@ -516,7 +523,7 @@ export class Session {
   // once. Typing, a key, a scroll: the service worker sends the events, and the line ends when it
   // answers; the frames go on meanwhile, so the model's history holds what the page did.
   script() {
-    const action = scriptLine(this.current.text);
+    const action = scriptLine(this.current.text) || (this.opts.capture !== 'snapshot' && namedClick(this.current.text));
     this.scripted = !!action;
     if (!action) return;
     if (action.kind === 'wait' || action.kind === 'dance') {
@@ -538,10 +545,16 @@ export class Session {
     }
     if (action.kind !== 'drag') {
       const index = this.index;
-      this.log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
-      this.post({ to: 'background', type: 'keys', action }).then(answer => {
+      if (action.kind === 'click') this.log(`line ${index + 1}: checking the exact label “${action.label}”`);
+      else this.log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
+      this.post({ to: 'background', type: action.kind === 'click' ? 'click-label' : 'keys', action }).then(answer => {
         if (!this.running || this.index !== index) return;
-        if (answer?.ok) this.finish(DONE_AS[action.kind]);
+        if (answer?.ok && action.kind === 'click') {
+          this.pointer = answer.pointer;
+          const t = Date.now();
+          this.moves.push({ t, xy: this.pointer, clearAt: t + LAND_MS });
+          this.finish(`clicked “${action.label}” at (${this.pointer.join(', ')})`);
+        } else if (answer?.ok) this.finish(DONE_AS[action.kind]);
         else this.end(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
       }, e => { if (this.running && this.index === index) this.end(`line ${index + 1} failed: ${e.message || e}`); });
       return;
@@ -571,14 +584,14 @@ export class Session {
       this.rests.push({ from: at + GLIDE_PIN_MS + LAND_MS, to: Infinity });
       this.post({ to: 'background', type: 'path', cut: at });
     }
-    // In Firefox the next line may type into the field this click will focus.
-    const last = this.index === this.instructions.length - 1 || /impossible/.test(reason);
-    if (this.timers.size && (last || this.opts.capture === 'snapshot')) { this.closing = reason; return; }
+    // Let the release reach the page before the next line inspects the target.
+    const last = this.index === this.instructions.length - 1 || reason === 'model status: impossible';
+    if (this.timers.size && (last || this.opts.capture === 'snapshot' || namedClick(this.instructions[this.index + 1].text))) { this.closing = reason; return; }
     this.advance(reason);
   }
 
   advance(reason) {
-    if (this.index === this.instructions.length - 1 || /impossible/.test(reason)) return this.end(reason);
+    if (this.index === this.instructions.length - 1 || reason === 'model status: impossible') return this.end(reason);
     this.log(`instruction ${this.index + 1} of ${this.instructions.length}: ${reason}`);
     this.index++;
     this.results.length = 0; this.waiting = null; this.ending = null; this.endingFrame = null;

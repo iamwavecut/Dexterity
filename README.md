@@ -64,12 +64,15 @@ The model does one concrete action per instruction best, so a task is a list of 
 
 | Line | What the extension does |
 |---|---|
+| `Click the "Sync" button`, `Click the "Sync State" menu row`, `Click "Item"` | Chromium checks the exact label in the main document and checks the target again after hover. It stops if the match is missing, ambiguous or moves. |
 | `Drag from (x1, y1) to (x2, y2)` | A drag by CSS pixels of the tab. In the release episodes the planner made such drags itself. |
 | `Type "text"` | Types into the focused element, key by key: keydown, keypress, input, keyup, as from a keyboard. |
 | `Press Enter`, `Press Ctrl+A`, `Press Shift+Tab` | Presses one key with its modifiers. |
 | `Scroll down 5`, `Scroll up 300 px` | Turns the wheel at the pointer, so the element under the mouse scrolls. A number alone counts wheel lines of 40 px. |
 | `Wait 2 s` | Pauses, so that the page can load before the next line. From 1.5 s on, the Dexterity mouse stands up as the mascot and waits. |
 | `Dance`, `Dance floss`, `Dance the carlton for 5 s` | The mascot dances for 3 s, or as long as the line says: floss, bee's knees, cha-cha, carlton, hype, dab, horse, banana, take the L. Without a name it picks one. |
+
+For exact clicks, use double quotes and put one command on each line. If all lines use the commands in the table, Chromium skips screen capture and model loading. For a canvas or a control inside a frame, use a visual instruction such as `Click the blue Sync button at the top right`. Firefox uses the model for both forms of click.
 
 In Chromium, keys go through the debugger (`Input.dispatchKeyEvent`), so the page gets trusted events and the browser inserts the text itself; a `KeyboardEvent` made by a script inserts nothing. Click a field first, for example with a model line "Click the "Search" box".
 
