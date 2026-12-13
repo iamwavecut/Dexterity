@@ -1,5 +1,5 @@
 // Usage: node tools/build_extension.mjs [OUT_DIR] [--target chrome|firefox]
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -25,6 +25,13 @@ if (firefox) cpSync(join(src, 'manifest.firefox.json'), join(out, 'manifest.json
 cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true });
 if (existsSync(tokenizer)) {
   mkdirSync(join(out, 'assets'), { recursive: true });
-  cpSync(tokenizer, join(out, 'assets/tokenizer.json'));
+  const dest = join(out, 'assets/tokenizer.json');
+  if (firefox) {
+    // AMO validates individual text files up to 5 MB.
+    const { merges, ...vocabulary } = JSON.parse(readFileSync(tokenizer, 'utf8'));
+    writeFileSync(dest, JSON.stringify(vocabulary));
+    writeFileSync(join(out, 'assets/merges.json'), JSON.stringify(merges));
+  } else cpSync(tokenizer, dest);
 }
+for (const name of ['LICENSE', 'NOTICE']) cpSync(join(root, name), join(out, name));
 console.log(`built ${out} (${target})`);

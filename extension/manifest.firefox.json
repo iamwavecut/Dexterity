@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Dexterity (Firefox experimental)",
-  "version": "0.1.1",
+  "name": "Dexterity – Local browser agent",
+  "version": "0.2.0",
   "description": "Control the active tab from the Firefox sidebar. Dexter-1 runs locally on WebGPU.",
   "browser_specific_settings": {
     "gecko": {
       "id": "dexterity@iamwavecut.github.io",
-      "strict_min_version": "128.0"
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
     }
   },
   "permissions": ["storage", "unlimitedStorage", "activeTab", "scripting"],

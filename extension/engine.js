@@ -6,6 +6,17 @@ import { Tokenizer } from './runtime/tokenizer.js';
 import { StepBuilder } from './runtime/step.js';
 import { WEIGHTS_FILE } from './weights.js';
 
+async function readTokenizer() {
+  const url = new URL('./assets/tokenizer.json', import.meta.url);
+  if (!globalThis.browser?.runtime.getManifest().sidebar_action) return Tokenizer.fetch(url);
+  const [vocabulary, merges] = await Promise.all([url, new URL('merges.json', url)].map(async file => {
+    const response = await fetch(file);
+    if (!response.ok) throw new Error('Missing tokenizer data.');
+    return response.json();
+  }));
+  return new Tokenizer({ ...vocabulary, merges });
+}
+
 async function readBundle(toPanel) {
   const root = await navigator.storage.getDirectory();
   const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
@@ -19,7 +30,7 @@ export async function createEngine(toPanel) {
   try {
     const [bundle, tokenizer] = await Promise.all([
       readBundle(toPanel),
-      Tokenizer.fetch(new URL('./assets/tokenizer.json', import.meta.url)).catch(() => {
+      readTokenizer().catch(() => {
         throw new Error('Missing or invalid tokenizer. Export the tokenizer and rebuild the extension.');
       }),
     ]);

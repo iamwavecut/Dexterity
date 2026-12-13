@@ -5,12 +5,12 @@ Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
 
-Research prototype. The 0.1.1 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. Full detail remains the default. In the latest source test on an M2 Max, the median extension step took 122 ms in Fast and 389 ms in Full detail. Each mode hit 15 of 16 targets and missed a different one. Full detail timing varied between runs. See the [measurements and limitations](research/inference.md) for the source and earlier builds.
+Research prototype. The 0.2.0 ZIP and source build offer **Settings → Model → Inference → Fast (experimental)**. Full detail remains the default. In the latest source test on an M2 Max, the median extension step took 122 ms in Fast and 389 ms in Full detail. Each mode hit 15 of 16 targets and missed a different one. Full detail timing varied between runs. See the [measurements and limitations](research/inference.md) for the source and earlier builds.
 
 ## Install
 
-- The [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) is reviewing version 0.1.0.
-- Download [dexterity-0.1.1.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.1.1.zip) (2.8 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
+- [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) · [Firefox installation](https://iamwavecut.github.io/Dexterity/#firefox). Store versions can differ from the latest ZIP.
+- Download [dexterity-0.2.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.2.0.zip) (2.8 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
   1. Open `chrome://extensions` and turn on Developer mode.
   2. Drag the ZIP onto that page. Chrome unpacks it and adds Dexterity.
 
@@ -54,7 +54,7 @@ node tools/build_extension.mjs
 3. The first time, the panel checks WebGPU and storage and offers the model download from Hugging Face. A download that stops goes on from where it stopped, and the file is checked against its SHA-256. "Other source" takes another address or a local file, such as your own `.cache/model/dexter-tcq3.bin`.
 4. On the Run tab, write one mouse action per line, or pick a scenario, and click "Start on this tab".
 
-In a source build, select the model status in the header to open **Settings → Model**. **Unload model** releases GPU resources and keeps the weights on disk. Chrome loads them again when you start a run. **Delete model** also removes the file after confirmation.
+Select the model status in the header to open **Settings → Model**. **Unload model** releases GPU resources and keeps the weights on disk. Chrome loads them again when you start a run. **Delete model** also removes the file after confirmation.
 
 **Settings → Performance** shows the last minute of inference activity. Each bar covers one second. The chart updates every five seconds during a run and once when it ends. Busy time includes input preparation, inference and waiting for results. Rates count actual control ticks, captured frames and completed steps per second over the run. The GPU and CPU values count retained model weights. They exclude working buffers, textures and browser overhead.
 
@@ -81,16 +81,19 @@ Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 
 
 ## Firefox sidebar for developers
 
-The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
+Download the [Firefox 0.2.0 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.2.0.zip) for a temporary install in Firefox 140+ on desktop. The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
 
-To load Dexter-1, run the tokenizer export in [Run it](#run-it) before you build. The build includes `.cache/web/tokenizer.json` if present. You can edit and save commands without it.
+To build from source, export the tokenizer before you package the extension. The Firefox build copies the JavaScript unchanged and splits the vocabulary and merge rules into two JSON files. You can omit the tokenizer for explicit commands only.
 
 ```sh
+mkdir -p .cache/web
+hf download SteelmanLabs/Dexter-1-0.8B processor/tokenizer.json --local-dir .cache/dexter-hf
+python3 tools/export_tokenizer.py .cache/web/tokenizer.json
 node tools/build_extension.mjs --target firefox
 ```
 
 1. In Firefox, open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on** and select `dist/extension-firefox/manifest.json`.
+2. Click **Load Temporary Add-on** and select the downloaded ZIP or `dist/extension-firefox/manifest.json`.
 3. Open a regular web page. Click the Dexterity toolbar button on that tab.
 4. For visual commands, download or import weights in **Settings → Model**. You need WebGPU. A list made entirely of `Type`, `Press`, `Scroll`, pixel drags, `Wait` and `Dance` works without weights or screenshots.
 5. Enter commands in **Run** and select **Start on this tab**. Keep the sidebar open and the target tab active. Select **Stop** to cancel. A tab switch or a new document ends the run.
