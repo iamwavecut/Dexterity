@@ -1,6 +1,6 @@
 # Dexterity
 
-Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally in Chrome. A Manifest V3 extension with its own WebGPU runtime watches the tab and moves the mouse. Frames and weights stay on the machine.
+Dexterity runs [Dexter-1-0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), the computer-use model by Steelman Labs, locally on WebGPU. The Chrome extension watches the tab and moves the mouse. The [Firefox sidebar](#firefox-sidebar-for-developers) can load the model and save commands. Frames and weights stay on the machine.
 
 - Site: https://iamwavecut.github.io/Dexterity/
 - Report: [research/README.md](research/README.md). It covers the runtime choice, 3-bit trellis compression, the extension and all measurements.
@@ -75,11 +75,11 @@ Motion is "Smooth" by default. The model's actions are rows of 33 ms; in real ti
 
 Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 GB on GPUs without `shader-f16`.
 
-## Firefox sidebar preview for developers
+## Firefox sidebar for developers
 
-The experimental Firefox target lets you edit and save scenarios locally and preview the mouse in Settings. It requests only storage access. It does not download the model, capture tabs, or send input. [Issue #7](https://github.com/iamwavecut/Dexterity/issues/7) tracks tab control.
+The experimental Firefox build shares the background script and WebGPU runtime with Chrome. It requests `storage` and `unlimitedStorage` to keep scenarios and weights locally. Firefox lacks the debugger API that Dexterity uses for trusted input. The sidebar cannot capture or control tabs. [Issue #7](https://github.com/iamwavecut/Dexterity/issues/7) tracks that work.
 
-Build the preview with Node.js. The preview needs no weights or tokenizer.
+To load Dexter-1, run the tokenizer export in [Run it](#run-it) before you build. The build includes `.cache/web/tokenizer.json` if present. You can edit and save commands without it.
 
 ```sh
 node tools/build_extension.mjs --target firefox
@@ -88,7 +88,9 @@ node tools/build_extension.mjs --target firefox
 1. In Firefox, open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on** and select `dist/extension-firefox/manifest.json`.
 3. Click the Dexterity toolbar button to open the sidebar.
-4. Save a scenario, reopen the sidebar and select the scenario under **Saved**.
+4. In **Settings**, choose a local weights file or download the weights. Keep the sidebar open while the model loads. A WebGPU adapter is required.
+
+Closing the sidebar releases the model. To use the stored weights again, select **Load model** in **Settings**.
 
 The Chrome build still goes to `dist/extension`. For either target, you can pass an output directory before `--target`. The build replaces the contents of that directory.
 

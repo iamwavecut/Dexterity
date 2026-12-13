@@ -18,16 +18,10 @@ const tokenizer = join(root, '.cache/web/tokenizer.json');
 if (!firefox && !existsSync(tokenizer)) throw new Error(`${tokenizer} is missing: run tools/export_tokenizer.py first`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-if (firefox) {
-  // The sidebar preview needs neither the model assets nor Chrome's tab controller.
-  cpSync(join(src, 'firefox'), out, { recursive: true });
-  for (const file of ['icons', 'panel.html', 'panel.css', 'panel.js', 'data.js', 'fun.js', 'lines.js',
-    'mascot.js', 'mouse.js', 'scenarios.js', 'weights.js']) {
-    cpSync(join(src, file), join(out, file), { recursive: true });
-  }
-} else {
-  cpSync(src, out, { recursive: true, filter: path => basename(path) !== 'firefox' });
-  cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true });
+cpSync(src, out, { recursive: true, filter: path => basename(path) !== 'manifest.firefox.json' });
+if (firefox) cpSync(join(src, 'manifest.firefox.json'), join(out, 'manifest.json'));
+cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true });
+if (existsSync(tokenizer)) {
   mkdirSync(join(out, 'assets'), { recursive: true });
   cpSync(tokenizer, join(out, 'assets/tokenizer.json'));
 }

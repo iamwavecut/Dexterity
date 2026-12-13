@@ -37,7 +37,7 @@
 </section>
 
 <div id="app" hidden>
-  <p id="sidebar-note" class="hint" hidden>Edit and save commands locally or preview the mouse in Settings. Tab control and model downloads are unavailable in this build. <a href="https://github.com/iamwavecut/Dexterity/issues/7" target="_blank" rel="noopener">Firefox support</a></p>
+  <p id="sidebar-note" class="hint" hidden>Edit commands here. Use Settings to load the model. Tab control is unavailable in Firefox. <a href="https://github.com/iamwavecut/Dexterity/issues/7" target="_blank" rel="noopener">Firefox support</a></p>
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="tab-run" aria-controls="run" aria-selected="true">Run</button>
     <button role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1">History</button>
@@ -108,10 +108,12 @@
         <label>Screencast frames <select id="frames"><option value="jpeg50">JPEG q50 (as the Dexter client)</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>
       </div>
     </section>
-    <section data-agent>
+    <section>
       <h2>Model</h2>
-      <label class="field">Inference <select id="inference"><option value="full">Full detail</option><option value="fast">Fast (experimental)</option></select></label>
-      <p class="muted">Fast uses a smaller image and a shorter cursor history. It checks distant clicks with a second crop. Use Full detail for small controls.</p>
+      <label class="field" data-agent>Inference <select id="inference"><option value="full">Full detail</option><option value="fast">Fast (experimental)</option></select></label>
+      <p class="muted" data-agent>Fast uses a smaller image and a shorter cursor history. It checks distant clicks with a second crop. Use Full detail for small controls.</p>
+      <p class="hint" id="model-note" hidden>The model stays in memory while this sidebar is open.</p>
+      <p class="hint" id="model-error" role="alert" hidden></p>
       <p id="weights" class="muted">checking…</p>
       <div class="row">
         <button id="load" type="button">Load model</button>
@@ -121,8 +123,8 @@
         <span id="delete-q">Delete the model from this computer? You can download it again.</span>
         <div class="row"><button id="delete-yes" type="button" class="danger">Delete</button><button id="delete-no" type="button">Keep</button></div>
       </div>
-      <details class="other">
-        <summary>Replace the weights</summary>
+      <details class="other" id="model-source">
+        <summary id="model-source-label">Replace the weights</summary>
         <div class="row"><input id="url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="download" type="button">Download</button></div>
         <label class="file">Choose a local file…<input id="file" type="file" accept=".bin"></label>
         <progress id="progress" max="1" value="0" hidden></progress>

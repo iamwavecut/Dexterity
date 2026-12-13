@@ -12,7 +12,7 @@ export const MODEL = {
   base: 'https://huggingface.co/SteelmanLabs/Dexter-1-0.8B',
   license: 'Apache 2.0',
 };
-export const WEIGHTS_FILE = 'dexter.bin'; // offscreen.js reads this name
+export const WEIGHTS_FILE = 'dexter.bin';
 const PART = WEIGHTS_FILE + '.part';
 const COMMIT_BYTES = 32 << 20; // the download is saved every 32 MB, so a broken one goes on from there
 
