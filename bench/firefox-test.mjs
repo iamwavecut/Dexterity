@@ -29,6 +29,22 @@ const server = http.createServer((req, res) => {
     return;
   }
   res.setHeader('Content-Type', 'text/html');
+  if (!model) {
+    res.end(`<!doctype html><meta charset="utf-8">
+      <form><input id="email" autofocus><a href="#">Help</a><input type="password"><button>Submit</button></form>
+      <div contenteditable id="editor" style="height:30px"></div>
+      <div id="box" style="position:fixed;left:40px;top:125px;width:300px;height:125px;overflow:auto">
+        <div style="height:1200px">Drag here</div>
+      </div>
+      <script>
+        window.clicks = [];
+        const email = document.querySelector('#email');
+        email.oninput = () => document.body.dataset.typed = email.value;
+        document.querySelector('form').onsubmit = e => { e.preventDefault(); clicks.push('submit'); };
+        document.onpointermove = e => { if (e.buttons === 1) document.body.dataset.drag = 'yes'; };
+      </script>`);
+    return;
+  }
   res.end(fs.readFileSync('tests/scenes/login.html', 'utf8') + `<script>
     const email = document.querySelector('[placeholder]');
     email.focus();
@@ -73,6 +89,8 @@ async function exercise(url, model) {
       const read = id => document.getElementById('perf-' + id).textContent;
       results.push({ gpu: read('gpu'), cpu: read('cpu'), tick: read('tick'), status: read('state'),
         bars: document.querySelectorAll('#perf-bars span').length });
+    } else {
+      await run('Press Enter\nPress Tab\nPress Tab\nType "Редактор"\nDrag from (75, 150) to (250, 170)\nScroll down 5');
     }
     await run('Wait 5 s\nType "wrong tab"', () => browser.tabs.create({ url: 'about:blank' }));
   } catch (e) { results.push({ error: String(e) }); }
@@ -154,6 +172,10 @@ try {
     assert.match(report[3].cpu, /^[1-9]\d+ MB$/);
     assert.ok(report[3].bars >= 5 && parseFloat(report[3].tick) > 0);
     assert.deepEqual(clicks, ['you@example.com']);
+  } else {
+    assert.deepEqual(clicks, ['submit']);
+    const controls = await exec("return [document.querySelector('#editor').textContent, document.body.dataset.drag, document.querySelector('#box').scrollTop, scrollY]");
+    assert.deepEqual(controls, ['Редактор', 'yes', 200, 0]);
   }
   console.log('Firefox sidebar passed');
 } finally {
