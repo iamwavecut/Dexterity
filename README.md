@@ -75,6 +75,23 @@ Motion is "Smooth" by default. The model's actions are rows of 33 ms; in real ti
 
 Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 GB on GPUs without `shader-f16`.
 
+## Firefox sidebar preview for developers
+
+The experimental Firefox target lets you edit and save scenarios locally and preview the mouse in Settings. It requests only storage access. It does not download the model, capture tabs, or send input. [Issue #7](https://github.com/iamwavecut/Dexterity/issues/7) tracks tab control.
+
+Build the preview with Node.js. The preview needs no weights or tokenizer.
+
+```sh
+node tools/build_extension.mjs --target firefox
+```
+
+1. In Firefox, open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on** and select `dist/extension-firefox/manifest.json`.
+3. Click the Dexterity toolbar button to open the sidebar.
+4. Save a scenario, reopen the sidebar and select the scenario under **Saved**.
+
+The Chrome build still goes to `dist/extension`. For either target, you can pass an output directory before `--target`. The build replaces the contents of that directory.
+
 ## Test it
 
 `node bench/extension-test.mjs` runs the built extension in Chrome for Testing (`CFT=<binary>`): 16 tasks on synthetic scenes by default, or `--cb all` for the component demos on their live ComponentBench v2 pages, where a task passes when the page shows its "Task completed" banner. On an Apple M2 Max, with the 3-bit weights and smooth motion, 15 of the 16 scene tasks hit their target. With the release prompts, 1 of the 5 component demos passes. With lines in the planner's style (a column name for a date, pixel drags for the lists and for a slider correction), 4 of 5 pass, as in the [site's recording](https://iamwavecut.github.io/Dexterity/#how); the context menu does not.

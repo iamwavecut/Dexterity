@@ -15,7 +15,7 @@ export const DEFAULTS = {
   capture: 'tab', frames: 'jpeg50', maxSeconds: 30, keepHistory: true, sync: false,
 };
 const KEEP_RUNS = 300, SYNC_RUNS = 60, MAX_LINE = 300;
-const local = chrome.storage.local, sync = chrome.storage.sync;
+const { local, sync } = (globalThis.browser ?? globalThis.chrome).storage;
 
 // settings saved before there was one 'settings' item
 const OLD_KEYS = ['endRule', 'cursor', 'motion', 'lock', 'capture', 'frames', 'maxSeconds', 'theme'];

@@ -7,10 +7,12 @@ import { scriptLine } from './lines.js';
 import { DANCES } from './fun.js';
 import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
 import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
+const api = globalThis.browser ?? globalThis.chrome;
+const sidebarOnly = !!api.runtime.getManifest().sidebar_action;
 
 const GESTURES = ['up', 'hold', 'click', 'double click', 'right click', 'scroll up', 'scroll down'];
 const $ = id => document.getElementById(id);
-const send = msg => chrome.runtime.sendMessage(msg);
+const send = msg => api.runtime.sendMessage(msg);
 let running = false, loaded = false;
 let settings = { ...DEFAULTS };
 
@@ -22,7 +24,7 @@ function log(text) {
 }
 
 // ---------- Tabs ----------
-const tabs = ['run', 'history', 'settings'];
+const tabs = sidebarOnly ? ['run', 'settings'] : ['run', 'history', 'settings'];
 function showTab(name) {
   for (const t of tabs) {
     const on = t === name;
@@ -87,7 +89,7 @@ function setTheme(name, save = true) {
   for (const { m } of Object.values(mascots)) m.setTheme(theme);
   kickMascots();
   if (save) saveSettings({ theme }).then(s => { settings = s; });
-  if (save) send({ to: 'background', type: 'theme', theme, size: settings.size }).catch(() => {});
+  if (save && !sidebarOnly) send({ to: 'background', type: 'theme', theme, size: settings.size }).catch(() => {});
 }
 for (const [key, t] of Object.entries(THEMES)) {
   const label = document.createElement('label');
@@ -102,7 +104,7 @@ for (const [key, t] of Object.entries(THEMES)) {
 $('size').addEventListener('input', () => { const k = Number($('size').value); $('size-out').textContent = `${k}×`; preview.setSize(k); kickPreview(); });
 $('size').addEventListener('change', async () => {
   settings = await saveSettings({ size: Number($('size').value) });
-  send({ to: 'background', type: 'theme', theme: settings.theme, size: settings.size }).catch(() => {});
+  if (!sidebarOnly) send({ to: 'background', type: 'theme', theme: settings.theme, size: settings.size }).catch(() => {});
   previewGlide();
 });
 addEventListener('pointermove', e => {
@@ -279,7 +281,7 @@ $('delete-yes').onclick = async () => {
 
 // ---------- Commands ----------
 const box = $('instruction');
-const saveText = () => chrome.storage.local.set({ instruction: box.value });
+const saveText = () => api.storage.local.set({ instruction: box.value });
 box.addEventListener('change', saveText);
 // replace the selection (keeps the textarea's undo history), then select the first "…" after it
 function insert(text, from = box.selectionStart, to = box.selectionEnd) {
@@ -370,11 +372,12 @@ function setRunning(on) {
   $('start').classList.toggle('stop', on);
 }
 $('start').onclick = async () => {
+  if (sidebarOnly) return;
   if (running) { send({ to: 'background', type: 'stop' }); return; }
   const lines = linesOf(box.value);
   if (!lines.length) { log('enter a command first'); return; }
   const instructions = lines.map(text => ({ text, endRule: endRuleFor(text, settings.endRule) }));
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab) { log('no active tab'); return; }
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
@@ -417,7 +420,7 @@ $('clear-history').onclick = async () => { await clearHistory(); renderHistory()
 
 // ---------- Messages ----------
 globalThis.events = []; // read by bench/extension-test.mjs
-chrome.runtime.onMessage.addListener(msg => {
+api.runtime.onMessage.addListener(msg => {
   if (msg.to !== 'panel') return;
   globalThis.events.push(msg.type === 'preview' ? { type: 'preview' } : msg);
   if (msg.type === 'model-frames') return;
@@ -459,7 +462,7 @@ chrome.runtime.onMessage.addListener(msg => {
   }
 });
 // the service worker writes the history; another browser's sync may change the data
-chrome.storage.onChanged.addListener(async (changes, area) => {
+api.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local') return;
   if (changes.history && !$('history').hidden) renderHistory();
   if (changes.scenarios) { saved = changes.scenarios.newValue || []; fillScenarios(); }
@@ -468,11 +471,21 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
 
 // ---------- Start ----------
 (async () => {
-  await pull().catch(() => {});
+  if (!sidebarOnly) await pull().catch(() => {});
   applySettings(await loadSettings());
   saved = await loadScenarios(); fillScenarios();
-  const text = (await chrome.storage.local.get('instruction')).instruction;
+  const text = (await api.storage.local.get('instruction')).instruction;
   if (text != null) box.value = text;
+  if (sidebarOnly) {
+    $('engine').textContent = 'Firefox preview';
+    $('sidebar-note').hidden = false;
+    $('tab-run').textContent = 'Commands';
+    $('tab-history').hidden = true;
+    $('start').disabled = true;
+    $('start').textContent = 'Tab control unavailable';
+    for (const section of document.querySelectorAll('[data-agent]')) section.hidden = true;
+    return showApp();
+  }
   $('url').value = MODEL.url;
   const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);
   loaded = !!status?.loaded;
