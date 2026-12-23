@@ -22,7 +22,8 @@ const omit = firefox ? ['manifest.firefox.json', 'offscreen.js', 'offscreen.html
   : ['manifest.firefox.json', 'firefox.js', 'firefox-input.js'];
 cpSync(src, out, { recursive: true, filter: path => !omit.includes(basename(path)) });
 if (firefox) cpSync(join(src, 'manifest.firefox.json'), join(out, 'manifest.json'));
-cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true });
+// decision.js runs the experimental planner of bench/planner; the extension does not use it.
+cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true, filter: path => basename(path) !== 'decision.js' });
 if (existsSync(tokenizer)) {
   mkdirSync(join(out, 'assets'), { recursive: true });
   const dest = join(out, 'assets/tokenizer.json');

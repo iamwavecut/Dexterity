@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Planner model</title>
+<script type="module">
+// The planner's model on the extension's runtime; planner.mjs opens this page and calls planner.ask().
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DecisionModel } from '/runtime/src/decision.js';
+import { Tokenizer } from '/runtime/src/tokenizer.js';
+
+try {
+  const gpu = await createDevice();
+  const [bundle, tokenizer] = await Promise.all([Bundle.fetch('/weights.bin'), Tokenizer.fetch('/tokenizer.json')]);
+  const model = await DecisionModel.load(gpu, bundle, tokenizer);
+  await gpu.checkPipelines();
+  window.planner = {
+    state: { gpuMB: Math.round(gpu.allocated / 1e6) },
+    ask: async (state, questions) => { const start = performance.now(), { answers } = await model.ask(state, questions); return { answers, ms: Math.round(performance.now() - start) }; },
+  };
+} catch (e) { window.planner = { state: { error: String(e.message ?? e) } }; }
+</script>

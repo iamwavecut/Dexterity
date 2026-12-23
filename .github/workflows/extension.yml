@@ -17,6 +17,6 @@ jobs:
           node-version: 24
       - name: Test both packages and the runtime without model downloads
         run: >-
-          node --test tests/build-extension.test.mjs tests/inference.test.mjs
+          node --test tests/build-extension.test.mjs tests/decision.test.mjs tests/inference.test.mjs
           tests/lines.test.mjs tests/performance.test.mjs tests/updates.test.mjs
-          tests/weight-file.test.mjs
+          tests/weight-file.test.mjs tests/weights-store.test.mjs

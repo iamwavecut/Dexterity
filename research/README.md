@@ -7,7 +7,7 @@ For the subsequent WebGPU changes, prefix cache and optional Fast profile, see [
 ## Summary
 
 - **Runtime:** our own, in WGSL on WebGPU (`runtime/src/`). It matches the MLX float32 reference: the pointer differs by 0.02 px, the status and the gesture agree to the third decimal place. A step on the M2 Max takes 437 ms (median). ORT-web, the best ready-made runtime, takes 910–926 ms for the same step.
-- **Compression:** trellis quantization with LDLQ, 3 bits per weight for the linear layers and the embeddings. The bundle is 338 MB instead of 4.4 GB in float32 and 1.7 GB in f16. In the closed loop, none of the 32 episodes changed its outcome compared with float32. Details are in "Weight compression".
+- **Compression:** trellis quantization with LDLQ, 3 bits per weight for the linear layers and the embeddings. The bundle is 338 MB instead of 4.4 GB in float32 and 1.7 GB in f16. The current weights file has a median pointer deviation of 1.6 px from float32 on held-out inputs, and stays at 3 bits in GPU memory. Details are in "Weight compression".
 - **Extension:** the MV3 prototype in `extension/` clicks the tasks of the synthetic scenes: 15 of 16 hits with the TCQ weights on a live page (tab video, mouse and lock, median step 505 ms). Commands come as a list, one action per line. Loading the model from OPFS takes 1.8–2.2 s. Details are in "MV3 extension".
 - **The original full step exceeded the 133 ms target.** A step is a prefill of about 1100 tokens plus vision on 3668 patches, about 1.9 TFLOP. The MLX bf16 reference in native code on the same Mac takes 330 ms.
 
@@ -162,7 +162,7 @@ Requirement: macOS, Linux, Windows, any CPU architecture.
 
 ## Weight compression
 
-The choice is trellis-coded quantization (TCQ, the QTIP scheme, our own implementation) with Hessian-based error compensation (LDLQ): 3 bits per weight in all linear layers of the LM, vision and merger, and in the embedding table. The median pointer deviation from float32 is 2.2 px, and the gesture matches on all held-out inputs. In the closed loop none of the 32 episodes changed its outcome: success 0.75, click 0.844, 4.62 steps, as with float32. The step does not get faster: the weights are decoded to f16 at load, and the computation stays the same. Compression reduces the download and the storage.
+The choice is trellis-coded quantization (TCQ, the QTIP scheme, our own implementation) with Hessian-based error compensation (LDLQ): 3 bits per weight in all linear layers of the LM, vision and merger, and in the embedding table. In the first weights file the median pointer deviation from float32 is 2.2 px, and the gesture matches on all held-out inputs. In the closed loop none of the 32 episodes changed its outcome: success 0.75, click 0.844, 4.62 steps, as with float32. The current file has a median of 1.6 px, and 4 of 32 episodes changed: see "Calibration on both profiles". The weights also stay at 3 bits in GPU memory: see "Products on packed weights".
 
 ### How it was evaluated
 
@@ -189,6 +189,8 @@ The choice is trellis-coded quantization (TCQ, the QTIP scheme, our own implemen
 | OrbitQuant + GPTQ | 3.01 | 2.50 | 26.5 | 66.2 | 1.0 | 0.092 | 0.812 / 0.906 / 3.66 |
 | TCQ + LDLQ | 4.04 | 0.68 | 7.5 | 18.1 | 1.0 | 0.073 | 0.812 / 0.875 / 4.44 |
 | **TCQ + LDLQ** | **3.05** | **2.24** | **8.4** | 256 | **1.0** | 0.082 | **0.75 / 0.844 / 4.62** |
+| **TCQ + LDLQ, input side rotated only** (with 3-bit embeddings) | **3.05** | **1.44** | **7.9** | 19.6 | **1.0** | 0.069 | 0.812 / 0.906 / 3.78 |
+| **The same, calibrated on both profiles** (`dexter-tcq3-v2.bin`) | **3.05** | **1.64** | **10.0** | 17.4 | **1.0** | 0.050 | 0.719 / 0.875 / 4.12 |
 | TCQ + LDLQ, LM 2 bits, vision and merger 4 | 2.38 | 5.57 | 25.5 | 255 | 0.963 | 0.343 | 0.688 / 0.844 / 4.62 |
 | TCQ + LDLQ, LM 2 bits, vision and merger 3 | 2.22 | 5.98 | 25.6 | 255 | 1.0 | 0.318 | 0.719 / 0.844 / 4.75 |
 | TCQ + LDLQ | 2.05 | 6.11 | 57.9 | 290 | 0.963 | 0.488 | 0.625 / 0.75 / 5.88 |
@@ -201,7 +203,7 @@ The bits per weight include the overhead: group scales, row scales, the initial 
 Observations:
 - Scalar methods without error compensation (RTN, HQQ) fall apart already at 3 bits: p90 is about 260–300 px, so the pointer goes to another element.
 - Sensitivity by part with RTN at 3 bits, group 64 (one part quantized at a time, all 51 inputs): LM, median 2.45 px and p90 35 px; vision, 5.5 and 110 px; merger, 0.67 and 2.4 px. Vision with 85M parameters is more sensitive than the LM with 498M.
-- TCQ at 3 bits is more accurate than GPTQ with rotation at 3.3 bits (p90 8.4 against 12.8 px) and does not change the closed-loop behaviour. The maximum of 256 px on one held-out input, at a median of 2.2 px, comes from an input where the model chooses between two elements.
+- TCQ at 3 bits is more accurate than GPTQ with rotation at 3.3 bits (p90 8.4 against 12.8 px) and in the first layout does not change the closed-loop behaviour. The maximum of 256 px on one held-out input, at a median of 2.2 px, comes from an input where the model chooses between two elements.
 - Closed-loop episodes whose outcome (hit or click) differs from float32: TCQ 3 bits, 0 of 32; TCQ 4 bits, 2; OrbitQuant + GPTQ 3 bits, 3; GPTQ with rotation 3.3 bits, 4; TCQ 2 bits, 4; TCQ without Hessian, 21. The success of 0.81 of several variants against 0.75 of float32 comes from the same 2–3 switched episodes, not from an improvement.
 - 2–4 episodes of 32 are borderline: any small perturbation of the weights changes their outcome. TCQ at 4 bits is more accurate than TCQ at 3 bits in the open loop but changed 2 outcomes, so the zero at 3 bits is partly chance. The open loop is the more reliable comparison: there TCQ at 3 bits lies between GPTQ at 4.2 and at 3.3 bits.
 - At 2 bits the LM causes most of the loss: success drops to 0.63–0.72. Vision and merger at 3-bit TCQ work as well as at 4 bits.
@@ -228,9 +230,105 @@ The embedding table, 248320 × 1024 (254M parameters), is needed only to read th
 
 Of the 338 MB, the 594.5M linear-layer weights at 3.048 bits take 226 MB, the embeddings 97 MB, and the norms, GDN convolutions and heads in f16/f32 about 15 MB.
 
-At load the GPU decodes the trellis, applies the inverse rotation and writes f16 matrices: 146 tensors in 1.2 s on the M2 Max in Low Power mode (`bench/codec-test.html`). The result matches the Python decoder up to f16 rounding (3·10⁻⁵ at most). In the extension, loading from OPFS together with decoding takes 1.8–2.2 s, and the GPU memory is 1.43 GB.
+For bundles of the first layout, the GPU decodes the trellis at load, applies the inverse rotation and writes f16 matrices: 146 tensors in 1.2 s on the M2 Max in Low Power mode (`bench/codec-test.html`). The result matches the Python decoder up to f16 rounding (3·10⁻⁵ at most). In the extension, loading from OPFS together with decoding takes 1.8–2.2 s, and the GPU memory is 1.43 GB.
 
 An end-to-end check of a step in the browser from raw frames (`bench/step-test.html`, scene 12): with the TCQ weights the pointer differs from float32 by 0.16 px, the gesture is the same, and the status probability differs by 0.04.
+
+### Products on packed weights
+
+The runtime no longer expands the weights. `runtime/src/packed.js` keeps the codes in GPU memory, and the matrix kernel decodes a tile, multiplies and drops it.
+
+How a weight is decoded without a walk:
+- A trellis state holds the last L / K = 4 codes. A window of the stream gives any weight directly, and four adjacent weights are four overlapping 12-bit fields of one 32-bit window. Two words give eight weights.
+- At load a small pass moves each 16 × 16 tile to a word boundary, with the oldest bit first: 25 words, 3.125 bits per weight.
+- The values come from the same table of 4096 numbers, 8 KB in float16.
+
+The rotation moves to the activations. The codes describe W V, so the kernel computes y = (W V)(Vᵀ x). The first version rotated the outputs too, as QTIP does, and needed one more pass per matrix, about 38 ms per step. Rotating the input side only gives the same weight error in every layer that was compared (0.17–0.20 for the planner model below) and a better pointer on the held-out inputs: median 1.44 against 2.24 px, maximum 19.6 against 256 px. In the closed loop 2 of 32 episodes changed, both from no click to a click. These figures are with a calibration on full inputs; the next section has those of the released file.
+
+`tools/export_tcq.py` therefore writes a new layout: input rotation only, and each fused runtime matrix (gate and up; q, k and v) coded as a whole. The size stays at 338 MB. Bundles of the first layout still load: `codec.js` expands them to float16 as before.
+
+Measured on the M2 Max, packed and expanded in turn on the same weights (`bench/runtime-test.html`, scene 12, 1114 rows; `bench/prefix-test.html`, fast profile, 330 rows):
+
+| | Packed, 3 bits | Expanded, f16 | Ratio |
+|---|---|---|---|
+| Full step, 1114 rows | 381 ms | 323 ms | 118% |
+| Full step, without `shader-f16` | 489 ms | 496 ms | 99% |
+| Fast profile, full step | 117 ms | 98 ms | 120% |
+| Fast profile, prefix reused | 30.0 ms | 23.6 ms | 127% |
+| Fast profile, default WebGPU limits and no optional features, full step | 150 ms | 151 ms | 99% |
+| The same, prefix reused | 35.9 ms | 34.2 ms | 105% |
+| GPU memory, model and buffers of the full step | 394 MB | 1331 MB | 30% |
+| The same without `shader-f16` | 446 MB | 2558 MB | 17% |
+
+In the extension the weights take 248 MB of GPU memory instead of 1203 MB.
+
+- On this GPU the packed step takes 18–27% longer with `shader-f16`. The M2 Max has 400 GB/s of memory bandwidth, so expanded weights are not limited by memory here. GPUs with less bandwidth were not measured.
+- Without `shader-f16` both are about equally fast. The size of the workgroup memory decides how many workgroups run at once: with float32 tiles the kernel was more than twice as slow as with packed pairs of float16.
+- Tiles of 64 rows are the fastest on long inputs, 48 rows on 330 rows, 32 rows below 192. On short inputs the narrow projections split their columns between four workgroups. A step that reuses the prefix still gives the same bits as a full step (`bench/prefix-test.html`).
+- `bench/packed-test.html` compares single layers with expanded weights for 2, 3 and 4 bits, short and long inputs and every activation: the relative error is at most 6·10⁻⁴, the size of the float16 rounding of the expanded weights. It also checks that rows computed in a short input have the same bits as in a long one. It passes in Chrome (Metal, with and without `shader-f16`), in Firefox 162 and on SwiftShader (Vulkan, subgroups of 4).
+- Extension test, 16 tasks in real time: with full inference 15 hits, the same as the first file, with the same miss. With fast inference the released file has 14 hits against 15: "Create a new folder" is clicked next to the button.
+
+### Calibration on both profiles
+
+With the Hessians of full inputs only, an earlier, unreleased version of the new file hit 12–13 of 16 tasks in the extension test with fast inference, the first layout 15. Fast has other image sizes (a 192 px crop instead of 672 px) and 8 cursor states instead of 60, and its inputs were not in the calibration. `tools/export_tcq.py --profiles full,fast` now collects the Hessians of both and gives them the same weight.
+
+`bench/profile-test.html` runs the 16 tasks from many cursor positions, half of them within 60 px of the target, and `tools/profile_compare.py` compares the pointer with the f16 weights. The positions below are not those on which the difference was first looked at. The rule was set before: the new calibration is taken if it is significantly closer to f16 with fast inference and not worse with full.
+
+| Inputs | Weights | Median, px | p90, px | Over 20 px | On the target |
+|---|---|---|---|---|---|
+| Fast, 320 | f16 | | | | 166 |
+| | First layout | 1.72 | 7.0 | 11 | 163 |
+| | New layout, full calibration | 1.77 | 6.8 | 11 | 163 |
+| | **New layout, both profiles** | **1.40** | **5.6** | 12 | 162 |
+| Full, 160 | f16 | | | | 95 |
+| | First layout | 0.59 | 10.4 | 13 | 96 |
+| | New layout, full calibration | 0.63 | 3.9 | 4 | 93 |
+| | **New layout, both profiles** | **0.52** | **4.4** | 3 | 94 |
+
+- With both profiles the pointer is closer to f16 than with the full calibration on 191 of 320 fast inputs (sign test, z = 3.5) and on 88 of 160 full ones (z = 1.3).
+- The new layout with the full calibration was level with the first layout on fast inputs (156 of 320), so the difference in the extension test probably comes from a few tasks at the border between two targets. Sixteen tasks are too few to compare weights.
+- The float32 test above, repeated with both profiles on tasks 0–7: median 1.64 px, p90 10.0 px, maximum 17.4 px. In the closed loop 4 of 32 episodes changed: two from a hit to a miss, one from a miss to a hit, one from no click to a miss.
+
+### Planner model on the same runtime
+
+d3.1-nano (2.2B parameters, a decision model on the Qwen3.5 decoder) is the experimental planner of `bench/planner`: it reads a list of the page's controls and picks the next action. `runtime/src/decision.js` runs its text part on the same kernels and the same packed weights as Dexter-1. The extension does not use it yet.
+
+- The model answers questions about a state. The attention shows the state only itself, and a question the state and itself, so the state runs once: a question continues from its keys, values and recurrent states, and so does the next request about the same page.
+- `tools/planner_hessians.py` collects the Hessians, `tools/export_planner.py` codes the text layers and embeddings, and `tools/planner_answers.py` gives reference answers in PyTorch from the original weights or from a coded bundle.
+- Calibration: 185 planner requests in English and Russian, from the development scenarios and from two decisions for each of 59 goals on 18 pages of 16 sites (`bench/planner/calibration.json`). The recorded test requests and the test scenarios use other pages. Six of the 19 live tasks start on a page that is also in the calibration, with other goals or close variants of them.
+- Check of the port: on 77 recorded test requests (83 questions) the browser and PyTorch in float32 with the same 3-bit weights choose the same answer every time; the probabilities differ by 0.016 at most. The original model in bf16 differs from its float32 version by up to 0.019.
+
+| | Original, bf16 | 4 bits | 3 bits |
+|---|---|---|---|
+| Bundle | 4.43 GB (with the vision tower) | 892 MB | 722 MB |
+| GPU memory, weights and buffers for 2310 tokens | | 1038 MB | 866 MB |
+| Choices, same as float32 | 64 of 64 | 64 of 64 | 60 of 64 |
+| Yes/no answers, same as float32 | 19 of 19 | 19 of 19 | 19 of 19 |
+| Probability of a choice, median / largest difference from float32 | 0.002 / 0.019 | 0.020 / 0.133 | 0.028 / 0.168 |
+| Development scenarios, right final state | 12 of 12 | 12 of 12 | 12 of 12 |
+| Test scenarios, right final state / clean finish | 10 / 8 of 12 | 10 / 8 of 12 | 10 / 9 of 12 |
+| Live tasks with the question card | 17 of 19 | 18 of 19 | 17 of 19 |
+
+The embeddings have 3 bits in both variants. The live tasks of the bf16 column ran in PyTorch before the fixes below, so that number is not comparable to the last digit.
+
+4 bits are the default of `bench/planner/live.mjs`: the answers are those of the float32 model, and a question takes the same time, because the products and not the memory limit the speed here. With 4 bits one live task failed in the series: the page of OpenStreetMap stayed empty. Three repeats passed. With 3 bits two live tasks fail: a Russian Wikipedia task with three steps, and the labels page of a GitHub repository, where the planner does not see that the goal is reached.
+
+The live runs also showed three faults outside the model, now fixed:
+- The harness looked at a page before it was drawn and stopped with nothing to do.
+- A press on the outermost pixel of a known control passed as inside, but the rounding to whole pixels put it next to the control. The outermost pixel now counts as outside (`aimPress`).
+- The harness did not notice when a typed text had not arrived. It now checks the field, and a failed action is offered once more.
+
+npm shows a page that asks to verify that a person is there when the browser has no window. `live.mjs --headed` opens a window and waits for you to do it. In a window npm did not ask, and the task passed; both columns count that run.
+
+Time of one question on the M2 Max, the best of three (`bench/decision-test.html`):
+
+| State and question, tokens | New state | State reused |
+|---|---|---|
+| 47 and 45 | 76 ms | 40 ms |
+| 119 and 144 | 150 ms | 84 ms |
+| 149 and 2310, a page with 120 controls | 1078 ms | 981 ms |
+
+These are the times with 4 bits; 3 bits differ by less than 5%. Without `shader-f16` a question takes 15–20% longer, and with default WebGPU limits and no optional features 11–24% longer; both give the same answers. Default limits take up to 4080 tokens in one question, this GPU 8191. A longer text, or one that does not fit in memory, gives an error and leaves the next answer intact.
 
 ### Literature (December 2026)
 
@@ -248,7 +346,7 @@ The QTIP code is under GPL-3.0, so the project has its own implementation (`tool
 [OrbitQuant](https://github.com/iamwavecut/OrbitQuant) rotates the weights with the RPBH transform and quantizes them with a scalar codebook fitted to the Gaussian distribution; the "OrbitQuant + GPTQ" variant rounds with GPTQ.
 - At 4 and 3 bits OrbitQuant + GPTQ is close to GPTQ with rotation in the median but worse in the tail: p90 26.5 against 12.8 px at 3 bits.
 - At 2 bits it keeps the median better than GPTQ (9.95 against 21.2 px), but the tail is just as bad: p90 294 px.
-- TCQ uses its RPBH rotation without changes (`tools/rotation.py`, `runtime/src/rotation.js`). A deterministic seed means that the rotation matrix need not be stored and that the inverse rotation runs on the GPU at load.
+- TCQ uses its RPBH rotation without changes (`tools/rotation.py`, `runtime/src/rotation.js`). A deterministic seed means that the rotation matrix need not be stored and that the rotation runs on the GPU: on the weights at load in the first layout, on the activations now.
 - What OrbitQuant lacks for 2–3 bits: a scalar codebook hits the Lloyd–Max limit. A trellis code with the same normalization in its place gives the gain measured above. This is the most useful direction for OrbitQuant.
 
 ## Project site
