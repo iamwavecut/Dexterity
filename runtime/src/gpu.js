@@ -92,7 +92,11 @@ export class Gpu {
 
   async checkPipelines() {
     const errors = [];
-    for (const { module, label, code } of this.pipelines.values()) {
+    for (const entry of this.pipelines.values()) {
+      // A second request for the same module can stay pending in Chrome.
+      if (entry.checked) continue;
+      entry.checked = true;
+      const { module, label, code } = entry;
       const info = await module.getCompilationInfo();
       for (const m of info.messages) if (m.type === 'error') errors.push(`${label}: ${m.message} (line ${m.lineNum})\n${code.split('\n').slice(Math.max(0, m.lineNum - 3), m.lineNum + 2).join('\n')}`);
     }

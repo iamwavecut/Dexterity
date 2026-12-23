@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { needsClickCheck, confirmClick, StepGesture } from '../runtime/src/heads.js';
+import { needsClickCheck, confirmClick, aimPress, StepGesture } from '../runtime/src/heads.js';
 import { PROFILES, frameSize, prepareFrames } from '../runtime/src/preprocess.js';
 import { StepBuilder } from '../runtime/src/step.js';
 import { Program } from '../runtime/src/gpu.js';
@@ -75,4 +75,21 @@ test('a second crop changes image positions without changing the state history o
   assert.deepEqual(cpu.frame.grid, zoom.shape.frameGrid);
   assert.deepEqual(cpu.fovea.grid, zoom.shape.foveaGrid);
   assert.deepEqual(cpu.foveaBox.slice(0, 2), zoom.foveaOrigin.map((n, i) => Math.fround(n / [1280, 800][i])));
+});
+
+test('a press outside a known control moves to its nearest inside point', () => {
+  const box = [100, 50, 40, 20], rows = [[0.5, 0.5, 0, 0, 0], [0.5, 0.5, 1, 0, 0]];
+  const read = (x, y, gesture) => ({ pointer: [x / 1000, y / 500], gesture, done: null, rows: rows.map(r => [x / 1000, y / 500, ...r.slice(2)]) });
+  const aimed = aimPress(read(120, 90, StepGesture.CLICK), false, box, 1000, 500);
+  assert.deepEqual(aimed.read.pointer.map((v, i) => Math.round(v * [1000, 500][i])), [120, 66]);
+  assert.equal(aimed.offsetPx, 24);
+  assert.deepEqual(aimed.read.rows.map(r => r[2]), [0, 1]);
+  const inside = read(101, 51, StepGesture.CLICK), move = read(900, 400, StepGesture.UP);
+  assert.equal(aimPress(inside, false, box, 1000, 500).read, inside);
+  // y 110.6 is inside the field, but the press would be rounded to 111, its first pixel outside.
+  const edge = aimPress(read(179, 110.6, StepGesture.CLICK), false, [111.97, 90, 153, 21], 1000, 500);
+  assert.ok(Math.round(edge.read.pointer[1] * 500) < 111 && edge.offsetPx > 0);
+  assert.equal(aimPress(move, false, box, 1000, 500).read, move);
+  // a held button is released on the control too
+  assert.equal(aimPress(move, true, box, 1000, 500).offsetPx > 0, true);
 });

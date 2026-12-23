@@ -88,6 +88,20 @@ export function needsClickCheck(read, leftHeld) {
     [StepGesture.CLICK, StepGesture.DOUBLE_CLICK, StepGesture.RIGHT_CLICK].includes(read.gesture);
 }
 
+// A caller that knows where the control is (box [x, y, width, height] in CSS px) moves a press that
+// falls outside it to the nearest point inside. The outermost pixel counts as outside: the press is
+// rounded to whole pixels and could miss. Moves and scrolls stay as the model made them.
+export function aimPress(read, leftHeld, box, width, height) {
+  const presses = leftHeld || [StepGesture.HOLD, StepGesture.CLICK, StepGesture.DOUBLE_CLICK, StepGesture.RIGHT_CLICK].includes(read.gesture);
+  if (!presses) return { read, offsetPx: 0 };
+  const nearest = (v, from, size) => { const pad = Math.min(size / 2, Math.max(2, size * 0.2)); return Math.min(Math.max(v, from + pad), from + size - pad); };
+  const x = read.pointer[0] * width, y = read.pointer[1] * height;
+  const inside = (v, from, size) => Math.abs(v - from - size / 2) <= Math.max(0, size / 2 - 1);
+  if (inside(x, box[0], box[2]) && inside(y, box[1], box[3])) return { read, offsetPx: 0 };
+  const to = [nearest(x, box[0], box[2]), nearest(y, box[1], box[3])], pointer = [to[0] / width, to[1] / height];
+  return { read: { ...read, pointer, rows: read.rows.map(row => [...pointer, ...row.slice(2)]) }, offsetPx: Math.round(Math.hypot(to[0] - x, to[1] - y)) };
+}
+
 export function confirmClick(first, zoom, width, height, crop) {
   const distance = Math.hypot((zoom.pointer[0] - first.pointer[0]) * width,
     (zoom.pointer[1] - first.pointer[1]) * height);

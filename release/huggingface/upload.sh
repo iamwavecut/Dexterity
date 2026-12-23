@@ -6,16 +6,22 @@
 set -eu
 REPO=${1:-WaveCut/Dexterity}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-WEIGHTS="$ROOT/.cache/model/dexter-tcq3.bin"
-SHA=39ee61a9cead3a400c0363b0b78c82ca2f88069c205cd132c3a553798f0ef13d
+FILE=dexter-tcq3-v2.bin
+WEIGHTS="$ROOT/.cache/model/$FILE"
+SHA=bff861655154cd05ce25fca114bb241a93ee7e334de3ab94256af7a2a943f88b
 
-test "$(shasum -a 256 "$WEIGHTS" | cut -d' ' -f1)" = "$SHA" || { echo "dexter-tcq3.bin: SHA-256 mismatch" >&2; exit 1; }
+test "$(shasum -a 256 "$WEIGHTS" | cut -d' ' -f1)" = "$SHA" || { echo "$FILE: SHA-256 mismatch" >&2; exit 1; }
+# Before the first upload: a missing file must not leave new weights with the old card.
+for f in docs/media/bench-tasks.webm docs/media/bench-tasks.webp release/media/promo.mp4 docs/media/promo.webp; do
+  test -f "$ROOT/$f" || { echo "$f is missing" >&2; exit 1; }
+done
 if [ "$REPO" != WaveCut/Dexterity ]; then
   echo "Change the repo id in release/huggingface/README.md and extension/weights.js to $REPO first." >&2
   exit 1
 fi
 
-hf upload "$REPO" "$WEIGHTS" dexter-tcq3.bin --commit-message "3-bit TCQ weights"
+# dexter-tcq3.bin stays in the repository: releases up to 0.2.1 download it.
+hf upload "$REPO" "$WEIGHTS" "$FILE" --commit-message "3-bit TCQ weights, input side rotated"
 hf upload "$REPO" "$ROOT/docs/media/bench-tasks.webm" media/bench-tasks.webm --commit-message "Demo video"
 hf upload "$REPO" "$ROOT/docs/media/bench-tasks.webp" media/bench-tasks.webp --commit-message "Demo poster"
 hf upload "$REPO" "$ROOT/release/media/promo.mp4" media/promo.mp4 --commit-message "Promo video"
@@ -23,4 +29,4 @@ hf upload "$REPO" "$ROOT/docs/media/promo.webp" media/promo.webp --commit-messag
 hf upload "$REPO" "$ROOT/release/huggingface/NOTICE" NOTICE --commit-message "Notice"
 hf upload "$REPO" "$ROOT/release/huggingface/README.md" README.md --commit-message "Model card"
 
-curl -sfIL "https://huggingface.co/$REPO/resolve/main/dexter-tcq3.bin" | grep -i '^content-length' | tail -1
+curl -sfIL "https://huggingface.co/$REPO/resolve/main/$FILE" | grep -i '^content-length' | tail -1

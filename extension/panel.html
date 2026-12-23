@@ -99,6 +99,10 @@
         <button id="unload" type="button" aria-describedby="model-note" hidden>Unload model</button>
         <button id="delete" type="button" class="danger-quiet" disabled>Delete model</button>
       </div>
+      <div id="weights-new" hidden>
+        <p class="hint">An update is ready. The model takes 0.25 GB of GPU memory instead of 1.2 GB. The present file works until the new one is complete.</p>
+        <div class="row model-actions"><button id="weights-update" type="button">Update the weights (338 MB)</button></div>
+      </div>
       <p class="hint" id="model-note">Unload frees memory and keeps the file on this device.</p>
       <p id="model-error" class="error" role="alert" hidden></p>
       <div id="delete-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="delete-q">
@@ -111,8 +115,11 @@
         <summary id="model-source-label">Replace the weights</summary>
         <div class="row"><input id="url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="download" type="button">Download</button></div>
         <label class="file">Choose a local file…<input id="file" type="file" accept=".bin"></label>
-        <progress id="progress" max="1" value="0" hidden></progress>
       </details>
+      <div id="weights-progress" class="progress" hidden>
+        <progress id="progress" max="1" value="0"></progress>
+        <div class="row"><span id="weights-status" class="hint" role="status"></span><button id="weights-cancel" type="button">Cancel</button></div>
+      </div>
     </section>
     <section class="performance" aria-labelledby="perf-title">
       <div class="perf-heading"><h2 id="perf-title">Performance</h2><span id="perf-state"></span></div>

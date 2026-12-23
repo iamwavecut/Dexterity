@@ -1,7 +1,7 @@
 // End-to-end test of the unpacked extension (dist/extension) on the synthetic scenes
 // (tests/scenes, targets from tools/scenes.mjs): weights into OPFS, model load, then one run per
 // task through the service worker; the click target is checked against the scene's target box.
-// Usage: node bench/extension-test.mjs [--weights .cache/model/dexter-tcq3.bin] [--tasks 0,5,9 | --chain 6+7,1+0]
+// Usage: node bench/extension-test.mjs [--weights .cache/model/dexter-tcq3-v2.bin] [--tasks 0,5,9 | --chain 6+7,1+0]
 //        [--capture cdp|tab] [--frames jpeg50|webp100|png] [--end release|status] [--cursor dexter|arrow|hidden]
 //        [--theme pink|blue|green|lilac|yellow] [--size 2.5] [--motion smooth|real] [--inference full|fast] [--lock on|off] [--video DIR]
 //        [--video-scale 1|2] [--dump DIR] [--max 30] [--headed] [--profile DIR] [--cb all|NAME,NAME]
@@ -33,7 +33,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc;
 }, []));
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const weights = args.weights || '.cache/model/dexter-tcq3.bin';
+const weights = args.weights || '.cache/model/dexter-tcq3-v2.bin';
 const targets = args.canvas ? [] : JSON.parse(fs.readFileSync(path.join(root, '.cache/scenes/targets.json')));
 const tasks = (args.tasks ? String(args.tasks).split(',').map(Number) : targets.map((_, i) => i));
 // --scene NAME --text "a|b|c": one run of free lines on a scene, without targets (clicks only)
@@ -121,17 +121,20 @@ panel.on('console', m => process.stderr.write(`[panel] ${m.text()}\n`));
 await panel.goto(`chrome-extension://${id}/panel.html`);
 
 const result = { weights, capture, frames, endRule, cursor, theme, size: mouseSize, motion, inference, lock, tasks: [] };
-// weights into OPFS (skipped when the stored file has the same size)
-const size = fs.statSync(path.join(root, weights)).size;
-result.store = await panel.evaluate(async ({ url, size }) => {
+// weights into OPFS (skipped when the same file is stored: two weights files can have the same size)
+const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, weights))).digest('hex');
+result.store = await panel.evaluate(async ({ url, sha }) => {
   const root = await navigator.storage.getDirectory();
-  try { if ((await (await root.getFileHandle('dexter.bin')).getFile()).size === size) return 'kept'; } catch {}
+  try {
+    const kept = await (await (await root.getFileHandle('dexter.bin')).getFile()).arrayBuffer();
+    if (Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', kept)), b => b.toString(16).padStart(2, '0')).join('') === sha) return 'kept';
+  } catch {}
   const t0 = performance.now();
   const response = await fetch(url);
   const handle = await root.getFileHandle('dexter.bin', { create: true });
   await response.body.pipeTo(await handle.createWritable());
   return `copied in ${Math.round(performance.now() - t0)} ms`;
-}, { url: `${base}/${weights}`, size });
+}, { url: `${base}/${weights}`, sha });
 result.load = await panel.evaluate(async () => {
   await chrome.runtime.sendMessage({ to: 'background', type: 'ensure-offscreen' });
   const t0 = performance.now();

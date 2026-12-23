@@ -16,10 +16,10 @@ try {
   const gpu = adapter ? new Gpu(await adapter.requestDevice(), adapter, new Set()) : await createDevice();
   gpu.device.pushErrorScope('validation');
   const [weights, px, tokenizer, vectors] = await Promise.all([
-    Bundle.fetch('/.cache/model/dexter-tcq3.bin'), Bundle.fetch('/.cache/web/pixels-scene12.bin'),
+    Bundle.fetch(params.get('weights') || '/.cache/model/dexter-tcq3-v2.bin'), Bundle.fetch('/.cache/web/pixels-scene12.bin'),
     Tokenizer.fetch('/.cache/web/tokenizer.json'), fetch('/tests/vectors/layout.json').then(r => r.json()),
   ]);
-  const model = await DexterModel.load(gpu, weights);
+  const model = await DexterModel.load(gpu, weights, { expand: params.has('expand') });
   const builder = new StepBuilder({
     config: weights.meta, tokenizer, half: gpu.half, embed: (id, out, offset) => out.set(model.embedding.row(id), offset),
     stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
@@ -50,7 +50,7 @@ try {
       reference ??= out;
       for (const key of ['heatmap', 'status', 'gesture']) {
         const error = Math.max(...out[key].map((x, j) => Math.abs(x - reference[key][j])));
-        if (!(error <= 1e-5)) throw Error(label + ' ' + key + ' error ' + error);
+        if (error !== 0) throw Error(label + ' ' + key + ' error ' + error);
       }
     }
   };

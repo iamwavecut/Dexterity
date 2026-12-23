@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Dexterity runtime vs reference</title>
 <script type="module">
 // Run the WGSL runtime on a golden fire (prepared inputs from tools/golden.py) and compare every
-// stage with the MLX float32 reference. Query: ?weights=...&golden=...&runs=N
+// stage with the MLX float32 reference. Query: ?weights=...&golden=...&runs=N; &expand decodes coded weights to f16
 import { createDevice } from '/runtime/src/gpu.js';
 import { Bundle } from '/runtime/src/bundle.js';
 import { DexterModel, textRopeTables } from '/runtime/src/model.js';
@@ -33,7 +33,7 @@ try {
   const [weights, golden] = await Promise.all([Bundle.fetch(weightsUrl), Bundle.fetch(goldenUrl)]);
   result.fetchMs = Math.round(performance.now() - t);
   t = performance.now();
-  const model = await DexterModel.load(gpu, weights);
+  const model = await DexterModel.load(gpu, weights, { expand: params.has('expand') });
   result.uploadMs = Math.round(performance.now() - t);
 
   const meta = golden.meta;

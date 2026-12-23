@@ -26,7 +26,7 @@
 
 import { RunMeter } from './performance.js';
 import { scriptLine } from './lines.js';
-import { needsClickCheck, confirmClick, StepGesture, TaskStatus } from './runtime/heads.js';
+import { needsClickCheck, confirmClick, aimPress, StepGesture, TaskStatus } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { readStep } from './runtime/step.js';
@@ -759,6 +759,8 @@ export class Session {
     infer().finally(() => { entry.busy = false; }).then(({ read, out, refined, probeHit }) => {
       this.inflight = false;
       if (!this.running) return;
+      let aimedPx = 0;
+      if (this.opts.target) ({ read, offsetPx: aimedPx } = aimPress(read, step.readout.leftHeld, this.opts.target, this.width, this.height));
       const now = performance.now(), ms = now - t0;
       this.meter.finish(now);
       if (index === this.index && profile === PROFILES.fast && this.current.endRule === 'release') {
@@ -772,7 +774,7 @@ export class Session {
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });
       this.toPanel('step', {
-        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, decoderHit: out.decoderHit, promptHit: out.promptHit, refined, probeHit,
+        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, decoderHit: out.decoderHit, promptHit: out.promptHit, refined, probeHit, aimedPx,
         ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
         pointer: read.pointer.map(v => +v.toFixed(4)), gesture: read.gesture, status: read.status.map(v => +v.toFixed(3)), usedFovea: read.usedFovea,
         frame: w.frameId, cursor: this.pointer, tickMs: Math.round(this.tick), at: Date.now(),

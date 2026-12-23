@@ -8,7 +8,7 @@ import { TEMPLATES, SCENARIOS, endRuleFor, linesOf } from './scenarios.js';
 import { scriptLine } from './lines.js';
 import { DANCES } from './fun.js';
 import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
-import { MODEL, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
+import { MODEL, isFirstFile, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const sidebar = !!api.runtime.getManifest().sidebar_action;
 let engineInfo = null, lastSample = null;
@@ -199,7 +199,7 @@ async function showOnboarding() {
   if (!mascots.ob) addMascot('ob', $('ob-mouse'), 7.4, 66, 106, base);
   mood('wait'); react('hello', HELLO_MS);
   const dev = await checkDevice();
-  if (dev.ok) check('ob-gpu', 'ok', `WebGPU: ${dev.adapter}${dev.f16 ? ', f16' : ' (no f16: the model needs about 3.1 GB of GPU memory)'}`);
+  if (dev.ok) check('ob-gpu', 'ok', `WebGPU: ${dev.adapter}${dev.f16 ? ', f16' : ' (no f16)'}`);
   else check('ob-gpu', 'bad', `${dev.why} The model cannot run here.`);
   $('ob-download').disabled = !dev.ok;
   const disk = await checkStorage(), part = await partial();
@@ -222,7 +222,7 @@ function updateControls() {
   $('model-link').classList.toggle('ready', loaded);
   $('load').hidden = loaded;
   $('unload').hidden = !loaded;
-  $('unload').disabled = $('file').disabled = $('download').disabled = locked;
+  $('unload').disabled = $('file').disabled = $('download').disabled = $('weights-update').disabled = locked;
   $('load').disabled = $('delete').disabled = $('delete-yes').disabled = locked || !hasWeights;
   $('start').disabled = !running && locked;
   if (locked) $('delete-confirm').hidden = true;
@@ -246,21 +246,22 @@ async function getWeights(source, strict) {
   if (busy || changingModel || running) return;
   const onboarding = !$('onboarding').hidden;
   const bar = onboarding ? $('ob-progress').querySelector('progress') : $('progress');
-  const status = onboarding ? $('ob-status') : null;
+  const status = $(onboarding ? 'ob-status' : 'weights-status');
+  status.textContent = '';
   $('ob-error').hidden = true;
-  if (onboarding) { $('ob-progress').hidden = false; $('ob-download').hidden = true; } else bar.hidden = false;
+  if (onboarding) { $('ob-progress').hidden = false; $('ob-download').hidden = true; } else $('weights-progress').hidden = false;
   lockWeights();
   busy = new AbortController();
   danceWhileDownloading(true);
   const show = (done, total, rate) => {
     bar.value = total ? done / total : 0;
-    if (status) status.textContent = `${mb(done)} of ${total ? mb(total) : '?'}${rate ? ` · ${(rate / 1e6).toFixed(1)} MB/s` : ''}${rate && total ? ` · ${Math.max(0, Math.round((total - done) / rate))} s left` : ''}`;
+    status.textContent = `${mb(done)} of ${total ? mb(total) : '?'}${rate ? ` · ${(rate / 1e6).toFixed(1)} MB/s` : ''}${rate && total ? ` · ${Math.max(0, Math.round((total - done) / rate))} s left` : ''}`;
   };
   try {
     if (typeof source === 'string') await download(source, { onProgress: show, signal: busy.signal });
     else await copyFile(source, { onProgress: show });
-    if (status) status.textContent = 'Checking the file…';
-    const got = await finish({ strict });
+    status.textContent = 'Checking the file…';
+    const got = await finish({ strict, ...(typeof source === 'string' && { url: source }) });
     log(`stored ${mb(got.bytes)}${got.verified ? ', SHA-256 checked' : ''}`);
     danceWhileDownloading(false);
     if (got.verified) react('dab', 2400);
@@ -274,20 +275,22 @@ async function getWeights(source, strict) {
     if (e.name !== 'AbortError') react('facepalm', REACT_MS);
   } finally {
     busy = null; changingModel = false; updateControls();
-    if (onboarding) { $('ob-progress').hidden = true; $('ob-download').hidden = false; } else bar.hidden = true;
+    if (onboarding) { $('ob-progress').hidden = true; $('ob-download').hidden = false; } else $('weights-progress').hidden = true;
   }
 }
 $('ob-download').onclick = () => getWeights(MODEL.url, true);
 $('ob-from-url').onclick = () => { const u = $('ob-url').value.trim(); if (u) getWeights(u, u === MODEL.url); };
 $('ob-file').onchange = () => { const f = $('ob-file').files[0]; if (f) getWeights(f, false); };
-$('ob-cancel').onclick = () => busy?.abort();
+$('ob-cancel').onclick = $('weights-cancel').onclick = () => busy?.abort();
 $('download').onclick = () => { const u = $('url').value.trim(); if (!u) { log('Enter the address of a weights file (.bin), or choose a local file.'); $('url').focus(); return; } getWeights(u, u === MODEL.url); };
+$('weights-update').onclick = () => getWeights(MODEL.url, true);
 $('file').onchange = () => { const f = $('file').files[0]; if (f) getWeights(f, false); };
 
 async function weightsInfo() {
   const w = await stored();
   hasWeights = !!w;
   $('weights').textContent = w ? `${MODEL.name} · ${mb(w.bytes)} on disk` : 'No weights stored.';
+  $('weights-new').hidden = !isFirstFile(w);
   $('weights').title = w ? `Stored ${new Date(w.at).toLocaleString()}` : '';
   updateControls();
   return w;

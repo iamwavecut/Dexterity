@@ -36,38 +36,54 @@ Four ComponentBench v2 tasks on their live pages, run by the extension with thes
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `dexter-tcq3.bin` | 337,570,304 bytes (338 MB) | `39ee61a9cead3a400c0363b0b78c82ca2f88069c205cd132c3a553798f0ef13d` |
+| `dexter-tcq3-v2.bin` | 337,515,584 bytes (338 MB) | `bff861655154cd05ce25fca114bb241a93ee7e334de3ab94256af7a2a943f88b` |
+| `dexter-tcq3.bin`, for releases up to 0.2.1 | 337,570,304 bytes (338 MB) | `39ee61a9cead3a400c0363b0b78c82ca2f88069c205cd132c3a553798f0ef13d` |
 
-The file is a weights bundle for the Dexterity WebGPU runtime ([`runtime/src/bundle.js`](https://github.com/iamwavecut/Dexterity/blob/main/runtime/src/bundle.js)), not a `transformers` checkpoint. The extension downloads it on first run, checks the SHA-256 and keeps it in its own storage. [`tools/export_tcq.py`](https://github.com/iamwavecut/Dexterity/blob/main/tools/export_tcq.py) builds it from the original checkpoint:
+`dexter-tcq3-v2.bin` holds the same model in a layout that the runtime after 0.2.1 multiplies with directly: the weights stay in 3 bits in GPU memory. Releases up to 0.2.1 download the first file.
+
+Each file is a weights bundle for the Dexterity WebGPU runtime ([`runtime/src/bundle.js`](https://github.com/iamwavecut/Dexterity/blob/main/runtime/src/bundle.js)), not a `transformers` checkpoint. The extension downloads it on first run, checks the SHA-256 and keeps it in its own storage. [`tools/export_tcq.py`](https://github.com/iamwavecut/Dexterity/blob/main/tools/export_tcq.py) builds it from the original checkpoint:
 
 ```sh
-tools/.venv/bin/python tools/export_tcq.py .cache/model/dexter-tcq3.bin --bits lm=3,vision=3,merger=3 --embed-bits 3
+tools/.venv/bin/python tools/export_tcq.py .cache/model/dexter-tcq3-v2.bin --bits lm=3,vision=3,merger=3 --embed-bits 3
 ```
 
 ## What changed
 
 Only the weights' precision. Every linear layer of the language model, the vision encoder and the merger is coded with trellis-coded quantization (TCQ, the QTIP scheme, an own implementation) at 3.05 bits per weight, with Hessian-based error correction (LDLQ). The token embedding table is coded row by row at 3 bits. Norms, convolutions and heads stay in f16 or f32. There is no fine-tuning.
 
-At load the GPU decodes the trellis and writes f16 matrices, so a step costs the same as with f16 weights: about 1.43 GB of GPU memory, or 3.1 GB on GPUs without `shader-f16`. The quantization makes the download and the storage smaller.
+With `dexter-tcq3-v2.bin` the kernels decode the weights while they multiply, and the matrices never exist in f16: the weights take 248 MB of GPU memory in the extension instead of 1203 MB. On an Apple M2 Max with `shader-f16` a step takes 18–27% longer than with f16 weights; without `shader-f16` it takes the same time. With `dexter-tcq3.bin` the GPU writes f16 matrices at load: about 1.43 GB of GPU memory, or 3.1 GB without `shader-f16`.
 
 | Variant | Size |
 |---|---|
 | float32 checkpoint | 4.4 GB |
 | f16 with the embedding table | 1.71 GB |
-| **This file, TCQ 3 bits** | **338 MB** |
+| **Each file here, TCQ 3 bits** | **338 MB** |
 
 ## Quality
 
-Against the float32 model, in MLX, on 27 held-out inputs (8 synthetic test scenes × 3 pointer positions and the 3 parity frames of the Dexter repository; the LDLQ Hessians come from 8 other scenes). The pointer is measured in a 1280×800 frame.
+Against the float32 model, in MLX, on 27 held-out inputs (8 test tasks × 3 pointer positions and the 3 parity frames of the Dexter repository; the LDLQ Hessians of this test come from 8 other tasks). The pointer is measured in a 1280×800 frame.
 
-| Metric | Linear layers at 3 bits | Embedding table at 3 bits |
+| Metric | `dexter-tcq3-v2.bin` | `dexter-tcq3.bin`, linear layers |
 |---|---|---|
-| Pointer distance from float32, median | 2.24 px | 0.17 px |
-| Pointer distance, p90 | 8.4 px | 0.81 px |
+| Pointer distance from float32, median | 1.64 px | 2.24 px |
+| Pointer distance, p90 | 10.0 px | 8.4 px |
+| Pointer distance, largest | 17.4 px | 256 px |
 | Same gesture | 27 of 27 | 27 of 27 |
-| Closed-loop episodes with another outcome than float32 | 0 of 32 | 0 of 32 |
+| Closed-loop episodes with another outcome than float32 | 4 of 32 | 0 of 32 |
+| Closed loop: success / click / steps (float32: 0.75 / 0.844 / 4.62) | 0.719 / 0.875 / 4.12 | 0.75 / 0.844 / 4.62 |
 
-Each column quantizes one part and keeps the other in f16. The closed loop runs 32 episodes (16 tasks × 2 start points) on a still screenshot up to the first press, by the protocol of the reference client's `StepPlayer`; float32 and this variant both reach success 0.75, click 0.844, 4.62 steps. The largest pointer distance, 256 px, is one input where the model chooses between two elements.
+The first column includes the 3-bit embedding table; in the second the table is in f16 (alone it adds a median of 0.17 px). The closed loop runs 32 episodes (16 tasks × 2 start points) on a still screenshot up to the first press, by the protocol of the reference client's `StepPlayer`. Two of the changed episodes go from a hit to a miss, one from a miss to a hit, and one from no click to a miss; episodes at that border also change with 4 bits.
+
+`dexter-tcq3-v2.bin` is calibrated on the inputs of both the Full and the Fast profile. In WebGPU, against the f16 weights, on new cursor positions of the same tasks:
+
+| Profile, inputs | | `dexter-tcq3-v2.bin` | `dexter-tcq3.bin` |
+|---|---|---|---|
+| Full, 160 | Pointer distance, median / p90 | 0.52 / 4.4 px | 0.59 / 10.4 px |
+| | Off by more than 20 px | 3 | 13 |
+| | On the target (f16: 95) | 94 | 96 |
+| Fast, 320 | Pointer distance, median / p90 | 1.40 / 5.6 px | 1.72 / 7.0 px |
+| | Off by more than 20 px | 12 | 11 |
+| | On the target (f16: 166) | 162 | 163 |
 
 The following results cover extension 0.1.0 on an Apple M2 Max with Chrome for Testing 151 and tab video. See the [inference report](https://github.com/iamwavecut/Dexterity/blob/main/research/inference.md) for the current ZIP.
 

@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><title>Pointer accuracy per input profile</title>
+<script type="module">
+// Runs one model on the synthetic scenes from many cursor positions, through StepBuilder and GpuPixels,
+// and returns the pointer, the status and the gesture of each step. Compare two results with
+// tools/profile_compare.py. The float reference is ?weights=/.cache/model/dexter-f16.bin, which needs
+// the embedding rows of tools/embedding_rows.py.
+// Query: ?weights=...&profile=fast|full&positions=N (cursor positions per task)&seed=N
+import { createDevice } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DexterModel } from '/runtime/src/model.js';
+import { Tokenizer } from '/runtime/src/tokenizer.js';
+import { GpuPixels } from '/runtime/src/pixels.js';
+import { StepBuilder, readStep } from '/runtime/src/step.js';
+import { PROFILES } from '/runtime/src/preprocess.js';
+const q = new URLSearchParams(location.search), profile = PROFILES[q.get('profile') || 'fast'];
+const weightsUrl = q.get('weights') || '/.cache/model/dexter-tcq3-v2.bin', positions = Number(q.get('positions') || 10);
+const ARROW = [[0, 0], [0, 17], [4, 13], [7, 20], [9, 19], [6, 12], [12, 12]];
+const result = { weightsUrl, profile: q.get('profile') || 'fast', steps: [] };
+// A fixed sequence, so every model sees the same inputs.
+let seed = Number(q.get('seed') || 7);
+const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+try {
+  const gpu = await createDevice({});
+  const [weights, tokenizer, tasks, rows] = await Promise.all([
+    Bundle.fetch(weightsUrl), Tokenizer.fetch('/.cache/web/tokenizer.json'),
+    fetch('/.cache/scenes/targets.json').then(r => r.json()), Bundle.fetch('/.cache/web/embedding-rows.bin')]);
+  const model = await DexterModel.load(gpu, weights, {});
+  const at = new Map(Array.from(rows.get('ids'), (id, i) => [id, i])), table = rows.get('rows');
+  const builder = new StepBuilder({
+    config: weights.meta, tokenizer, half: gpu.half,
+    embed: model.embedding ? (id, out, o) => out.set(model.embedding.row(id), o)
+      : (id, out, o) => { if (!at.has(id)) throw new Error(`no embedding of token ${id}`); out.set(table.subarray(at.get(id) * 1024, at.get(id) * 1024 + 1024), o); },
+    stateProj: { w: model.host['h.state_proj.w'], b: model.host['h.state_proj.b'] }, headTokens: model.host['h.head_tokens.w'],
+  });
+  const canvas = new OffscreenCanvas(1, 1), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const plans = new Map(), started = performance.now();
+  for (const [task, { scene, task: instruction, box }] of tasks.entries()) {
+    const image = await fetch(`/.cache/scenes/${scene}.png`).then(r => r.blob()).then(createImageBitmap), { width, height } = image;
+    canvas.width = width; canvas.height = height;
+    for (let p = 0; p < positions; p++) {
+      // Even positions are anywhere on the screen, odd ones within 60 px of the target.
+      const near = p % 2, x = near ? box[0] + box[2] / 2 + (random() - 0.5) * 120 : random() * width, y = near ? box[1] + box[3] / 2 + (random() - 0.5) * 120 : random() * height;
+      const cursor = [Math.min(Math.max(x, 1), width - 2) / width, Math.min(Math.max(y, 1), height - 2) / height];
+      ctx.drawImage(image, 0, 0);
+      ctx.beginPath();
+      for (const [dx, dy] of ARROW) ctx.lineTo(cursor[0] * width + dx, cursor[1] * height + dy);
+      ctx.closePath(); ctx.fillStyle = '#000'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.stroke();
+      const frame = ctx.getImageData(0, 0, width, height).data;
+      const step = builder.build({ instruction, width, height, profile, states: Array(60).fill([...cursor, 0, 0, 0]), times: Array.from({ length: 60 }, (_, i) => i / 30) });
+      let entry = plans.get(step.key);
+      if (!entry) {
+        const plan = model.plan(step.shape);
+        plans.set(step.key, entry = { plan, pixels: new GpuPixels(gpu, width, height, plan.v.patches, profile) });
+        await gpu.checkPipelines();
+      }
+      const { plan, pixels } = entry;
+      pixels.writeFrame(pixels.earlier, frame, 4); pixels.writeFrame(pixels.newest, frame, 4);
+      pixels.setFovea(step.foveaOrigin);
+      plan.write(step.inputs);
+      const read = readStep(await plan.run([pixels]), step.readout), [px, py] = [read.pointer[0] * width, read.pointer[1] * height];
+      result.steps.push({ task, near, pointer: [px, py], status: Array.from(read.status), gesture: read.gesture,
+        hit: px >= box[0] && py >= box[1] && px <= box[0] + box[2] && py <= box[1] + box[3] });
+    }
+  }
+  result.seconds = (performance.now() - started) / 1000;
+} catch (e) { result.error = String(e && e.stack || e); }
+window.__result = result;
+</script>

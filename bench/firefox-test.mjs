@@ -1,5 +1,6 @@
 // Run from the repository root with FIREFOX set to the Firefox executable.
-// Pass --model to include a real WebGPU click followed by typing. Only the test
+// Pass --model to include a real WebGPU click followed by typing, with the weights of
+// --weights FILE or .cache/model/dexter-tcq3-v2.bin. Only the test
 // profile uses Marionette, to install the unsigned build and invoke its action.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -12,6 +13,7 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 
 const model = process.argv.includes('--model');
+const weights = process.argv.includes('--weights') ? process.argv[process.argv.indexOf('--weights') + 1] : '.cache/model/dexter-tcq3-v2.bin';
 const binary = process.env.FIREFOX || (process.platform === 'darwin' ? '/Applications/Firefox.app/Contents/MacOS/firefox' : 'firefox');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dexterity-ff-'));
 const ext = path.join(profile, 'test-addon');
@@ -135,7 +137,7 @@ try {
   // Exercise activeTab via the action. Do not grant the test build host permissions.
   manifest.commands = { _execute_action: { suggested_key: { default: 'Alt+Shift+Y' } } };
   fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest));
-  if (model) fs.copyFileSync('.cache/model/dexter-tcq3.bin', path.join(ext, 'weights-test.bin'));
+  if (model) fs.copyFileSync(weights, path.join(ext, 'weights-test.bin'));
   fs.appendFileSync(path.join(ext, 'panel.js'), '\n(' + exercise.toString() + ')(' + JSON.stringify(url) + ',' + model + ');\n');
   fs.writeFileSync(path.join(profile, 'user.js'), 'user_pref("marionette.port", 0);');
   ff = spawn(binary, ['--width', '1450', '--height', '900', '--no-remote', '--profile', profile, '--marionette', 'about:blank'],

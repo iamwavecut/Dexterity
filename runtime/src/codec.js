@@ -163,6 +163,14 @@ function f16ToF32(bytes) {
   return new Float32Array(new Float16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2));
 }
 
+// Names of bundle tensors that only feed a decoder (not uploaded as weights).
+export function partTensors(spec) {
+  const out = new Set([spec.lut]);
+  for (const t of Object.values(spec.tensors)) for (const p of t.parts) for (const n of Object.values(p.data)) out.add(n);
+  if (spec.embedding) for (const n of Object.values(spec.embedding.data)) out.add(n);
+  return out;
+}
+
 export class CodecDecoder {
   constructor(gpu, bundle) {
     this.gpu = gpu;
@@ -177,14 +185,6 @@ export class CodecDecoder {
     };
     this.tables = new Map();
     this.lut = gpu.upload(bundle.get(this.spec.lut), undefined, 'tcq-lut');
-  }
-
-  // Names of bundle tensors that only feed the decoder (not uploaded as weights).
-  partTensors() {
-    const out = new Set([this.spec.lut]);
-    for (const t of Object.values(this.spec.tensors)) for (const p of t.parts) for (const n of Object.values(p.data)) out.add(n);
-    if (this.spec.embedding) for (const n of Object.values(this.spec.embedding.data)) out.add(n);
-    return out;
   }
 
   rounds(dim, seed) {
@@ -285,7 +285,8 @@ export class CodecDecoder {
 // Row-coded lookup table (tools/tcq_codec.encode_rows), decoded on the CPU one row at a time.
 // Used for the token embeddings: the table stays compressed; a prompt needs a few dozen rows.
 export class RowTable {
-  constructor(bundle, spec) {
+  // limit: how many decoded rows to keep.
+  constructor(bundle, spec, limit = Infinity) {
     // These are the only large CPU tensors needed after model load.
     // Own the bytes so a small view cannot retain the entire weight file.
     const own = view => view.byteLength === view.buffer.byteLength ? view : view.slice();
@@ -295,6 +296,7 @@ export class RowTable {
     this.rows = spec.rows; this.dim = spec.cols; this.bits = spec.bits; this.L = spec.L;
     this.rounds = rotationRounds(spec.cols, spec.seed);
     this.cache = new Map();
+    this.limit = limit;
   }
 
   readBits(pos, n) {
@@ -321,6 +323,7 @@ export class RowTable {
       }
     }
     const v = rotateBack(out, this.rounds);
+    if (this.cache.size >= this.limit) this.cache.delete(this.cache.keys().next().value);
     this.cache.set(r, v);
     return v;
   }

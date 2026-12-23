@@ -18,8 +18,27 @@ const f16 = 'enable f16;\n';
 export const MATMUL_TILE = 32;
 export const SMALL_TILE = 16;
 
+export const GELU_ERF = `fn erf_approx(x: f32) -> f32 {
+  let s = sign(x); let a = abs(x);
+  let t = 1.0 / (1.0 + 0.3275911 * a);
+  let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+  return s * y;
+}
+fn gelu(v: f32) -> f32 { return 0.5 * v * (1.0 + erf_approx(v * 0.7071067811865476)); }
+`;
+
+// Stored value for the sum v at index o. silu_mul takes interleaved gate and up columns.
+export const EPILOGUES = {
+  f16: 'v', f32: 'v', add_f32: 'Y[o] + v',
+  // 0.5 v (1 + tanh(u)) == v / (1 + exp(-2u)). Metal tanh can return NaN.
+  gelu_tanh: 'v / (1.0 + exp(-1.5957691216057308 * (v + 0.044715 * v * v * v)))',
+  // Keep erf scalar. SwiftShader rounds the vector approximation differently.
+  gelu_erf: 'vec4f(gelu(v.x), gelu(v.y), gelu(v.z), gelu(v.w))',
+  silu_mul: 'v.xz / (1.0 + exp(-v.xz)) * v.yw',
+};
+
 export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false, causal = false, tile = MATMUL_TILE }) {
-  if (tile !== MATMUL_TILE && !(tile === SMALL_TILE && mode === 'nt' && epilogue === 'add_f32')) {
+  if (tile !== MATMUL_TILE && !(tile === SMALL_TILE && mode === 'nt' && (epilogue === 'add_f32' || epilogue === 'f32'))) {
     throw new Error('Unsupported matrix tile for this operation');
   }
   const T = tile / 8; // rows and columns per lane
@@ -37,14 +56,7 @@ export function matmulKernel({ mode = 'nt', epilogue = 'f16', bias = false, caus
         let w = ${weight(l)};
         ${seq(T, i => `acc[${i}] = fma(${vec}(a${i}[${l}]), w, acc[${i}]);`)}
       }`);
-  const act = {
-    f16: 'v', f32: 'v', add_f32: 'Y[o] + v',
-    // 0.5 v (1 + tanh(u)) == v / (1 + exp(-2u)). Metal tanh can return NaN.
-    gelu_tanh: 'v / (1.0 + exp(-1.5957691216057308 * (v + 0.044715 * v * v * v)))',
-    // Keep erf scalar. SwiftShader rounds the vector approximation differently.
-    gelu_erf: 'vec4f(gelu(v.x), gelu(v.y), gelu(v.z), gelu(v.w))',
-    silu_mul: 'v.xz / (1.0 + exp(-v.xz)) * v.yw',
-  }[epilogue];
+  const act = EPILOGUES[epilogue];
   return `${f16}
 struct U { M: u32, N: u32, K: u32, kValid: u32,
   xOff: u32, xStride: u32, xBatch: u32, wOff: u32,
@@ -57,14 +69,7 @@ ${bias ? `@group(0) @binding(3) var<storage, read> B: array<${vec}>;` : ''}
 @group(0) @binding(${bias ? 4 : 3}) var<uniform> u: U;
 var<workgroup> As: array<vec4<f16>, 64>;
 var<workgroup> Bs: array<vec4<f16>, 64>;
-fn erf_approx(x: f32) -> f32 {
-  let s = sign(x); let a = abs(x);
-  let t = 1.0 / (1.0 + 0.3275911 * a);
-  let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
-  return s * y;
-}
-fn gelu(v: f32) -> f32 { return 0.5 * v * (1.0 + erf_approx(v * 0.7071067811865476)); }
-@compute @workgroup_size(64)
+${GELU_ERF}@compute @workgroup_size(64)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let b = wg.z;
   let xBase = u.xOff + b * u.xBatch;

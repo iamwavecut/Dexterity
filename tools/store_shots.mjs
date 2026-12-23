@@ -23,7 +23,7 @@ const opt = (name, def) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${
 const OUT = path.resolve(argv[0] && !argv[0].startsWith('--') ? argv[0] : 'store-shots');
 const only = opt('only', null)?.split(',') ?? null, scale = Number(opt('scale', 2)), recording = argv.includes('--record');
 const PANEL_W = 360;
-const weights = '.cache/model/dexter-tcq3.bin';
+const weights = '.cache/model/dexter-tcq3-v2.bin';
 
 // moments: when to take the pair of screenshots: [name, event test, delay ms]
 const RUNS = [

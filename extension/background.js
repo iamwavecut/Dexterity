@@ -145,8 +145,10 @@ const FRAME_FORMATS = { jpeg50: { format: 'jpeg', quality: 50, mime: 'image/jpeg
 // motion: 'smooth' (the Dexterity mouse glides; the model's clock runs slower, see offscreen.js) or
 // 'real' (the model's clock is the wall clock; the mouse runs between the rows).
 // lock: tint the tab edges and ignore the person's input during the run.
+// target: [x, y, width, height] in CSS px of the control that the line is about, when the caller
+// knows it (the planner). A press outside it moves to its nearest inside point.
 // debugFrames: send the model's input frames of every step to the panel (tests).
-async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', inference = 'full', lock = true, debugFrames = false }) {
+async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', inference = 'full', lock = true, debugFrames = false, target = null }) {
   // Reject unsupported runs before touching the tab or setting any run state.
   if (!api.debugger?.attach) throw new Error('Tab control requires trusted input. This browser has no debugger API. See issue #7.');
   if (run) throw new Error('a run is already active');
@@ -199,7 +201,7 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     const shown = overlay ? await api.tabs.sendMessage(tabId, { type: 'dexter-cursor', mode: cursor === 'hidden' ? 'none' : cursor, theme, size, x: startXY[0], y: startXY[1], tint }).catch(() => null) : null;
     if (tint && !shown?.view) log('the tint did not show (no overlay in this page)');
     if (overlay) Object.assign(run, { show: { mode: cursor === 'hidden' ? 'none' : cursor, theme, size, tint: shown?.view ? tint : null }, pointer: startXY });
-    const answer = await api.runtime.sendMessage({ to: 'offscreen', type: 'run', runId: record.id, instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames });
+    const answer = await api.runtime.sendMessage({ to: 'offscreen', type: 'run', runId: record.id, instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames, target });
     if (!answer?.ok) throw new Error(answer?.error || 'the offscreen document did not answer');
     blinkIcon(true);
   } catch (e) {

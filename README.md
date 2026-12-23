@@ -25,7 +25,7 @@ Research prototype. The 0.2.1 ZIP and source build offer **Settings → Model �
 
 | Path | Contents |
 |---|---|
-| `runtime/src` | WebGPU runtime: model, TCQ weight decoder, GPU preprocessing, step layout, real-time player |
+| `runtime/src` | WebGPU runtime: model, products on packed 3-bit weights, GPU preprocessing, step layout, real-time player |
 | `extension` | MV3 extension: side panel with commands and scenarios, service worker (`chrome.debugger` input, input lock, capture), offscreen document (model, 30 Hz loop, model frames composed on the GPU), overlay (the Dexterity mouse and the edge tint) |
 | `tools` | Weight export and quantization (Python, MLX), extension build |
 | `bench`, `tests` | Browser benchmarks, end-to-end extension test, Node tests against reference vectors |
@@ -39,7 +39,7 @@ On first run the panel downloads the 3-bit weights (338 MB) from Hugging Face: [
 hf download SteelmanLabs/Dexter-1-0.8B --local-dir .cache/dexter-hf
 cd tools && uv sync && cd ..
 tools/.venv/bin/python tools/export_tokenizer.py .cache/web/tokenizer.json
-tools/.venv/bin/python tools/export_tcq.py .cache/model/dexter-tcq3.bin --bits lm=3,vision=3,merger=3 --embed-bits 3
+tools/.venv/bin/python tools/export_tcq.py .cache/model/dexter-tcq3-v2.bin --bits lm=3,vision=3,merger=3 --embed-bits 3
 ```
 
 `export_tcq.py` collects LDLQ Hessians on the evaluation frames; the report describes how to build them (`tools/scenes.mjs`, `tools/make_fires.py`).
@@ -53,7 +53,7 @@ node tools/build_extension.mjs
 
 1. Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose `dist/extension`.
 2. On the tab you want to control, click the extension icon to open the side panel. Tab video needs this click; without it the extension falls back to the CDP screencast.
-3. The first time, the panel checks WebGPU and storage and offers the model download from Hugging Face. A download that stops goes on from where it stopped, and the file is checked against its SHA-256. "Other source" takes another address or a local file, such as your own `.cache/model/dexter-tcq3.bin`.
+3. The first time, the panel checks WebGPU and storage and offers the model download from Hugging Face. A download that stops goes on from where it stopped, and the file is checked against its SHA-256. "Other source" takes another address or a local file, such as your own `.cache/model/dexter-tcq3-v2.bin`.
 4. On the Run tab, write one mouse action per line, or pick a scenario, and click "Start on this tab".
 
 Select the model status in the header to open **Settings → Model**. **Unload model** releases GPU resources and keeps the weights on disk. Chrome loads them again when you start a run. **Delete model** also removes the file after confirmation.
@@ -81,7 +81,7 @@ In Chromium, when tab lock is on, the tab's edges are tinted and the page ignore
 
 Motion is "Smooth" by default. The model's actions are rows of 33 ms; in real time the four rows of a step move the pointer in 133 ms, however far it goes, and the mouse jumps. In smooth mode the extension slows its frame clock while the mouse travels: each row of a step that moves takes about 210 ms on an M2 Max (the time follows the step time), the mouse glides through the rows' points, and a click lands when the mouse arrives. Idle and in-place rows keep 33 ms. The model gets the same input as in real time: the history keeps the 30 Hz times of the rows, and each frame is captured when the mouse is still at the pointer. "Real time" runs the rows at 30 Hz, as the Dexter client does.
 
-Chrome 124 or later with WebGPU is required: about 1.5 GB of GPU memory, or 3.1 GB on GPUs without `shader-f16`.
+Chrome 124 or later with WebGPU is required: about 0.5 GB of GPU memory. Release 0.2.1 and the first weights file (`dexter-tcq3.bin`) need 1.5 GB, or 3.1 GB on GPUs without `shader-f16`.
 
 ## Firefox sidebar for developers
 
