@@ -2,8 +2,8 @@
 // Dexter-1 moves and clicks the mouse; the extension types and scrolls. No browser API here:
 //   ask(state, questions)     the decision model
 //   page(op, ...args)         an operation of page.js in the tab
-//   perform(line, target, shown)  one line: { reason, press: [x, y] or null }; shown: the line without a
-//                             password
+//   perform(line, target, shown, again)  one line: { reason, press: [x, y] or null }; shown: the line
+//                             without a password; again: the line before once more
 //   pressed()                 the press that the page reported since the last call, or null
 //   person(op, question)      a question on the page (`ask` or `point` of page.js); 'moved' when the page left
 //   settle()                  waits until the tab has loaded
@@ -134,7 +134,7 @@ export async function runGoal({ goal, ask, page, perform, pressed, person, settl
     for (let tries = 3; ; tries--) {
       await onPage('arm', c.i, !!a.approved, at.box);
       pressed();
-      made = await guard(perform(words(c, controls), at.box));
+      made = await guard(perform(words(c, controls), at.box, undefined, made?.reason === RESIZED));
       await onPage('arm', -1).catch(e => { if (!(e instanceof Gone)) throw e; }); // the next press can be the person's
       await guard(settle());
       press = pressed();

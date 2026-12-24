@@ -372,6 +372,18 @@ A last check, with pages that the rules had not seen, led to version 0.3.1:
 - A numbered list on one line, and an address after a greeting, are read as such.
 - In 20,000 random runs with a scripted model, no risky button and no dialog went without a question. This test knows only the names that were put into it.
 
+Version 0.3.2 fixes the small errors that the same check found:
+
+- A double click on Start stopped the run that it had started.
+- The history offered "Use these lines" for goals whose lines do not repeat the run: an option of a dropdown and a date go in without a line, and a click that a new window size had interrupted stood there twice.
+- The log had lost the steps of a goal.
+- The icon says "!" for every goal that ends early, also when its click opened a new tab.
+- A download goes on after an answer 429 or 5xx, as after a broken connection. One saved list above 8 KB no longer keeps the other lists from the account.
+- The planner did not see a dropdown that the page draws around an invisible field, and at 31 of 261 scroll positions of a tall dialog it missed the field at the edge. The name of a field in a label with a list held all options of the list.
+- A card number stood in the list of controls when the field was read-only or had its label around it. It is hidden there now, as in other fields for secrets.
+- A link that a run keeps in its tab gets its own target back at the end.
+- The Chrome package no longer asks for `activeTab`. With access to all sites the click on the icon is enough for the video of the tab; `tests/run.test.mjs` checks it.
+
 `node bench/planner/drive.mjs all` runs the goal loop on all live tasks with the planner alone: Playwright clicks and types in the place of Dexter-1. It shows in a few minutes what a rule does to all tasks.
 
 npm shows a page that asks to verify that a person is there when the browser has no window. The planner answers no such page: it waits for the person, then ends the run. `live.mjs --headed` opens a window and waits for you.

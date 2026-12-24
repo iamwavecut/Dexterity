@@ -662,12 +662,12 @@ test('what costs money is asked with its name and its place on the page, and its
 });
 
 test('a click that the view interrupted is made again at the new place', async () => {
-  const s = shop('Buy it', [0]), { perform } = s.deps, boxes = [];
+  const s = shop('Buy it', [0]), { perform } = s.deps, boxes = [], repeats = [];
   let first = true;
   s.deps.pressed = (() => { const p = s.deps.pressed; return () => (first ? null : p()); })();
-  s.deps.perform = async (line, box) => { boxes.push(box); if (boxes.length === 1) return { reason: 'the view changed its size', press: null }; first = false; return perform(line, box); };
+  s.deps.perform = async (line, box, shown, again) => { boxes.push(box); repeats.push(again); if (boxes.length === 1) return { reason: 'the view changed its size', press: null }; first = false; return perform(line, box); };
   assert.ok((await runGoal(s.deps)).done);
-  assert.equal(boxes.length, 2);
+  assert.deepEqual([boxes.length, repeats], [2, [false, true]]);
 });
 
 test('a page that leaves during a click counts as a click there', async () => {

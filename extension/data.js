@@ -48,7 +48,7 @@ export async function saveScenarios(list, removed = []) {
   const scenarios = list.map(s => ({ name: s.name, lines: s.lines, updatedAt: s.updatedAt || now }));
   await local.set({ scenarios });
   if ((await loadSettings()).sync) {
-    await toSync(Object.fromEntries(scenarios.map(s => [`list:${s.name}`, s])));
+    await toSync(syncedLists(scenarios));
     if (removed.length) await sync.remove(removed.map(n => `list:${n}`)).catch(() => {});
   }
 }
@@ -81,7 +81,7 @@ export async function setSync(on) {
   if (on) {
     await pull();
     await toSync({ settings: syncedSettings(await loadSettings()) });
-    await toSync(Object.fromEntries((await loadScenarios()).map(s => [`list:${s.name}`, s])));
+    await toSync(syncedLists(await loadScenarios()));
     await putRuns(await loadHistory());
   }
   return loadSettings();
@@ -121,6 +121,8 @@ async function toSync(items) {
   try { await sync.set(items); } catch (e) { console.warn('sync:', e.message || e); }
 }
 const bytes = run => new TextEncoder().encode(JSON.stringify(run)).length;
+// A list that is too long for one item stays here; with it, no list would go up.
+const syncedLists = lists => Object.fromEntries(lists.map(s => [`list:${s.name}`, s]).filter(([, s]) => bytes(s) <= ITEM_BYTES));
 // A run as it goes to the account: with shorter lines when it is too large for one item.
 function syncedRun(run) {
   for (const max of [120, 60, 30, 15]) {

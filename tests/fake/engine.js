@@ -43,7 +43,7 @@ export async function createPlanner(toPanel) {
     for (const [key, q] of Object.entries(questions)) {
       if (q.type === 'noul') { answers[key] = { noul: did.includes(/One part of it: .*?(\w+)\. Do/.exec(q.instructions)[1]) ? 1 : 0 }; continue; }
       const goal = /goal: (.*?)\. (Its parts|Which)/.exec(q.instructions)[1], options = Object.entries(q.criteria);
-      const [pick] = options.find(([, d]) => { const name = /^click \w+ "(.*?)"/.exec(d)?.[1]; return name && goal.includes(name) && !did.includes(`"${name}"`); }) ?? options.at(-1);
+      const [pick] = options.find(([, d]) => { const name = /^(?:click \w+|choose) "(.*?)"/.exec(d)?.[1]; return name && goal.includes(name) && !did.includes(`"${name}"`); }) ?? options.at(-1);
       const sure = /unsure/.test(goal) && !/clicked/.test(did) ? 0.1 : 0.9;
       answers[key] = { probabilities: Object.fromEntries(options.map(([k]) => [k, k === pick ? sure : 0.01])) };
     }

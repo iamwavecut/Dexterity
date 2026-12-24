@@ -728,14 +728,15 @@ export class Session {
 
   // Open session: perform one line on the stream. target: see background.js. Resolves to { reason,
   // press }, the place of its last press.
-  perform(text, { endRule = 'release', target = null, shown = text } = {}) {
+  // again: the line before once more (the view changed its size); it stays one line of the run.
+  perform(text, { endRule = 'release', target = null, shown = text, again = false } = {}) {
     if (!this.running || this.job) return Promise.resolve({ reason: this.endedReason ?? 'busy', press: null });
     return new Promise(resolve => {
       this.job = { resolve, press: null };
       this.opts.target = target;
       this.owedSteps = 0;
-      this.instructions.push({ text, shown, endRule });
-      this.index++;
+      if (!again) this.index++;
+      this.instructions[this.index] = { text, shown, endRule };
       this.resting = false;
       this.begin();
     });

@@ -24,6 +24,7 @@ const PAGES = {
   '/form': `<textarea autofocus rows=5 cols=60></textarea>${button('One', 'right:20px;top:200px')}${button('Two', 'left:20px;bottom:20px')}${button('Ask', 'left:200px;top:200px', 'onclick="confirm(\'Really?\')"')}
     ${button('Tab', 'left:320px;top:200px', 'onclick="window.open(\'/other\')"')}${button('Slow', 'left:440px;top:200px', 'onclick="location=\'/slow\'"')}${button('Leave', 'left:560px;top:200px', 'onclick="location=\'/other\'"')}`,
   '/other': `${button('Three', 'right:20px;top:20px')}`,
+  '/sort': `<select aria-label="Sort by" style="position:fixed;left:20px;top:100px"><option>Name<option>Price</select>${button('One', 'right:20px;top:200px')}`,
 };
 // Files that look like weights to weights.js. /slow-… sends its second half after the function that hold() gives was called.
 const weights = meta => { const head = JSON.stringify({ meta }), size = Buffer.alloc(4); size.writeUInt32LE(head.length); return Buffer.concat([Buffer.from('DXTBNDL1'), size, Buffer.from(head), Buffer.alloc(300000)]); };
@@ -50,7 +51,7 @@ const base = `http://localhost:${server.address().port}`;
 async function open({ video = true } = {}) {
   const context = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(work, 'profile-')), {
     headless: true, viewport: null, executablePath: chromeForTesting(),
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, ...(video ? [`--allowlisted-extension-id=${id}`] : []), '--window-size=1000,700', '--silent-debugger-extension-api', '--enable-unsafe-webgpu', ...(process.env.CI ? ['--use-webgpu-adapter=swiftshader'] : [])],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, ...(video ? [`--allowlisted-extension-id=${id}`] : ['--enable-unsafe-extension-debugging']), '--window-size=1000,700', '--silent-debugger-extension-api', '--enable-unsafe-webgpu', ...(process.env.CI ? ['--use-webgpu-adapter=swiftshader'] : [])],
   });
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const openPanel = async () => {
@@ -232,6 +233,16 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     await t.goal('press Tab and then press One');
     await t.ended();
     assert.match(await t.reason(), /opened a new tab/);
+    assert.equal(await t.worker.evaluate(() => chrome.action.getBadgeText({})), '!');
+  });
+
+  run('the lines of a goal that chose an option do not repeat it', async t => {
+    await t.page.goto(`${base}/sort`);
+    await t.goal('choose Price in Sort by and then press One');
+    await t.ended();
+    assert.deepEqual([await t.reason(), await t.page.evaluate(() => document.querySelector('select').value)], ['goal reached', 'Price']);
+    const [entry] = await t.history();
+    assert.deepEqual([entry.lines, entry.partial], [['Click the "One" button'], true]);
   });
 
   for (const video of [true, false]) {
@@ -261,6 +272,17 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One']]);
   });
 
+  run('a click of a goal that the size interrupts stays one line of it', async t => {
+    await t.panel.evaluate(() => { globalThis.seen = 0; chrome.runtime.onMessage.addListener(m => { if (m.type === 'instruction') seen++; }); });
+    await t.goal('press One', { motion: 'smooth' });
+    await t.until(() => seen === 1);
+    await t.resize(1400);
+    await t.ended(20000);
+    assert.deepEqual([await t.reason(), await t.hits(), await t.panel.evaluate(() => seen)], ['goal reached', ['One'], 2]);
+    const [entry] = await t.history();
+    assert.deepEqual([entry.lines, entry.partial], [['Click the "One" button'], undefined]);
+  });
+
   for (const noVideo of [false, true]) run(`the frames have the colours of the page${noVideo ? ', also on a GPU that takes no video frame' : ''}`, async t => {
     await t.fake({ draw: true, noVideo });
     await t.page.evaluate(() => { document.documentElement.style.background = 'rgb(60, 120, 180)'; });
@@ -270,6 +292,15 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     const color = await t.panel.evaluate(() => events.find(e => e.type === 'step').color);
     assert.ok(color.every((c, k) => Math.abs(c - [60, 120, 180][k]) < 10), String(color));
   });
+
+  run('a click on the icon is enough for the video of the tab', async t => {
+    const cdp = await t.context.browser().newBrowserCDPSession(), { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+    await cdp.send('Extensions.triggerAction', { id, targetId: targetInfos.find(x => x.url === `${base}/form`).targetId });
+    await t.lines(['Click the "One" button']);
+    await t.ended();
+    assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One']]);
+    assert.deepEqual(await t.panel.evaluate(() => events.filter(e => e.type === 'log' && /screencast/.test(e.text))), []);
+  }, { video: false });
 
   run('a tab video that does not start gives way to the screencast', async t => {
     await t.fake({ noTab: true });
@@ -356,6 +387,7 @@ describe('the panel', { concurrency: Number(process.env.JOBS || 4) }, () => {
     await t.panel.waitForFunction(() => document.getElementById('task-state').textContent === 'Goal reached.');
     assert.deepEqual(await t.panel.locator('#plan li').allInnerTexts(), ['Click “One”', 'Click “Two”']);
     assert.deepEqual([await t.shown('run-error'), await t.shown('activity'), await t.text('engine')], [false, true, 'Model ready']);
+    assert.match(await t.panel.locator('#log').textContent(), /Click “One” \(90% of \d+ controls, \d+ ms\)/);
     await t.panel.click('#tab-history');
     const card = t.panel.locator('#runs > li');
     assert.deepEqual([await card.locator('.result').innerText(), await card.locator('.run-goal').innerText()], ['reached', 'press One and then press Two']);
@@ -364,11 +396,26 @@ describe('the panel', { concurrency: Number(process.env.JOBS || 4) }, () => {
     await t.panel.click('#tab-history');
     await card.getByText('Use this goal').click();
     assert.deepEqual([await t.shown('goal-box'), await t.panel.inputValue('#goal')], [true, 'press One and then press Two']);
+    await t.panel.click('#tab-settings');
+    await t.panel.uncheck('#keepHistory');
     await t.panel.click('#tab-history');
-    await t.panel.click('#clear-history');
+    await t.panel.waitForSelector('#history-off:not([hidden])');
+    await t.panel.click('#clear-history'); // what was kept before can go also now
     await t.panel.click('#clear-confirm .danger');
-    await t.panel.waitForSelector('#history-empty:not([hidden])');
+    await t.panel.waitForSelector('#clear-history', { state: 'hidden' });
+    assert.deepEqual(await t.history(), []);
     assert.deepEqual(t.errors, []);
+  });
+
+  run('a double click on Start starts one run and does not stop it', async t => {
+    await t.ready();
+    await t.panel.click('#modes label:has([value=lines])');
+    await t.panel.fill('#instruction', 'Click the "One" button\nClick the "Two" button');
+    const { x, y, height } = await t.panel.locator('#start').boundingBox(), { mouse } = t.panel;
+    await mouse.move(x + 20, y + height - 4); // the button moves down a little when the run starts
+    for (const clickCount of [1, 2]) { await mouse.down({ clickCount }); await mouse.up({ clickCount }); await sleep(150); }
+    await t.until(() => events.some(e => e.type === 'ended'));
+    assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One', 'Two']]);
   });
 
   run('every reason not to start, and every end, is told in words', async t => {

@@ -30,8 +30,8 @@ const TINT = { color: [232, 80, 143], stops: [[0, 0.38], [6, 0.24], [14, 0.1], [
 // ending (the promise of its cleanup) }
 let run = null;
 
-// The click on the icon has to come here: a panel that the browser opens by itself gives no activeTab, and
-// without that there is no tab video.
+// The click on the icon has to come here: a panel that the browser opens by itself does not count as the
+// person's call of the extension on this tab, and without that there is no tab video.
 if (api.sidePanel?.setPanelBehavior) {
   const own = () => api.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
   api.runtime.onInstalled.addListener(own); api.runtime.onStartup.addListener(own);
@@ -275,7 +275,6 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     r.unkept = tab.incognito;
     Object.assign(record, { url: (address?.url ?? tab.url ?? '').split(/[?#]/)[0], title: address ? new URL(address.url).host : tab.title || '' });
     if (address) {
-      record.partial = true; // the lines of this run do not open the page
       r.began = true;
       const action = { to: 'panel', type: 'action', n: 0, kind: 'open', label: `Open ${new URL(address.url).host}`, by: 'goal', url: address.url };
       const tell = state => { tellPanel({ ...action, state }); };
@@ -395,7 +394,8 @@ async function finish(r, reason) {
     r.attached = false;
   }
   if (run === r) run = null;
-  if (record.goal || failed) badge(ok ? '✓' : failed ? '!' : '');
+  // '!': a goal is not reached, for any reason but the person's own Stop
+  if (record.goal || failed) badge(ok ? '✓' : /^stopped by the user/.test(reason) ? '' : '!');
   // a private window leaves no history
   if (r.began && !r.unkept) addRun({ ...record, reason, done: ok ? record.lines.length : record.done }).catch(e => log(`history: ${e.message || e}`));
   post({ to: 'panel', type: 'ended', reason, dance, failed });
@@ -481,7 +481,13 @@ function note(msg) {
     api.storage.local.get('goal').then(({ goal }) => goal && api.storage.local.set({ goal: goal.replaceAll(msg.text, HIDDEN) }));
   }
   if (msg.type === 'summary') Object.assign(record, { steps: msg.steps, seconds: msg.seconds, medianMs: msg.medianMs });
-  if (msg.type === 'action') ui.actions.set(msg.n, msg);
+  if (msg.type === 'action') {
+    ui.actions.set(msg.n, msg);
+    // An address, an option of a dropdown and a date go in without a line, and a step that failed leaves a
+    // line that did nothing: such lines do not repeat the run.
+    if (msg.state === 'now') ui.from = record.lines.length;
+    else if (msg.state === 'failed' || record.lines.length === ui.from) record.partial = true;
+  }
   if (SHOWN.includes(msg.type)) ui.last = msg;
   if (msg.type === 'question' || msg.type === 'answer') { run.asking = msg.type === 'question'; badge(run.asking ? '?' : ''); }
 }

@@ -162,6 +162,11 @@ h2 { font-size: var(--step-head); line-height: 1.1; margin-bottom: 24px; text-wr
 /* Two views of one frame */
 .promo-video { width: var(--wide); margin: 32px 0 0; }
 .promo-video video, .promo-video img { display: block; width: 100%; height: auto; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px rgba(249, 163, 192, 0.25); }
+/* The browser's controls lie on the lowest part of a video, and there these pictures have their captions: a strip under the picture is for the controls. */
+.promo-video video { height: calc(var(--wide) * 9 / 16 + 64px); }
+.runs video[controls] { height: calc(var(--wide) * 10 / 16 + 64px); background: var(--panel); }
+.promo-video video, .runs video[controls] { object-position: top; }
+.promo-video video:fullscreen, .runs video:fullscreen { object-position: center; }
 .goal-list { width: var(--wide); }
 .goal-ask { font-size: var(--step-say); font-weight: 500; margin-top: 48px; }
 .goal-ask + .promo-video { margin-top: 16px; }
@@ -303,7 +308,7 @@ tbody tr td:last-child { border-radius: 0 6px 6px 0; }
   tbody tr { display: block; padding: 10px 12px; border-radius: 6px; }
   tbody td { display: block; padding: 0; }
   td:nth-child(2) { white-space: normal; }
-  .bands li { grid-template-columns: 2.2ch 1fr; }
+  .bands li { grid-template-columns: 2.2ch 1fr; row-gap: 0; } /* the text stays with its own number, not with the next one */
   .bands li .b-w { grid-column: 2; }
   .inset { width: 104px; right: 10px; bottom: 10px; }
   .inset canvas { width: 92px; height: 92px; }

@@ -97,6 +97,17 @@ test('a connection that breaks goes on by itself', async () => {
   await assert.rejects(download('https://c/w.bin'), /network error/);
 });
 
+test('a server that is too busy for a moment is asked again', async () => {
+  const files = storage(), a = bundle(5), asked = serve(a, [80, Infinity]), answer = globalThis.fetch, statuses = [503, 429];
+  globalThis.fetch = async (...x) => (asked.length && statuses.length ? new Response('', { status: statuses.shift() }) : answer(...x));
+  assert.equal(await download('https://a/w.bin'), 200);
+  assert.deepEqual([files.get(partName('https://a/w.bin')), asked], [a, [0, 80]]);
+  const once = serve(a, [80]), cut = globalThis.fetch;
+  globalThis.fetch = async (...x) => (once.length ? new Response('', { status: 503 }) : cut(...x));
+  await assert.rejects(download('https://b/w.bin'), /^TypeError: HTTP 503$/);
+  assert.equal(files.get(partName('https://b/w.bin')).length, 80);
+});
+
 test('another answer than the published file leaves its part alone', async () => {
   const files = storage(), part = partName(MODEL.url);
   files.set(part, new Uint8Array(100).fill(7));

@@ -10,7 +10,7 @@ Research prototype. **Settings → Model → Inference → Fast (experimental)**
 ## Install
 
 - [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) · [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/). Store versions can differ from the latest ZIP.
-- Download [dexterity-0.3.1.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.3.1.zip) (3 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
+- Download [dexterity-0.3.2.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.3.2.zip) (3 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
   1. Open `chrome://extensions` and turn on Developer mode.
   2. Drag the ZIP onto that page. Chrome unpacks it and adds Dexterity.
 
@@ -100,7 +100,7 @@ Chrome 135 or later with WebGPU is required, and about 0.5 GB of GPU memory. Goa
 
 ## Firefox sidebar
 
-Install [Dexterity from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/) in Firefox 140 or later on desktop, or load the [0.3.1 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.3.1.zip) temporarily. Goals are not in this build: the access to a page ends when the page changes. The model needs WebGPU: Firefox 141 on Windows, or Firefox 147 on a Mac with Apple silicon (145 on macOS 26).
+Install [Dexterity from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/) in Firefox 140 or later on desktop, or load the [0.3.2 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.3.2.zip) temporarily. Goals are not in this build: the access to a page ends when the page changes. The model needs WebGPU: Firefox 141 on Windows, or Firefox 147 on a Mac with Apple silicon (145 on macOS 26).
 
 The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
 
