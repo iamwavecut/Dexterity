@@ -255,6 +255,7 @@ it('a question stays above dialogs and menus, and Escape answers it instead of c
   assert.deepEqual(await host(), [true, 1000, 700]);
   await page.evaluate(() => document.querySelector('dialog').lastElementChild.remove()); // the page takes it away
   await page.waitForFunction(() => document.querySelector('dialog').lastElementChild.matches(':popover-open'));
+  await page.waitForTimeout(700); // it takes no answer before the browser has reported it as visible again
   await page.focus('input');
   await page.keyboard.press('Escape');
   assert.deepEqual([await answers(), await page.evaluate(() => document.querySelector('dialog').open)], [[1], true]);

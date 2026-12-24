@@ -37,6 +37,7 @@ Not affiliated with Steelman Labs or Mozilla. Dexter-1 is released under Apache 
 ```text
 The weights now stay packed in GPU memory: 248 MB instead of 1203 MB. Settings → Model offers the new file; with the first file the old memory use stays.
 A step takes somewhat longer on GPUs with shader-f16.
+A change of the view size no longer ends a run, and Stop works while the model loads.
 A stopped download continues only into the same file.
 The sidebar says in words why a run did not start or why it ended.
 The history does not keep runs in private windows.
@@ -50,6 +51,6 @@ Build: Python 3.10 or later, Node 22 or later.
 1. Download processor/tokenizer.json from https://huggingface.co/SteelmanLabs/Dexter-1-0.8B into .cache/dexter-hf/processor/
 2. mkdir -p .cache/web && python3 tools/export_tokenizer.py .cache/web/tokenizer.json
 3. node tools/build_extension.mjs --target firefox
-The result is dist/extension-firefox. vocab.json and merges.json come from the tokenizer of the model.
+The result is dist/extension-firefox. assets/tokenizer.json and assets/merges.json come from the tokenizer of the model.
 The model file that the user downloads holds weights only, no code.
 ```
