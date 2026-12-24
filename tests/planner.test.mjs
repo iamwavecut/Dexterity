@@ -514,8 +514,8 @@ test('a refusal of cookies that costs money is left to the person', async () => 
 });
 
 test('names that delete, cancel or pay ask also with a price, an icon or in another language', async () => {
-  for (const name of ['Clear history', 'Clear cart', 'Block card', 'Отменить доставку', 'Отменить билет', 'Order · $24.50', '🛒 Order', '🗑', 'Löschen', 'Zahlungspflichtig bestellen', 'Supprimer', 'Comprar', 'Usuń', 'Видалити']) assert.equal(await asks('button', name), true, name);
-  for (const name of ['Order history', 'Clear filters', 'Booking details', 'Перевести на английский']) assert.equal(await asks('button', name), false, name);
+  for (const name of ['Clear history', 'Clear cart', 'Block card', 'Shut down', 'Format disk', 'Disable 2FA', 'Release payment', 'Issue refund', 'Sign out everywhere', 'Get Premium', 'Отменить доставку', 'Отменить билет', 'Закрыть карту', 'Взять кредит', 'Расторгнуть договор', 'Завершить поездку', 'Order · $24.50', '🛒 Order', '🗑', 'Löschen', 'Zahlungspflichtig bestellen', 'Supprimer', 'Comprar', 'Usuń', 'Видалити']) assert.equal(await asks('button', name), true, name);
+  for (const name of ['Order history', 'Clear filters', 'Booking details', 'Refund policy', 'Information format', 'Turn off sound', 'Перевести на английский']) assert.equal(await asks('button', name), false, name);
 });
 
 test('"do not save" is no reason to press Save', async () => {

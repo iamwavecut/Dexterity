@@ -10,14 +10,14 @@ export const RISKY = new RegExp(any(
     `(?:cancel|end) ${MY}${DEAL}`, `(?:close|disable|pause) ${MY}account`, 'pay', 'buy', 'purchase', 'donate', 'withdraw', 'renew', 'top up', 'add funds', 'check ?out', '(?:proceed|go|continue) to payment',
     'order now', `place ${MY}(?:order|bid)`, 'bid now', 'bet now', 'book now', 'rent now', `complete ${MY}(?:order|purchase|booking|payment)`, `start ${MY}${PLAN}`, 'upgrade (?:to|plan|now)',
     'send', 'publish', 'submit', 'post', 'transfer', 'factory reset', 'reset (?:all|settings|account)', 'reset to \\w+', 'move to (?:the )?(?:trash|bin)', 'discard (?:all |my |your |the )?(?:changes?|drafts?)',
-    'leave (?:the )?(?:group|server|team|channel|organi[sz]ation)', 'make (?:it |this )?public', '(?:log|sign) out (?:of|from|on) all'),
+    'leave (?:the )?(?:group|server|team|channel|organi[sz]ation)', 'make (?:it |this )?public', '(?:log|sign) out (?:everywhere|(?:of|from|on) all)'),
   '^(?:yes|confirm)\\b', '^да(?!\\p{L})',
   cyrillic('удалить', 'стереть', 'уничтожить', 'оплатить', 'купить', 'заказать', 'оформить', 'отправить', 'послать', 'опубликовать', 'разместить', 'отписаться', 'пожертвовать', 'подтвердить', 'подтверждаю',
     'заблокировать', 'деактивировать', 'пополнить', 'списать', 'продлить', 'покинуть', 'отозвать', 'отвязать', 'записаться',
     '(?:отменить|отмена) (?:подписк|заказ|брон|запис|оплат|плат[её]ж|поездк|перевод|доставк|покупк|встреч|визит|билет|при[её]м|регистрац|заявк|рейс|аренд)\\p{L}*',
-    'отказаться от (?:подписк|услуг|заказ|участ)\\p{L}*', 'сбросить (?:настройк|парол|вс[её])\\p{L}*', '(?:закрыть|отключить) (?:сч[её]т|аккаунт|профиль|вклад)', 'вывести (?:средства|деньги)', 'снять (?:деньги|наличные)',
+    'отказаться от (?:подписк|услуг|заказ|участ)\\p{L}*', 'сбросить (?:настройк|парол|вс[её])\\p{L}*', '(?:закрыть|отключить) (?:сч[её]т|карту|аккаунт|профиль|вклад|договор)', 'расторгнуть', 'взять (?:кредит|за[йё]м)', 'инвестировать', 'вывести (?:средства|деньги)', 'снять (?:деньги|наличные)',
     'подать (?:заяв|жалоб|объявл)\\p{L}*', 'выйти из (?:групп|чат|канал|команд|сообществ)\\p{L}*', 'переместить в корзину', 'сделать ставку', '(?:перейти|приступить) к (?:оплате|оформлению)',
-    'завершить (?:заказ|покупку|оформление|оплату|бронирование)', 'подключить (?:тариф|подписку|услугу)', 'предоставить доступ'),
+    'завершить (?:заказ|покупку|оформление|оплату|бронирование|поездку|аренду)', 'подключить (?:тариф|подписку|услугу)', 'предоставить доступ'),
   cyrillic('löschen', 'kaufen', '(?:zahlungspflichtig )?bestellen', 'bezahlen', '(?:ab)?senden', 'abschicken', 'veröffentlichen', 'überweisen', 'kündigen', // German
     'supprimer', 'acheter', '(?:valider|commander) et payer', 'passer (?:la |ma )?commande', 'envoyer', 'publier', 'résilier', 'eliminar', 'borrar', 'comprar', 'pagar', 'enviar', 'publicar', 'transferir', '(?:realizar|finalizar) (?:el |a )?(?:pedido|compra)', // French, Spanish, Portuguese
     'excluir', 'apagar', 'elimina', 'acquista', 'invia', 'pubblica', 'disdici', 'usuń', 'kup(?:uję)?', 'zapłać', 'zamawiam', 'zamów', 'wyślij', 'opublikuj', 'verwijderen', 'kopen', 'betalen', 'verzenden', 'versturen', // Portuguese, Italian, Polish, Dutch
@@ -26,7 +26,7 @@ export const RISKY = new RegExp(any(
 const THING = '(?:table|appointment|flights?|room|ride|tickets?|hotel|seats?|stay|visit|car|taxi|trip|tour|class|lesson|session|slot)';
 const RISKY_BUTTON = new RegExp(any(
   latin('cancel \\w+', 'confirm', 'accept', 'agree', 'subscribe', 'merge', 'reply', 'comment', 'reserve', 'register', 'sign up', `create ${MY}account`, 'empty \\w+', 'clear (?:all|history|cart|basket|data|browsing data|chat|conversation)', 'authori[sz]e', 'approve', 'unlink', 'sell', 'deposit',
-    '(?:allow|grant) access', 'consent', 'allow (?:all|cookies|selection)', 'report (?:user|spam|abuse)', `sign ${MY}(?:document|contract|petition|agreement)`, `book ${MY}${THING}`, 'adopt and sign', 'sign (?:now|and)', '(?:ban|kick|block) (?:user|member|contact|number|card)', 'reset password'),
+    '(?:allow|grant) access', 'consent', 'allow (?:all|cookies|selection)', 'report (?:user|spam|abuse)', `sign ${MY}(?:document|contract|petition|agreement)`, `book ${MY}${THING}`, 'adopt and sign', 'sign (?:now|and)', 'shut ?down', 'power off', 'format (?:the )?(?:disk|drive|card|storage)', '(?:disable|turn off) (?:2fa|mfa|two-\\w+)', `(?:release|issue|refund) ${MY}(?:payment|funds|refund|money)`, '(?:get|go) (?:premium|pro|plus)', `(?:take|get) ${MY}loan`, 'invest', 'pledge', '(?:ban|kick|block) (?:user|member|contact|number|card)', 'reset password'),
   whole('allow(?: once)?', 'always allow', 'grant', 'order(?: it| online| for)?', 'pre-?order(?: now)?', 'block', 'trash(?: (?:can|bin|icon|button))?', 'bin', 'upgrade', 'discard(?: all)?', 'leave', 'install(?: app)?', 'vote(?: now)?', 'bet', 'trade', 'swap', 'rent(?: it| hd| sd| 4k| for)?', 'book(?: it| for)?', 'tweet', 'repost', 'retweet', 'call now', 'apply now', 'easy apply',
     'go live', 'give now', 'redeem', 'claim', 'overwrite', 'replace all', 'deploy(?: now| to \\w+)?', 'roll ?back', 'force push', 'sign', 'ban', 'refund', 'commander', 'payer', '(?:compra|paga)(?: ora)?'),
   'очистить \\p{L}+', 'ответить', 'перевести', 'подписаться', 'комментировать', 'оставить (?:заявк|отзыв|коммент|сообщен)', 'принять', 'принима', 'соглас', 'соглаша', 'зарегистр',
