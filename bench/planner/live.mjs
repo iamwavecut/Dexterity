@@ -13,11 +13,11 @@
 // The browser is Chrome for Testing with its own profile; it holds no sign-ins of the person.
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { chromeForTesting } from '../../tools/chromium.mjs';
 import { observe } from './planner.mjs';
 
 const argv = process.argv.slice(2).filter(a => !/^--(headed|ru)$/.test(a)), headed = process.argv.includes('--headed'), ru = process.argv.includes('--ru'), opt = (name, fallback) => { const i = argv.indexOf(`--${name}`); return i < 0 ? fallback : argv.splice(i, 2)[1]; };
@@ -37,15 +37,6 @@ if (!process.env.NO_BUILD) execFileSync('node', [path.join(root, 'tools/build_ex
 const ext = path.join(root, 'dist/extension');
 const extId = [...crypto.createHash('sha256').update(fs.realpathSync(ext)).digest('hex').slice(0, 32)].map(h => String.fromCharCode(97 + parseInt(h, 16))).join('');
 fs.rmSync(path.join(profile, 'Default', 'Service Worker'), { recursive: true, force: true });
-// Branded Chrome ignores --load-extension: CFT, or the newest Chrome for Testing of the Playwright cache.
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(os.homedir(), { darwin: 'Library/Caches/ms-playwright', win32: 'AppData/Local/ms-playwright' }[process.platform] ?? '.cache/ms-playwright');
-  const app = 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', names = [`chrome-mac-arm64/${app}`, `chrome-mac-x64/${app}`, 'chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-win64/chrome.exe', 'chrome-win/chrome.exe'];
-  const found = fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1]).flatMap(d => names.map(f => path.join(cache, d, f))).find(f => fs.existsSync(f));
-  if (!found) throw new Error('No Chrome for Testing: npx playwright install chromium, or set CFT');
-  return found;
-}
 const context = await chromium.launchPersistentContext(profile, {
   headless: !free && !headed, executablePath: chromeForTesting(), viewport: null,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, `--allowlisted-extension-id=${extId}`, `--window-size=${WIDTH},${HEIGHT + 80}`, '--silent-debugger-extension-api'],
@@ -131,7 +122,7 @@ async function answer(q) {
     return known.name;
   }
   let k;
-  if (!q.extra.length) k = approve && new RegExp(approve, 'i').test(q.about[0]) ? 0 : 1;
+  if (!q.extra.includes('show')) k = approve && new RegExp(approve, 'i').test(q.about[0]) ? 0 : 1;
   else {
     k = q.about.findIndex(d => (next ? new RegExp(next).test(d) : /^nothing more to do/.test(d)));
     if (k < 0) {

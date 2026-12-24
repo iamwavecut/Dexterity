@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { chromeForTesting } from './chromium.mjs';
 import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,17 +21,6 @@ const opt = (name, def) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${
 const FPS = Number(opt('fps', 30)), W = 1920, H = 1080;
 const BAR = 4 * 60 / 115, LENGTH = 59.8;
 const FFMPEG = process.env.FFMPEG || path.join(root, 'tools/.venv/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0');
-
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  for (const dir of fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1])) {
-    const mac = path.join(cache, dir, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    const found = [mac, mac.replace('-arm64', '-x64'), path.join(cache, dir, 'chrome-linux/chrome'), path.join(cache, dir, 'chrome-linux64/chrome'), path.join(cache, dir, 'chrome-win/chrome.exe')].find(f => fs.existsSync(f));
-    if (found) return found;
-  }
-  return undefined;
-}
 
 // ---------- footage ----------
 const load = name => {

@@ -5,10 +5,10 @@
 // by the extension's own mouse.js and mascot.js.
 // Usage: node tools/store_compose.mjs SHOTS_DIR [--only hero,local,lines,apps,character]
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { chromeForTesting } from './chromium.mjs';
 import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,16 +18,6 @@ const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1].split(',
 const W = 1280, H = 800;
 const NAVY = '#1a2039', PINK = '#f9a3c0', CREAM = '#f6f1ec', DEEP = '#11152a';
 
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  for (const dir of fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1])) {
-    const mac = path.join(cache, dir, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    const found = [mac, mac.replace('-arm64', '-x64'), path.join(cache, dir, 'chrome-linux/chrome'), path.join(cache, dir, 'chrome-linux64/chrome'), path.join(cache, dir, 'chrome-win/chrome.exe')].find(f => fs.existsSync(f));
-    if (found) return found;
-  }
-  return undefined;
-}
 const data = name => JSON.parse(fs.readFileSync(path.join(SHOTS, name, 'data.json'), 'utf8'));
 const img = (name, file) => `file://${path.join(SHOTS, name, file)}`;
 const font = `file://${path.join(root, 'docs/fonts/hanken-grotesk-latin.woff2')}`;

@@ -3,8 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { Bundle } from '../runtime/src/bundle.js';
 import { prepareFrames } from '../runtime/src/preprocess.js';
+import { need } from './files.mjs';
 
-const file = process.argv[2] || new URL('../.cache/web/pixels-scene12.bin', import.meta.url);
+const [file] = need(process.argv[2] || '.cache/web/pixels-scene12.bin');
 const b = new Bundle(readFileSync(file).buffer.slice(0));
 const [H, W] = b.shape('newest');
 const t0 = performance.now();

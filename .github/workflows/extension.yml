@@ -6,7 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
+  # Both packages and the runtime, without model downloads. page and run start the unpacked extension in
+  # Chromium, with stand-ins for the models.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Rules, data and runtime
+        run: >-
+          node --test tests/build-extension.test.mjs tests/data.test.mjs tests/decision.test.mjs tests/goal.test.mjs
+          tests/inference.test.mjs tests/lines.test.mjs tests/performance.test.mjs tests/planner.test.mjs
+          tests/updates.test.mjs tests/weight-file.test.mjs tests/weights-store.test.mjs
+      - run: npx playwright-core install chromium ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+      - name: The page reader
+        run: node --test tests/page.test.mjs
+      - name: Runs of the extension
+        run: node --test tests/run.test.mjs
+        env:
+          JOBS: 2
+  firefox-lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,8 +47,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Test both packages and the runtime without model downloads
-        run: >-
-          node --test tests/build-extension.test.mjs tests/decision.test.mjs tests/inference.test.mjs
-          tests/lines.test.mjs tests/performance.test.mjs tests/planner.test.mjs tests/updates.test.mjs
-          tests/weight-file.test.mjs tests/weights-store.test.mjs
+      - run: node tools/build_extension.mjs --target firefox
+      - run: npx --yes web-ext@10.9.0 lint --source-dir dist/extension-firefox

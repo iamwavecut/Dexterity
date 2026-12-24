@@ -1,12 +1,11 @@
 // The Firefox sidebar owns the engine, capture and input queue for one visible tab.
 // The port pins commands to the original document, even across same-origin navigation.
 import { Session } from './session.js';
-import { scriptLine, keysOf } from './lines.js';
+import { DONE, scriptLine, keysOf } from './lines.js';
 import { pickDance } from './fun.js';
 import { addRun } from './data.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const success = /^(clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/;
 
 async function capture(tab, session, signal) {
   // One snapshot in flight. Drop it if the tab changed during capture.
@@ -16,8 +15,8 @@ async function capture(tab, session, signal) {
     if (signal.aborted || session.endedReason) return;
     if (!(await browser.tabs.get(tab.id)).active) throw new Error('The active tab changed.');
     const blob = await (await fetch(url)).blob();
-    const bitmap = await createImageBitmap(blob);
-    session.source.pushBitmap(bitmap, paint / 1000);
+    session.source.pushBitmap(await createImageBitmap(blob), paint / 1000);
+    if (session.source.odd) throw new Error('The size of the tab changed.');
     await pause(Math.max(0, 50 - (performance.now() - start)));
   }
 }
@@ -50,7 +49,7 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     queue = job.catch(e => stop('failed: ' + e.message));
     return job;
   };
-  const record = { at: Date.now(), id: crypto.randomUUID(), title: tab.title, url: tab.url, lines: instructions.map(i => i.text), done: 0 };
+  const record = { at: Date.now(), id: crypto.randomUUID(), title: tab.title, url: tab.url?.split(/[?#]/)[0] ?? '', lines: instructions.map(i => i.text), done: 0 };
   let finish;
   const done = new Promise(resolve => { finish = resolve; });
   function send(msg) {
@@ -125,7 +124,7 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     await session.start();
     reason = await done;
     // The last release may still be in the port queue. Stop must cancel queued typing.
-    if (!success.test(reason)) stop(reason);
+    if (!DONE.test(reason)) stop(reason);
     await queue;
     if (stopped.aborted) reason = stopped.reason.message;
   } catch (e) {
@@ -139,8 +138,8 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     clearTimeout(pending?.timeout);
     port?.disconnect();
   }
-  const ok = success.test(reason);
+  const ok = DONE.test(reason);
   const dance = ok ? await pickDance({ win: true }).catch(() => null) : null;
-  if (session) await addRun({ ...record, reason, done: ok ? record.lines.length : record.done }).catch(e => panel({ to: 'panel', type: 'log', text: e.message }));
+  if (session && !tab.incognito) await addRun({ ...record, reason, done: ok ? record.lines.length : record.done }).catch(e => panel({ to: 'panel', type: 'log', text: e.message }));
   panel({ to: 'panel', type: 'ended', reason, dance, failed: !ok });
 }

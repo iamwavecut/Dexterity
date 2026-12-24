@@ -1,6 +1,7 @@
 // The weights of the two models in the extension's origin private file system (OPFS): what this machine
 // can run, the download (resumable, with progress), the check of the file, and deletion. The functions
-// take the model last; without one they mean Dexter-1.
+// take the model last; without one they mean Dexter-1. download() writes in place, so it needs a worker
+// (weights-worker.js, started by downloads.js).
 
 // The published weights. The address is where the Dexterity model card keeps them; another address
 // or a local file also works (then the file is not checked against this hash).
@@ -26,6 +27,7 @@ export const PLANNER = {
   store: 'planner.bin',
   kind: 'decision', // of its header; the Dexter-1 file has none
 };
+export const MODELS = { [MODEL.store]: MODEL, [PLANNER.store]: PLANNER };
 // The first published file, dexter-tcq3.bin. It still works, but the runtime expands it to float16.
 export const isFirstFile = w => w?.bytes === 337570304;
 // The name of a part holds a hash of its source, so that a download never goes on from a part of
@@ -36,7 +38,8 @@ export function partName(source, model = MODEL) {
   return `${model.store}.${h.toString(16).padStart(8, '0')}.part`;
 }
 const LOCAL = 'local file';
-const NOT_WEIGHTS = 'this is not a Dexterity weights file; the stored weights stay as they were';
+const NOT_WEIGHTS = 'this is not a Dexterity weights file. Nothing was changed.';
+const NOT_THE_FILE = 'the server sent something else than the file (a sign-in page of the network?). What came so far is kept.';
 // Whether a file is a bundle for this model: the magic, and the kind in its JSON header.
 async function isBundle(file, model) {
   if (await file.slice(0, 8).text() !== 'DXTBNDL1') return false;
@@ -45,15 +48,24 @@ async function isBundle(file, model) {
     return JSON.parse(await file.slice(12, 12 + length).text()).meta?.kind === model.kind;
   } catch { return false; }
 }
-const COMMIT_BYTES = 32 << 20; // the download is saved every 32 MB, so a broken one goes on from there
+const FLUSH_BYTES = 32 << 20, PROGRESS_MS = 200;
+const TRIES = 5, RETRY_MS = 3000; // a connection that breaks: so often in a row, each time from where it broke
 
-export const mb = bytes => `${Math.round(bytes / 1e6)} MB`;
+export const mb = bytes => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
 
+// Where browsers have no WebGPU yet (github.com/gpuweb/gpuweb/wiki/Implementation-Status, December 2026).
+async function gpuHint() {
+  const platform = navigator.userAgentData?.platform ?? '';
+  if (/firefox/i.test(navigator.userAgent)) return 'Firefox has WebGPU on Windows and on Macs with Apple silicon.';
+  if (platform === 'Linux') return 'On Linux, Chrome has WebGPU for Intel Gen12 or later and for NVIDIA on Wayland; other GPUs need start options (see the README).';
+  if (platform === 'Windows' && (await navigator.userAgentData.getHighEntropyValues(['architecture']).catch(() => ({}))).architecture === 'arm') return 'On Windows ARM computers, turn on chrome://flags/#enable-unsafe-webgpu.';
+  return 'Turn on graphics acceleration in the browser settings and restart the browser.';
+}
 // WebGPU on this machine: { ok, adapter, f16, needMB } or { ok: false, why }.
 export async function checkDevice() {
-  if (!navigator.gpu) return { ok: false, why: 'WebGPU is off in this browser.' };
+  if (!navigator.gpu) return { ok: false, why: `This browser has no WebGPU here. ${await gpuHint()}` };
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
-  if (!adapter) return { ok: false, why: 'WebGPU found no graphics adapter.' };
+  if (!adapter) return { ok: false, why: `WebGPU found no graphics adapter. ${await gpuHint()}` };
   const info = adapter.info || {};
   const f16 = adapter.features.has('shader-f16');
   return { ok: true, adapter: info.description || [info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU', f16, needMB: f16 ? 500 : 600 };
@@ -76,64 +88,82 @@ export async function stored(model = MODEL) {
 export async function partial(model = MODEL) {
   try { return (await (await (await root()).getFileHandle(partName(model.url, model))).getFile()).size; } catch { return 0; }
 }
+async function drop(dir, names) {
+  const found = [];
+  for await (const name of dir.keys()) if (names(name)) found.push(name);
+  for (const name of found) await dir.removeEntry(name).catch(() => {}); // one that is being written stays
+}
 // Remove the parts of other sources.
-async function dropParts(dir, model, keep) {
-  const names = [];
-  for await (const name of dir.keys()) if (name.startsWith(`${model.store}.`) && name.endsWith('.part') && name !== keep) names.push(name);
-  for (const name of names) await dir.removeEntry(name).catch(() => {});
+const dropParts = (dir, model, keep) => drop(dir, name => name.startsWith(`${model.store}.`) && name !== keep);
+// Remove what a copy that broke off left behind, and the parts of releases before 0.3.0 without a hash.
+export async function sweep() {
+  await drop(await root(), name => Object.keys(MODELS).some(store => name.startsWith(`${store}.`) && (name.endsWith('.crswap') || name === `${store}.part`))).catch(() => {});
 }
 
-// Download `url` into OPFS. onProgress(done, total, bytesPerSecond). A download that stopped goes on
-// from where it stopped when the server takes a Range request. The parts of other sources stay until
-// this one answers. Resolves to the stored size.
-export async function download(url, { onProgress = () => {}, signal } = {}, model = MODEL) {
-  await navigator.storage.persist?.().catch(() => {});
-  const dir = await root();
-  const part = partName(url, model);
-  let have = await dir.getFileHandle(part).then(h => h.getFile()).then(f => f.size, () => 0);
-  if (url === model.url && have === model.bytes) return have; // complete, but the check did not finish
-  let res = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {}, signal });
-  if (res.status === 416) { // the part does not fit the file at this address: start again
-    await dir.removeEntry(part).catch(() => {});
-    have = 0;
-    res = await fetch(url, { signal });
-  }
-  if (!res.ok) throw new Error(res.status === 404 ? 'no file at this address (HTTP 404)' : `HTTP ${res.status}`);
-  if (res.status !== 206) have = 0;
-  await dropParts(dir, model, part);
-  const handle = await dir.getFileHandle(part, { create: true });
-  const length = Number(res.headers.get('content-length')) || 0;
-  const total = length ? have + length : (url === model.url ? model.bytes : 0);
-  let writer = await handle.createWritable({ keepExistingData: have > 0 });
-  if (have) await writer.seek(have);
-  let done = have, since = 0;
-  const t0 = performance.now(), start = have;
-  const reader = res.body.getReader();
-  try {
-    for (;;) {
-      const { value, done: end } = await reader.read();
-      if (end) break;
-      await writer.write(value);
-      done += value.byteLength; since += value.byteLength;
-      onProgress(done, total, (done - start) / Math.max(0.001, (performance.now() - t0) / 1000));
-      if (since >= COMMIT_BYTES) { await writer.close(); writer = await handle.createWritable({ keepExistingData: true }); await writer.seek(done); since = 0; }
+// Download `url` into OPFS (in a worker). onProgress(done, total, bytesPerSecond). A download that
+// stopped goes on from where it stopped when the server takes a Range request, and so does one whose
+// connection breaks. The parts of other sources stay until this one answers. Resolves to the stored size.
+export async function download(url, { onProgress = () => {}, signal, retryMs = RETRY_MS } = {}, model = MODEL) {
+  const dir = await root(), part = partName(url, model), published = url === model.url;
+  const size = () => dir.getFileHandle(part).then(h => h.getFile()).then(f => f.size, () => 0);
+  const t0 = performance.now(), start = await size();
+  let done = start, total = 0, shown = -Infinity;
+  if (published && done === model.bytes) return done; // complete, but the check did not finish
+
+  // One request: from `done` to the end of the file, or to where the connection breaks.
+  async function load() {
+    let res = await fetch(url, { headers: done ? { Range: `bytes=${done}-` } : {}, signal });
+    if (res.status === 416) { // the part does not fit the file at this address: start again
+      await dir.removeEntry(part).catch(() => {});
+      done = 0;
+      res = await fetch(url, { signal });
     }
-  } finally {
-    await writer.close().catch(() => {}); // keep what came, for the next try
+    if (!res.ok) throw new Error(res.status === 404 ? 'no file at this address (HTTP 404)' : `HTTP ${res.status}`);
+    const from = res.status === 206 ? done : 0, length = Number(res.headers.get('content-length')) || 0;
+    const all = length ? from + length : published ? model.bytes : 0;
+    // the published file has one size; anything else would replace the part that is here
+    if (published && (all !== model.bytes || /^text\/html/i.test(res.headers.get('content-type') ?? ''))) { await res.body?.cancel(); throw new Error(NOT_THE_FILE); }
+    total = all; done = from;
+    await dropParts(dir, model, part);
+    const file = await (await dir.getFileHandle(part, { create: true })).createSyncAccessHandle();
+    let flushed = done;
+    try {
+      if (file.getSize() !== done) file.truncate(done);
+      for (const reader = res.body.getReader(); ;) {
+        const { value, done: end } = await reader.read();
+        if (end) break;
+        file.write(value, { at: done });
+        done += value.byteLength;
+        if (done - flushed >= FLUSH_BYTES) { file.flush(); flushed = done; }
+        const now = performance.now();
+        if (now - shown >= PROGRESS_MS || done === total) { shown = now; onProgress(done, total, (done - start) / Math.max(0.001, (now - t0) / 1000)); }
+      }
+    } finally { file.flush(); file.close(); } // what came is kept, for the next try
   }
-  if (total && done !== total) throw new Error(`the download stopped at ${mb(done)} of ${mb(total)}`);
-  return done;
+
+  for (let tries = 0, before = -1; ;) {
+    try {
+      await load();
+      if (!total || done === total) return done;
+      throw new TypeError(`the download stopped at ${mb(done)} of ${mb(total)}`);
+    } catch (e) {
+      if (signal?.aborted || !(e instanceof TypeError)) throw e; // a TypeError: no connection, or a broken one
+      tries = done > before ? 1 : tries + 1; before = done;
+      if (tries > TRIES || !done) throw e;
+      await new Promise(r => setTimeout(r, retryMs));
+    }
+  }
 }
 
 // Copy a local file into OPFS (as the part file). onProgress(done, total).
-export async function copyFile(file, { onProgress = () => {} } = {}, model = MODEL) {
+export async function copyFile(file, { onProgress = () => {}, signal } = {}, model = MODEL) {
   if (!await isBundle(file, model)) throw new Error(NOT_WEIGHTS);
   const dir = await root(), part = partName(LOCAL, model);
   await dropParts(dir, model, part);
   const handle = await dir.getFileHandle(part, { create: true });
   const writer = await handle.createWritable();
   let done = 0;
-  await file.stream().pipeThrough(new TransformStream({ transform(chunk, ctl) { done += chunk.byteLength; onProgress(done, file.size); ctl.enqueue(chunk); } })).pipeTo(writer);
+  await file.stream().pipeThrough(new TransformStream({ transform(chunk, ctl) { done += chunk.byteLength; onProgress(done, file.size); ctl.enqueue(chunk); } })).pipeTo(writer, { signal });
   return done;
 }
 

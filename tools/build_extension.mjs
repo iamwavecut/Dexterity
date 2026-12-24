@@ -18,7 +18,7 @@ const tokenizer = join(root, '.cache/web/tokenizer.json');
 if (!firefox && !existsSync(tokenizer)) throw new Error(`${tokenizer} is missing: run tools/export_tokenizer.py first`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const omit = firefox ? ['manifest.firefox.json', 'offscreen.js', 'offscreen.html', 'task.js', 'planner.js', 'page.js']
+const omit = firefox ? ['manifest.firefox.json', 'offscreen.js', 'offscreen.html', 'task.js', 'planner.js', 'risk.js', 'page.js']
   : ['manifest.firefox.json', 'firefox.js', 'firefox-input.js'];
 cpSync(src, out, { recursive: true, filter: path => !omit.includes(basename(path)) });
 if (firefox) cpSync(join(src, 'manifest.firefox.json'), join(out, 'manifest.json'));

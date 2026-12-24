@@ -60,6 +60,8 @@ const DONE_AS = { type: 'typed', press: 'key pressed', scroll: 'scrolled', wait:
 // poses (mascot.js) until POSE_BACK_MS before the line ends, then turns back into the cursor in
 // POSE_TURN_MS. The frames painted meanwhile are dirty, so the model of the next line sees the cursor.
 const POSE_MIN_MS = 1500, POSE_BACK_MS = 500, POSE_TURN_MS = 220;
+const RESIZE_HOLD_MS = 400; // the panel slides out for some frames
+export const RESIZED = 'the view changed its size'; // the end of a line that its caller gives again
 const median = a => (a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : null);
 
 // Composition of a model frame on the GPU, from the newest captured frame into a ring texture:
@@ -104,6 +106,7 @@ class FrameSource {
     this.latest = null; this.latestPaint = 0; this.count = 0; this.closed = false;
     this.latency = []; this.onFrame = null;
     this.view = null; // layout viewport [w, h] that the tint covers, from the overlay
+    this.stream = null; this.odd = null; // the size of a frame that does not cover the view
     const device = gpu.device;
     // alpha of the tint at the pixel centre d + 0.5 from the edge (CSS gradients interpolate linearly)
     const stops = tint?.stops ?? [[0, 0], [1, 0]], W = stops[stops.length - 1][0];
@@ -136,16 +139,18 @@ class FrameSource {
   // performance.now() counts on from another origin; the offset is taken from the fastest frame
   // so far (capture to arrival takes a few ms at the least).
   async startTab(streamId, log) {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
+    const stream = this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
       chromeMediaSource: 'tab', chromeMediaSourceId: streamId,
       maxWidth: this.width, maxHeight: this.height, minWidth: this.width, minHeight: this.height, maxFrameRate: 60 } } });
-    const track = this.stream.getVideoTracks()[0];
+    if (this.closed) { this.stop(); return; }
+    const track = stream.getVideoTracks()[0];
     const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
     let offset = -Infinity;
     (async () => {
-      while (!this.closed) {
+      for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        if (this.closed || this.stream !== stream || !this.fits(value.displayWidth, value.displayHeight)) { value.close(); continue; }
         const arrived = performance.now();
         offset = Math.max(offset, value.timestamp / 1000 - arrived);
         const paint = performance.timeOrigin + value.timestamp / 1000 - offset;
@@ -154,6 +159,20 @@ class FrameSource {
         this.onFrame?.();
       }
     })().catch(e => log(`capture stopped: ${e.message || e}`));
+  }
+  stop() { this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; }
+  // The view has another size: what was captured for the old one goes.
+  resize(width, height) {
+    this.stop();
+    this.width = width; this.height = height;
+    this.latest?.close?.(); this.latest = null; this.latestPaint = 0; this.odd = null;
+  }
+  // A frame with another aspect ratio covers another area; stretching it would shift every click. The
+  // tab video keeps its size: it shows a view that grew with bars around it (Session.resized).
+  fits(width, height) {
+    const fit = Math.abs(width / height - this.width / this.height) <= 0.02 * (this.width / this.height);
+    this.odd = fit ? null : [width, height];
+    return fit;
   }
   // Screencast images. time: the screencast's swap time (s since the epoch).
   async pushImage(base64, mime = 'image/jpeg', time = 0) {
@@ -169,7 +188,7 @@ class FrameSource {
   }
   pushBitmap(bitmap, time) {
     const now = Date.now(), paint = time ? time * 1000 : now - 20;
-    if (this.closed || paint < this.latestPaint) { bitmap.close(); return; }
+    if (this.closed || paint < this.latestPaint || !this.fits(bitmap.width, bitmap.height)) { bitmap.close(); return; }
     this.latest?.close?.(); this.latest = bitmap; this.count++;
     this.latestPaint = paint;
     if (time) { this.latency.push(now - paint); if (this.latency.length > 900) this.latency.shift(); }
@@ -201,7 +220,7 @@ class FrameSource {
   }
   close() {
     this.closed = true;
-    this.stream?.getTracks().forEach(t => t.stop());
+    this.stop();
     this.latest?.close?.(); this.latest = null;
     this.src?.destroy(); this.src = null;
     this.arrow.destroy(); this.uniform.destroy(); this.alpha.destroy();
@@ -245,9 +264,11 @@ export class Session {
       const { gpu } = eng;
       this.source = new FrameSource(gpu, width, height, { composite: opts.cursor !== 'arrow', tint: opts.tint });
       this.source.onFrame = () => this.onFrame();
-      const usage = GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
-      this.ring = Array.from({ length: RING }, (_, i) => gpu.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage, label: `ring${i}` }));
+      this.makeRing();
     }
+    this.next = null; // another size of the view: { width, height, at (performance ms) }
+    this.renewing = false; // the capture starts anew for it
+    this.turn = 0; // counts the starts of lines: a step belongs to the one that asked for it
     this.slot = 0; this.seq = 0;
     this.history = new History();
     // instructions: [{ text, endRule }], one after another on the same stream (as the Dexter client
@@ -281,6 +302,13 @@ export class Session {
     this.steps = 0;
     this.running = false;
     this.ending = null; this.endingFrame = null;
+  }
+
+  makeRing() {
+    const usage = GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+    for (const t of this.ring) t.destroy();
+    this.ring = Array.from({ length: RING }, (_, i) => this.eng.gpu.device.createTexture({ size: [this.width, this.height], format: 'rgba8unorm', usage, label: `ring${i}` }));
+    this.slot = 0;
   }
 
   apply(command) {
@@ -425,17 +453,60 @@ export class Session {
     // wait for the first frame
     const t0 = performance.now();
     while (!this.source.latest) {
-      if (this.endedReason) return;
-      if (performance.now() - t0 > 5000) throw new Error('no frame from the capture within 5 s');
+      if (this.endedReason || this.next) return; // the next line starts a capture for the new size
+      if (performance.now() - t0 > 5000) throw new Error(this.source.odd ? `captured frames are ${this.source.odd.join('x')}, the viewport is ${this.width}x${this.height}: the capture does not cover the viewport` : 'no frame from the capture within 5 s');
       await new Promise(r => setTimeout(r, 20));
     }
     const f = this.source.latest;
-    const fw = f.displayWidth ?? f.width, fh = f.displayHeight ?? f.height;
-    this.log(`first frame ${fw}x${fh}, viewport ${this.width}x${this.height}`);
-    // a frame with another aspect ratio covers another area; stretching it would shift every click
-    if (Math.abs(fw / fh - this.width / this.height) > 0.02 * (this.width / this.height)) {
-      throw new Error(`captured frames are ${fw}x${fh}, the viewport is ${this.width}x${this.height}: the capture does not cover the viewport`);
+    this.log(`first frame ${f.displayWidth ?? f.width}x${f.displayHeight ?? f.height}, viewport ${this.width}x${this.height}`);
+  }
+
+  // The view of the tab has another size: the side panel closed or opened, the window, the zoom. The
+  // capture belongs to the old one, and a click would go to a wrong place. The line that runs starts
+  // again on a new capture; in an open session its caller measures the control anew. A line without the
+  // model does not see the view, so only the next line starts that way.
+  resized(width, height) {
+    if (this.endedReason) return;
+    this.next = width === this.width && height === this.height && !this.renewing ? null : { width, height, at: performance.now() };
+    if (!this.next || !this.running || this.renewing || this.resting || this.closing || (this.scripted && !this.dragging)) return;
+    this.log(`the view is ${width}x${height} now`);
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+    this.halt(Date.now());
+    if (this.open) this.rest(RESIZED); else { this.letGo(); this.begin(); }
+  }
+  async renew() {
+    this.renewing = true;
+    const turn = this.turn, over = () => !this.running || turn !== this.turn;
+    while (this.next) {
+      // the size holds for a moment, and the step that runs is over: it reads the old textures
+      while (performance.now() - this.next.at < RESIZE_HOLD_MS || this.inflight) { await new Promise(r => setTimeout(r, 30)); if (over()) return; }
+      const { width, height } = this.next;
+      this.next = null;
+      this.width = this.player.width = width; this.height = this.player.height = height;
+      const [x, y] = [Math.min(this.pointer[0], width - 1), Math.min(this.pointer[1], height - 1)];
+      if (x !== this.pointer[0] || y !== this.pointer[1]) { // the pointer was where the view ends now
+        const now = Date.now();
+        this.moves.push({ t: now, xy: [x, y], clearAt: now + LAND_MS });
+        this.pointer = [x, y];
+        this.post({ to: 'background', type: 'mouse', command: { x, y, left: false, right: false, scrollTicks: 0, until: now, rest: now } });
+      }
+      if (!this.source) continue;
+      this.source.resize(width, height);
+      this.makeRing();
+      if (this.opts.capture !== 'snapshot') {
+        const answer = await this.post({ to: 'background', type: 'recapture', width, height });
+        if (over()) return;
+        if (!answer?.ok) throw new Error(answer?.error || 'no new capture');
+        Object.assign(this.opts, answer.value);
+      }
+      await this.startCapture();
+      if (over()) return;
     }
+    this.renewing = false;
+    this.player.next(); // it asked for steps meanwhile
+    this.since = performance.now();
+    this.script();
   }
 
   async start() {
@@ -447,7 +518,7 @@ export class Session {
     if (this.eng) this.eng.sample = null;
     this.toPanel('performance', { sample: null });
     this.clock = [{ frame: 0, at: this.clock0, tick: FRAME_MS }]; // the mouse waits for the first step
-    if (!this.open) { this.announce(); this.script(); }
+    if (!this.open) this.begin();
     this.loop().catch(e => this.end(`failed: ${e.message || e}`));
   }
 
@@ -491,20 +562,21 @@ export class Session {
     this.player.tick(frame);
     if (this.player.released) return this.finish('clicked (button released)');
     const { state, request } = this.player.observe(frame);
-    if (this.source && !this.resting) {
+    if (this.source && !this.resting && !this.renewing) {
       const shot = this.capture(frame);
       this.history.append(state, frame, t, shot);
       if (request) this.request();
     }
     if (this.ending && frame + 1 >= this.endingFrame) return this.finish(`model status: ${this.ending}`);
-    if (!this.resting && performance.now() - this.since > this.opts.maxSeconds * 1000) return this.fail(`time limit ${this.opts.maxSeconds} s`);
+    // the limit is for the model; the other lines end by themselves
+    if (!this.resting && !this.renewing && !this.scripted && performance.now() - this.since > this.opts.maxSeconds * 1000) return this.fail(`time limit ${this.opts.maxSeconds} s`);
   }
 
   // A finished step: its rows play from `frame` on (or after the steps before it). Smooth motion: a
   // step that travels and has no step before it to follow starts a slow frame later, so that the
   // mouse has more than a tick to glide to its first row.
   take(r, frame) {
-    if (this.resting || r.index !== this.index) return; // a step for the instruction before
+    if (this.resting || r.turn !== this.turn) return; // a step for the line before
     if (this.smooth && this.player.steps.every(s => s.end <= frame)) {
       let [x, y] = this.pointer, travel = 0;
       for (const [u, v] of r.rows) { const [px, py] = normToScreen(u, v, this.width, this.height); travel += Math.hypot(px - x, py - y); [x, y] = [px, py]; }
@@ -532,10 +604,10 @@ export class Session {
   // answers; the frames go on meanwhile, so the model's history holds what the page did.
   script() {
     const action = scriptLine(this.current.text);
-    this.scripted = !!action;
+    this.scripted = !!action; this.dragging = action?.kind === 'drag';
     if (!action) return;
     if (action.kind === 'wait' || action.kind === 'dance') {
-      const index = this.index;
+      const { index, turn } = this;
       this.log(`line ${index + 1}: ${action.kind === 'wait' ? `a pause of ${action.ms} ms` : `a dance of ${action.ms} ms, run without the model`}`);
       if (action.kind === 'dance' || action.ms >= POSE_MIN_MS) {
         // smooth motion: the pose starts when the mouse has come to rest at the pointer. The panel's
@@ -548,17 +620,17 @@ export class Session {
         if (this.opts.cursor === 'dexter') this.moves.push({ t: from - 10, xy: this.pointer.slice(), clearAt: until + POSE_TURN_MS + LAND_MS });
         this.post({ to: 'background', type: 'pose', clip: action.kind === 'wait' ? 'wait' : action.clip || 'pick', from, until });
       }
-      setTimeout(() => { if (this.running && this.index === index) this.finish(DONE_AS[action.kind]); }, action.ms);
+      setTimeout(() => { if (this.running && this.turn === turn) this.finish(DONE_AS[action.kind]); }, action.ms);
       return;
     }
     if (action.kind !== 'drag') {
-      const index = this.index;
+      const { index, turn } = this;
       this.log(`line ${index + 1}: ${action.kind === 'type' ? 'typing' : action.kind === 'press' ? 'a key' : 'a scroll at the pointer'}, run without the model`);
       this.post({ to: 'background', type: 'keys', action }).then(answer => {
-        if (!this.running || this.index !== index) return;
+        if (!this.running || this.turn !== turn) return;
         if (answer?.ok) this.finish(DONE_AS[action.kind]);
         else this.fail(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
-      }, e => { if (this.running && this.index === index) this.fail(`line ${index + 1} failed: ${e.message || e}`); });
+      }, e => { if (this.running && this.turn === turn) this.fail(`line ${index + 1} failed: ${e.message || e}`); });
       return;
     }
     const [[x1, y1], [x2, y2]] = [action.from, action.to];
@@ -569,7 +641,7 @@ export class Session {
     rows.push(row(x2, y2, false));
     this.player.endRule = 'release';
     this.log(`line ${this.index + 1}: a drag by pixels, run without the model`);
-    this.take({ rows, index: this.index, done: null }, this.lastFrame + 1);
+    this.take({ rows, turn: this.turn, done: null }, this.lastFrame + 1);
   }
 
   get current() { return this.instructions[this.index]; }
@@ -581,18 +653,27 @@ export class Session {
   // The current instruction ended: the run ends with the last one (or when the model reports the
   // task impossible); otherwise the next one starts on the same stream.
   finish(reason) {
-    if (this.smooth) {
-      // the rows after this one do not play: the mouse stops here
-      const p = this.planned.get(this.ticking), at = p?.at ?? Date.now();
-      for (const f of this.planned.keys()) if (f > this.ticking) this.planned.delete(f);
-      this.rests = this.rests.filter(r => r.from <= at);
-      this.rests.push({ from: at + GLIDE_PIN_MS + LAND_MS, to: Infinity });
-      this.post({ to: 'background', type: 'path', cut: at });
-    }
+    this.halt(this.planned.get(this.ticking)?.at ?? Date.now()); // the rows after this one do not play
     // Smooth motion posts the release at the waypoint. Queue it before
     // starting another line, including clicks followed immediately by typing.
     if (this.timers.size) { this.closing = reason; return; }
     this.advance(reason);
+  }
+
+  // Smooth motion: the mouse stops at the time `at`.
+  halt(at) {
+    if (!this.smooth) return;
+    for (const f of this.planned.keys()) if (f > this.ticking) this.planned.delete(f);
+    this.rests = this.rests.filter(r => r.from <= at);
+    this.rests.push({ from: at + GLIDE_PIN_MS + LAND_MS, to: Infinity });
+    this.post({ to: 'background', type: 'path', cut: at });
+  }
+  // A line that did not end by itself can leave a button down.
+  letGo() {
+    if (!this.held.left && !this.held.right) return;
+    this.player.policy.reset();
+    this.held = { left: false, right: false };
+    this.post({ to: 'background', type: 'mouse', command: { x: this.pointer[0], y: this.pointer[1], left: false, right: false, scrollTicks: 0, glide: this.smooth } });
   }
 
   advance(reason) {
@@ -605,6 +686,7 @@ export class Session {
   }
 
   begin() {
+    this.turn++;
     // A previous click can bias a new instruction toward the same spot.
     // Start its visual history at the current pointer, keeping the live stream.
     this.history = new History();
@@ -612,7 +694,9 @@ export class Session {
     this.player.next(this.current.endRule);
     this.since = performance.now();
     this.announce();
-    this.script();
+    const kind = scriptLine(this.current.text)?.kind ?? 'model';
+    if (this.next && /model|drag/.test(kind)) this.renew().catch(e => this.end(`failed: the view changed its size. ${e.message || e}`));
+    else this.script();
   }
 
   // Open session: perform one line on the stream. target: see background.js. Resolves to { reason,
@@ -636,21 +720,11 @@ export class Session {
     this.resting = true; this.job = null;
     this.results.length = 0; this.waiting = null; this.ending = null; this.endingFrame = null;
     this.player.next();
-    // a line that ran out of time can leave a button down
-    if (this.held.left || this.held.right) {
-      this.player.policy.reset();
-      this.held = { left: false, right: false };
-      this.post({ to: 'background', type: 'mouse', command: { x: this.pointer[0], y: this.pointer[1], left: false, right: false, scrollTicks: 0, glide: this.smooth } });
-    }
+    this.letGo();
     job.resolve({ reason, press: job.press });
   }
 
   capture(frame) {
-    const f = this.source.latest;
-    const fw = f?.displayWidth ?? f?.width, fh = f?.displayHeight ?? f?.height;
-    if (f && Math.abs(fw / fh - this.width / this.height) > 0.02 * (this.width / this.height)) {
-      throw new Error(`the captured view changed to ${fw}x${fh} (the run started at ${this.width}x${this.height})`);
-    }
     const shot = { slot: this.slot, seq: this.seq++, frame, paint: 0, clean: false };
     this.slot = (this.slot + 1) % RING;
     this.draw(shot);
@@ -704,7 +778,7 @@ export class Session {
   }
 
   request() {
-    if (this.scripted || this.resting) return; // the line plays its own rows
+    if (this.scripted) return; // the line plays its own rows
     // after a switch of instruction the step for the one before may still run: the model's buffers
     // take one step at a time, so the request goes out at a later frame
     if (this.inflight) { this.player.requestDropped(); return; }
@@ -761,7 +835,7 @@ export class Session {
     }
     const t0 = performance.now();
     this.meter.begin(t0);
-    const index = this.index;
+    const { turn } = this;
     // If Fast keeps predicting an idle pointer, use the larger image for
     // the rest of the run. Never turn an idle prediction into a forced click.
     const profile = this.fast && this.idleSteps < STALL_STEPS ? PROFILES.fast : PROFILES.full;
@@ -784,12 +858,12 @@ export class Session {
     const infer = async () => {
       const out = await plan.run([copy]);
       const read = readStep(out, step.readout);
-      if (checkRepeat && profile === PROFILES.full && this.running && this.index === index) {
+      if (checkRepeat && profile === PROFILES.full && this.running && this.turn === turn) {
         const adjusted = await this.refineRepeat(entry, args, read);
         return { read: adjusted, out, refined: adjusted !== read };
       }
       if (profile !== PROFILES.fast || !needsClickCheck(read, step.readout.leftHeld) ||
-          !this.running || this.index !== index) return { read, out };
+          !this.running || this.turn !== turn) return { read, out };
 
       // Inspect a distant candidate before moving. Keep the actual mouse history
       // and the same two textures. The second pass can only confirm the gesture.
@@ -812,7 +886,7 @@ export class Session {
       const idle = !left && !right && read.gesture === StepGesture.UP && read.done === null &&
         Math.hypot((read.pointer[0] - x) * this.width, (read.pointer[1] - y) * this.height) < STALL_PX;
       let owed = false;
-      if (this.opts.target && index === this.index && !this.resting) {
+      if (this.opts.target && turn === this.turn && !this.resting) {
         this.owedSteps = idle ? this.owedSteps + 1 : 0;
         if (this.owedSteps >= OWED_STEPS) {
           this.owedSteps = 0;
@@ -821,13 +895,13 @@ export class Session {
           this.log('The pointer stalled, but the control is known: the extension clicks it.');
         }
       }
-      if (index === this.index && profile === PROFILES.fast && this.current.endRule === 'release') {
+      if (turn === this.turn && profile === PROFILES.fast && this.current.endRule === 'release') {
         this.idleSteps = idle ? this.idleSteps + 1 : 0;
         if (this.idleSteps === STALL_STEPS) this.log('The pointer stalled. Using Full detail for the rest of this run.');
       }
       this.steps++; this.stepTimes.push(ms);
-      if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
-      else this.results.push({ ...read, index });
+      if (this.smooth) { if (!this.closing) this.take({ ...read, turn }, this.lastFrame + 1); }
+      else this.results.push({ ...read, turn });
       this.toPanel('step', {
         n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, decoderHit: out.decoderHit, promptHit: out.promptHit, refined, probeHit, aimedPx, owed,
         ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
@@ -881,6 +955,6 @@ export class Session {
     this.log(`ended: ${reason}; ${JSON.stringify(summary)}`);
     this.toPanel('summary', summary);
     globalThis.lastSummary = summary;
-    this.post({ to: 'background', type: 'ended', reason });
+    this.post({ to: 'background', type: 'ended', runId: this.opts.runId, reason });
   }
 }

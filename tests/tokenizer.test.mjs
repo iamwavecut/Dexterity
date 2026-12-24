@@ -2,9 +2,10 @@
 // Needs .cache/web/tokenizer.json from tools/export_tokenizer.py. Run: node tests/tokenizer.test.mjs
 import { readFileSync } from 'node:fs';
 import { Tokenizer } from '../runtime/src/tokenizer.js';
+import { need } from './files.mjs';
 
 const root = new URL('..', import.meta.url);
-const tok = new Tokenizer(JSON.parse(readFileSync(new URL('.cache/web/tokenizer.json', root))));
+const tok = new Tokenizer(JSON.parse(readFileSync(need('.cache/web/tokenizer.json')[0])));
 const vectors = JSON.parse(readFileSync(new URL('tests/vectors/tokenizer.json', root)));
 let failed = 0;
 for (const { text, ids } of vectors) {

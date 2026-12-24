@@ -3,9 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { Tokenizer } from '../runtime/src/tokenizer.js';
 import { buildLayout, foveaBox, rowTimestamps } from '../runtime/src/layout.js';
+import { need } from './files.mjs';
 
 const root = new URL('..', import.meta.url);
-const tok = new Tokenizer(JSON.parse(readFileSync(new URL('.cache/web/tokenizer.json', root))));
+const tok = new Tokenizer(JSON.parse(readFileSync(need('.cache/web/tokenizer.json')[0])));
 const vectors = JSON.parse(readFileSync(new URL('tests/vectors/layout.json', root)));
 const VS = 248053, VE = 248054;
 let failed = 0;

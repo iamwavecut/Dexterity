@@ -21,6 +21,7 @@
 // example bench/keys-test.html); when the page has window.__report(), its answer goes to the result.
 // Env: CFT=browser binary, EXTRA_FLAGS='--flag --flag'.
 import { chromium } from 'playwright-core';
+import { chromeForTesting } from '../tools/chromium.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,19 +83,6 @@ const server = http.createServer((req, res) => {
 }).listen(0);
 const base = `http://localhost:${server.address().port}`;
 
-// Branded Chrome ignores --load-extension; use Chrome for Testing (CFT=path, else the newest one in
-// the Playwright cache).
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(process.env.HOME, process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  for (const dir of fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1])) {
-    const mac = path.join(cache, dir, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    const candidates = [mac, mac.replace('-arm64', '-x64'), path.join(cache, dir, 'chrome-linux/chrome'), path.join(cache, dir, 'chrome-linux64/chrome'), path.join(cache, dir, 'chrome-win/chrome.exe')];
-    const found = candidates.find(f => fs.existsSync(f));
-    if (found) return found;
-  }
-  return undefined;
-}
 // A persistent profile keeps the service worker script of an earlier build and runs it even after
 // --load-extension of new files (the extension pages load from disk, the worker does not): its
 // store goes before each launch. The weights in OPFS stay.
