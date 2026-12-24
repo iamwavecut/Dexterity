@@ -91,6 +91,8 @@ async function open({ video = true } = {}) {
     goal: (goal, more = {}) => t.start({ goal, instruction: goal, ...more }),
     stop: () => panel.evaluate(() => { chrome.runtime.sendMessage({ to: 'background', type: 'stop' }); }),
     running: () => worker.evaluate(() => !!dexterity.run),
+    // a question takes no answer before the browser has reported it as visible, on a slow machine after seconds
+    async answer(key) { while (await worker.evaluate(() => dexterity.run?.asking)) { await page.keyboard.press(key); await sleep(400); } },
     async ended(ms = 15000) { const t0 = performance.now(); while (await t.running()) { if (performance.now() - t0 > ms) throw new Error(`still running after ${ms} ms`); await sleep(25); } return Math.round(performance.now() - t0); },
     async reason() { await t.until(() => events.some(e => e.type === 'ended')); return panel.evaluate(() => events.filter(e => e.type === 'ended').at(-1).reason); },
     until: (f, arg) => panel.waitForFunction(f, arg, { timeout: 10000 }),
@@ -179,7 +181,7 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     const panel = await t.reopen(5000);
     assert.deepEqual(await panel.evaluate(async () => { const s = await chrome.runtime.sendMessage({ to: 'background', type: 'state' }); return [s.running, s.goal, s.shown.at(-1).type]; }), [true, 'unsure press One', 'question']);
     assert.equal(await t.worker.evaluate(() => chrome.action.getBadgeText({})), '?');
-    await t.page.keyboard.press('1');
+    await t.answer('1');
     await t.ended();
     assert.deepEqual(await t.hits(), ['One']);
     assert.equal((await t.history())[0].reason, 'goal reached');
@@ -256,7 +258,7 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
       await t.until(() => events.some(e => e.type === 'question'));
       await t.resize(900);
       await sleep(500);
-      await t.page.keyboard.press('1');
+      await t.answer('1');
       await t.ended(20000);
       assert.deepEqual([await t.reason(), (await t.hits()).slice(3)], ['goal reached', ['One', 'Two']]);
       const capture = await t.panel.evaluate(() => events.filter(e => e.type === 'log' && /screencast/.test(e.text)).length);
@@ -465,7 +467,7 @@ describe('the panel', { concurrency: Number(process.env.JOBS || 4) }, () => {
     await panel.bringToFront();
     await panel.click('#show-tab');
     await t.page.waitForFunction(() => document.visibilityState === 'visible');
-    await t.page.keyboard.press('1');
+    await t.answer('1');
     await t.ended();
     await panel.waitForFunction(() => document.getElementById('task-state').textContent === 'Goal reached.');
     assert.deepEqual(await panel.locator('#plan li').allInnerTexts(), ['Click “One”', 'Click “Two”']);
