@@ -100,6 +100,20 @@ test('Firefox opens the sidebar and cannot start the Chromium CDP controller', a
   }
 });
 
+test('the click on the icon opens the side panel itself, or the tab gives no video', async t => {
+  const calls = [], listeners = {}, event = name => ({ addListener(f) { listeners[name] = f; } });
+  globalThis.chrome = {
+    runtime: { onStartup: event('startup'), onInstalled: event('installed'), onMessage: event('message'), getURL: path => `chrome-extension://id/${path}` },
+    storage: { onChanged: event('storage') },
+    action: { onClicked: event('click') },
+    sidePanel: { setPanelBehavior: async o => { calls.push(o); }, open: async o => { calls.push(o); } },
+  };
+  t.after(() => { delete globalThis.chrome; delete globalThis.dexterity; });
+  await import('../extension/background.js?chromium');
+  listeners.installed(); listeners.click({ id: 3, windowId: 7 });
+  assert.deepEqual(calls, [{ openPanelOnActionClick: false }, { windowId: 7 }]);
+});
+
 test('smooth motion queues the mouse release before the next line starts typing', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dexterity-session-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

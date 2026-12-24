@@ -52,6 +52,8 @@ const FIELD_FIRST = re(`^${TYPE}\\s+${IN}\\s+(?:(?:the|поле|строку|о�
 const CALLED = /\s(?:called|named|titled|with the (?:name|title)|под названием|с названием|с именем)\s+(.+)$/iu;
 const LOGIN = /(?:(?:sign|log)[ -]?in\s+as|вой(?:ди(?:те)?|ти)\s+(?:как|под(?:\s+(?:именем|логином))?)|^(?:login|user ?name|логин)(?:\s+is|\s*[:=-])?)\s+(?!(?:and|or|и|или)\s)(\S+)/iu;
 const NEW = /^(?:create|add|make|создай|добавь|сделай)(?:те)?\s+(?:(?:an?|the|new|новую|новый|новое)\s+)*(?:task|to-?do|note|folder|list|file|event|reminder|задачу|дело|заметку|папку|список|файл|событие|напоминание)\s+(.+)$/iu;
+// "the status of order 204815", "по слову Safari": a long number or a word that the goal calls so
+const NAMED = /(?<!\p{L})(?:(?:order|number|zip(?:\s+code)?|postcode|заказ\p{L}*|номер\p{L}*|числ\p{L}*|индекс\p{L}*|артикул\p{L}*)\s+(?:(?:number|номер)\s+)?[№#]?|[№#])\s?(\d[\d-]{2,})(?![\p{L}\d.,]*\d)|(?<!\p{L})(?:(?:by|for|with|containing)\s+the\s+(?:word|term)|по\s+слову|со\s+словом)\s+([\p{L}\d-]{2,})/iu;
 const VALUE = /^[\d$€£₽]|^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i; // a number or a date is typed, "dark" is chosen
 const SITE = /^(?:(?:on|in|в|на)\s+)?(?:the|this|my|our|\S+\.\w+|google|youtube|wikipedia|github|amazon|reddit|(?:этом )?сайте|поиске|гугле|яндексе|википедии|интернете|ютубе)(?!\p{L})/iu;
 // "Search Hacker News for Rust", but "search cats for sale"
@@ -74,7 +76,8 @@ function textsIn(whole) {
     : to && (named || /^(?:rename|переименуй)/i.test(to[1]) || VALUE.test(to[3])) ? to[3] : CALLED.exec(plain)?.[1] ?? LOGIN.exec(plain)?.[1] ?? (/^\p{Lu}/u.test(made ?? '') ? made : '')));
   const text = back(raw).trim().replace(/[.!?]+$/, '');
   // "write a review", "enter my name", "write to Ana": no text
-  return !text || (!FIND.test(plain) && /^(?:my|your|the|an?|to|мо[йяёе]|мою|сво[йяёе]|свою)\s/i.test(text)) ? [] : [text];
+  if (!text) { const m = NAMED.exec(plain); return m ? [m[1] ?? m[2]] : []; }
+  return !FIND.test(plain) && /^(?:my|your|the|an?|to|мо[йяёе]|мою|сво[йяёе]|свою)\s/i.test(text) ? [] : [text];
 }
 export const textsOf = goal => [...new Set(splitGoal(goal).flatMap(textsIn))];
 

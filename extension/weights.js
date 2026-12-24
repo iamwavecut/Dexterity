@@ -139,13 +139,14 @@ export async function download(url, { onProgress = () => {}, signal, retryMs = R
       for (const reader = res.body.getReader(); ;) {
         const { value, done: end } = await reader.read();
         if (end) break;
-        file.write(value, { at: done });
+        // Chromium does not throw on a full disk, it returns another number
+        if (file.write(value, { at: done }) !== value.byteLength) throw new Error('the disk is full. What came so far is kept.');
         done += value.byteLength;
         if (done - flushed >= FLUSH_BYTES) { file.flush(); flushed = done; }
         const now = performance.now();
         if (now - shown >= PROGRESS_MS || done === total) { shown = now; onProgress(done, total, (done - start) / Math.max(0.001, (now - t0) / 1000)); }
       }
-    } finally { file.flush(); file.close(); } // what came is kept, for the next try
+    } finally { try { file.flush(); } catch { /* the disk is full */ } file.close(); } // what came is kept, for the next try
   }
 
   for (let tries = 0, before = -1; ;) {

@@ -229,6 +229,7 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 #show-tab { margin: -4px 0 10px; }
 
 /* history */
+.run-goal, .run-lines li, #plan li, .error, .task-state, .confirm span { overflow-wrap: anywhere; }
 .run-goal { margin: 0 0 4px; }
 .runs { list-style: none; margin: 0 0 10px; padding: 0; }
 .runs > li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }

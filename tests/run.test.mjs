@@ -31,6 +31,7 @@ const FILES = { '/dexter.bin': weights({}), '/planner.bin': weights({ kind: 'dec
 const gates = new Map(), hold = name => { let go; gates.set(name, new Promise(r => { go = r; })); return go; };
 const server = http.createServer(async (req, res) => {
   if (req.url === '/never.js') return;
+  if (req.url === '/empty') { res.writeHead(204); res.end(); return; }
   const name = req.url.replace('slow-', ''), file = FILES[name];
   if (file) {
     const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0);
@@ -137,6 +138,14 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     assert.equal(await t.reason(), 'stopped by the user');
   });
 
+  run('a click that a message of the page holds back still comes before the run ends', async t => {
+    t.page.on('dialog', d => { setTimeout(() => d.accept(), 3000); });
+    await t.lines(['Click the "Ask" button', 'Click the "One" button']);
+    await t.ended();
+    assert.match(await t.reason(), /^clicked/);
+    assert.deepEqual(await t.page.evaluate(() => hits), ['Ask', 'One']);
+  });
+
   run('Stop ends a long text at once', async t => {
     await t.page.click('textarea');
     await t.lines([`Type "${'x'.repeat(300)}"`]);
@@ -210,6 +219,13 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     await t.goal(`Go to ${base}/form`);
     await t.ended();
     assert.deepEqual([await t.reason(), t.page.url()], ['goal reached', `${base}/form`]);
+  });
+
+  run('a goal does not go on when its address does not open', async t => {
+    const open = async address => { await t.goal(`Open ${address} and press One`); await t.ended(); return t.reason(); };
+    assert.match(await open(`${base}/empty`), /the address did not open/);
+    assert.deepEqual(await t.hits(), []);
+    assert.match(await open('http://localhost:9/'), /the address did not open/);
   });
 
   run('a goal ends when its click opens another tab', async t => {

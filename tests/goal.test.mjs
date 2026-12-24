@@ -63,6 +63,13 @@ test('the text to type comes from quotes, addresses, or the words after a search
   ['Open the newest stories and go to the next page'],
   ['Write a review'],
   ['Write to Ana'],
+  ['Check the status of order 204815', '204815'],
+  ['Проверь статус заказа № 204815', '204815'],
+  ['Переведи число 2026 в шестнадцатеричную систему', '2026'],
+  ['Отфильтруй таблицу по слову Safari', 'Safari'],
+  ['Filter the table by the word error', 'error'],
+  ['Show the word of the day'],
+  ['Open order 3 of the list'],
 ], textsOf));
 
 test('a search field may get a piece of the phrase', () => table([

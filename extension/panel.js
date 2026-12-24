@@ -54,6 +54,8 @@ const READABLE = [
   [/quota/i, 'There is not enough storage.'],
   [/^the page changed/, 'The page changed, and Firefox gives access to one page at a time. Click the Dexterity toolbar button, then start the lines that are left.'],
   [/^the page did not respond/, 'The page did not respond. If it shows a message, answer it, then start again.'],
+  [/the address did not open/, 'The address did not open. Check it, or open the page yourself.'],
+  [/^failed: the page did not take the input/, 'The page did not take the last click or key. Check the page, then start again.'],
 ];
 function readable(reason) {
   const text = READABLE.find(([test]) => test.test(reason))?.[1] ?? String(reason).replace(/^((start|step) )?failed: /, '');
@@ -227,6 +229,7 @@ let dancing = 0; // the dances while a model downloads
 function check(li, state, text) { $(li).dataset.state = state; $(li).textContent = text; }
 const wanted = () => ($('ob-what').querySelector(':checked').value === 'goal' ? [MODEL, PLANNER] : [MODEL]);
 const size = models => models.reduce((n, m) => n + m.bytes, 0);
+const missing = async models => { const have = await Promise.all(models.map(m => stored(m))); return models.filter((m, i) => !have[i]); };
 let device = null; // of checkDevice()
 async function showOnboarding() {
   $('onboarding').hidden = false; $('app').hidden = true;
@@ -234,12 +237,14 @@ async function showOnboarding() {
   $('hd-mascot-btn').hidden = $('model-link').hidden = true;
   if (!mascots.ob) addMascot('ob', $('ob-mouse'), 7.4, 66, 106, base);
   if (!jobs.size) { mood('wait'); react('hello', HELLO_MS); }
+  const { what } = await api.storage.local.get('what');
+  if (what) $('ob-what').querySelector(`[value=${what}]`).checked = true;
   await checkMachine();
 }
 async function checkMachine() {
   device = await checkDevice();
   if (device.ok) check('ob-gpu', 'ok', `WebGPU: ${device.adapter}`); else check('ob-gpu', 'bad', device.why);
-  const disk = await checkStorage(), models = wanted(), parts = await Promise.all(models.map(partial)), part = parts.reduce((a, b) => a + b, 0);
+  const disk = await checkStorage(), models = await missing(wanted()), parts = await Promise.all(models.map(partial)), part = parts.reduce((a, b) => a + b, 0);
   const free = disk.quota - disk.usage, room = !disk.quota || free >= size(models) - part;
   if (!room) check('ob-disk', 'bad', `Not enough storage: ${mb(free)} free, ${mb(size(models) - part)} needed.`);
   else check('ob-disk', 'ok', part ? `Storage: ready, ${mb(part)} is already here.` : 'Storage: ready.');
@@ -248,12 +253,13 @@ async function checkMachine() {
   $('ob-again').hidden = device.ok && room;
   if (!device.ok || !room) mood('facepalm');
 }
-$('ob-what').onchange = $('ob-again').onclick = checkMachine;
+$('ob-again').onclick = checkMachine;
+$('ob-what').onchange = e => { api.storage.local.set({ what: e.target.value }); checkMachine(); };
 $('ob-download').onclick = async () => {
   const models = wanted();
   // the planner comes second; until it is here, the Run tab shows its progress
   settings = await saveSettings({ mode: models.length > 1 ? 'goal' : null });
-  for (const model of models) await getFile(model);
+  for (const model of await missing(models)) await getFile(model);
 };
 function showApp() { $('onboarding').hidden = true; $('app').hidden = false; $('hd-mascot-btn').hidden = $('model-link').hidden = false; }
 function danceWhileDownloading() {
@@ -324,6 +330,8 @@ async function getFile(model, url = model.url) {
   const { store } = model;
   if (jobs.has(store)) return;
   errorOf(store, '');
+  if (!URL.canParse(url)) { errorOf(store, 'This is not a web address. It starts with https://.'); return; }
+  await navigator.storage.persist?.().catch(() => {}); // workers have no persist()
   const disk = await checkStorage(), need = url === model.url ? model.bytes - await partial(model) : 0;
   if (disk.quota && disk.quota - disk.usage < need) { errorOf(store, `Not enough storage: ${mb(disk.quota - disk.usage)} free, ${mb(need)} needed.`); return; }
   try { await downloads.start(store, url, url === model.url); } catch (e) { errorOf(store, readable(e.message || e)); }
@@ -332,6 +340,7 @@ async function copy(model, file) {
   const { store } = model, stop = new AbortController();
   if (jobs.has(store)) return;
   copies.set(store, stop);
+  await navigator.storage.persist?.().catch(() => {});
   const show = state => onWeights({ store, ...state });
   show({ state: 'download', done: 0, total: file.size });
   try {
@@ -375,7 +384,7 @@ function updateControls() {
   danceWhileDownloading();
   $('model-link').classList.toggle('ready', loaded);
   $('load').hidden = loaded;
-  $('unload').hidden = !loaded;
+  $('unload').hidden = !loaded && !plannerInfo; // new weights free only the model that they replace
   $('unload').disabled = locked;
   $('load').disabled = locked || !hasWeights || device?.ok === false;
   $('delete').disabled = locked || !hasWeights || jobs.size > 0;
@@ -388,7 +397,8 @@ function updateControls() {
   $('start').disabled = !running && (changingModel || waits);
   $('start-why').textContent = jobs.has(PLANNER.store) ? 'Goals work when the planner is here. Commands work now.' : '';
   $('start-why').hidden = running || !waits || !$('start-why').textContent;
-  $('goal-new').hidden = sidebar || hasPlanner || jobs.has(PLANNER.store);
+  for (const b of $$('.run-foot button')) b.disabled = running;
+  $('goal-new').hidden = running || sidebar || hasPlanner || jobs.has(PLANNER.store);
   for (const r of $$('#modes input')) r.disabled = running;
   if (locked) $('planner-confirm').hidden = $('delete-confirm').hidden = true;
   $('model-note').textContent = running ? 'Stop the run to manage the model.'
@@ -691,7 +701,7 @@ async function renderHistory() {
     const info = document.createElement('span'); info.className = 'muted';
     info.textContent = [r.steps > 0 && `${r.steps} steps`, r.seconds != null && `${r.seconds} s`, !ok && r.reason && readable(r.reason.replace(/^goal not reached: /, ''))].filter(Boolean).join(' · ');
     foot.append(info);
-    const button = (text, use) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = use; foot.append(b); };
+    const button = (text, use) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = running; b.onclick = use; foot.append(b); };
     if (r.goal && !sidebar) button('Use this goal', async () => { showTab('run'); await setMode('goal'); $('goal').value = r.goal; keepGoal(); $('goal').focus(); });
     // the lines of a goal can lack steps that no line can do
     if (r.lines.length && !r.partial) button('Use these lines', async () => { showTab('run'); if (goalMode()) await setMode('lines'); insert(r.lines.join('\n'), 0, box.value.length); $('scenario').value = ''; });
@@ -734,7 +744,7 @@ function onPanelMessage(msg, again = false) {
       plannerInfo = { ms: msg.ms, gpuMB: msg.gpuMB };
       engineIdle();
       log(`planner loaded in ${msg.ms} ms, GPU ${msg.gpuMB} MB`);
-      renderPerformance();
+      renderPerformance(); updateControls();
       break;
     case 'looking': taskState('Looking at the page…'); break;
     case 'action':
@@ -745,7 +755,7 @@ function onPanelMessage(msg, again = false) {
     case 'answer': taskState('Working…'); mood('think'); break;
     case 'dialog': taskState(msg.open ? 'The page shows a message. Answer it in the tab.' : goalRun ? 'Working…' : '', msg.open); break;
     case 'unloaded':
-      if (msg.model === 'planner') { plannerInfo = null; renderPerformance(); } else setLoaded(false);
+      if (msg.model === 'planner') { plannerInfo = null; renderPerformance(); updateControls(); } else setLoaded(false);
       break;
     case 'step':
       $('activity').hidden = false;

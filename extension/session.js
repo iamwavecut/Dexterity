@@ -494,11 +494,12 @@ export class Session {
   // The view of the tab has another size: the side panel closed or opened, the window, the zoom. The
   // capture belongs to the old one, and a click would go to a wrong place. The line that runs starts
   // again on a new capture; in an open session its caller measures the control anew. A line without the
-  // model does not see the view, so only the next line starts that way.
+  // model does not see the view, and a press that has begun must not come twice: there only the next line
+  // starts that way.
   resized(width, height) {
     if (this.endedReason) return;
     this.next = width === this.width && height === this.height && !this.renewing ? null : { width, height, at: performance.now() };
-    if (!this.next || !this.running || this.renewing || this.resting || this.closing || (this.scripted && !this.dragging)) return;
+    if (!this.next || !this.running || this.renewing || this.resting || this.closing || this.scripted || this.held.left || this.held.right) return;
     this.log(`the view is ${width}x${height} now`);
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
@@ -630,7 +631,7 @@ export class Session {
   // answers; the frames go on meanwhile, so the model's history holds what the page did.
   script() {
     const action = scriptLine(this.current.text);
-    this.scripted = !!action; this.dragging = action?.kind === 'drag';
+    this.scripted = !!action;
     if (!action) return;
     if (action.kind === 'wait' || action.kind === 'dance') {
       const { index, turn } = this;

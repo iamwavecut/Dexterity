@@ -1,9 +1,9 @@
 // The Chromium offscreen document owns the engine, the planner, the active session and the downloads.
 import { Session } from './session.js';
-import { Downloads } from './downloads.js';
+import { ACTIVE, Downloads } from './downloads.js';
 import { createEngine, createPlanner } from './engine.js';
 import { STOPPED, runGoal } from './task.js';
-import { MODEL, watchDevice } from './weights.js';
+import { MODEL, PLANNER, stored, watchDevice } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const post = msg => api.runtime.sendMessage(msg).catch(() => {});
 const toPanel = (type, data = {}) => post({ to: 'panel', type, ...data });
@@ -43,6 +43,8 @@ const stale = new Set();
 const downloads = new Downloads(state => {
   toPanel('weights', state);
   if (state.state === 'done') { stale.add(state.store === MODEL.store ? 'engine' : 'planner'); refresh(); }
+  // a first start without its model: the planner alone is of no use
+  else if (state.store === MODEL.store && !ACTIVE.test(state.state)) stored().then(w => { if (!w) downloads.stop(PLANNER.store); });
 });
 function refresh() { if (!session) { stale.forEach(unload); stale.clear(); } }
 

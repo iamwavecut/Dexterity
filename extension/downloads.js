@@ -5,10 +5,11 @@
 // `store` is the name of the file (weights.js).
 export const ACTIVE = /^(wait|download|check)$/;
 export class Downloads {
-  constructor(emit) { this.emit = emit; this.jobs = new Map(); }
-  get state() { return [...this.jobs.values()].map(job => job.last); }
+  constructor(emit) { this.emit = emit; this.jobs = new Map(); this.failed = new Map(); }
+  get state() { return [...this.failed.values(), ...[...this.jobs.values()].map(job => job.last)]; } // also a failure that no panel saw
   start(store, url, strict) {
     if (this.jobs.has(store)) return;
+    this.failed.delete(store);
     this.jobs.set(store, { url, strict, worker: null, last: null });
     this.tell(store, { state: 'wait' });
     this.next();
@@ -29,6 +30,7 @@ export class Downloads {
     job.last = { store, ...data };
     const over = !ACTIVE.test(data.state);
     if (over) { job.worker?.terminate(); this.jobs.delete(store); }
+    if (data.state === 'failed') this.failed.set(store, job.last);
     this.emit(job.last);
     if (over) this.next();
   }

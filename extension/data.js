@@ -39,7 +39,7 @@ export async function saveSettings(patch) {
   return settings;
 }
 // whether sync is on is a choice of this browser, not of the account
-const syncedSettings = s => { const { sync: _, ...rest } = s; return rest; };
+const syncedSettings = s => { const { sync: _, mode: __, ...rest } = s; return rest; }; // nor the mode: the planner can be missing elsewhere
 
 export async function loadScenarios() { return (await local.get('scenarios')).scenarios || []; }
 
@@ -93,7 +93,7 @@ export async function pull() {
   if (!settings.sync) return;
   const all = await sync.get(null).catch(() => ({}));
   const writes = {};
-  if (all.settings && (all.settings.updatedAt || 0) > (settings.updatedAt || 0)) writes.settings = { ...settings, ...all.settings, sync: true };
+  if (all.settings && (all.settings.updatedAt || 0) > (settings.updatedAt || 0)) writes.settings = { ...settings, ...all.settings, sync: true, mode: settings.mode };
   const remoteLists = Object.entries(all).filter(([k]) => k.startsWith('list:')).map(([, v]) => v);
   if (remoteLists.length) {
     const byName = new Map((await loadScenarios()).map(s => [s.name, s]));

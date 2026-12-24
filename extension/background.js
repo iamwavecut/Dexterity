@@ -30,9 +30,12 @@ const TINT = { color: [232, 80, 143], stops: [[0, 0.38], [6, 0.24], [14, 0.1], [
 // ending (the promise of its cleanup) }
 let run = null;
 
+// The click on the icon has to come here: a panel that the browser opens by itself gives no activeTab, and
+// without that there is no tab video.
 if (api.sidePanel?.setPanelBehavior) {
-  api.runtime.onInstalled.addListener(() => api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
-  api.runtime.onStartup.addListener(() => api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
+  const own = () => api.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  api.runtime.onInstalled.addListener(own); api.runtime.onStartup.addListener(own);
+  api.action.onClicked.addListener(tab => { api.sidePanel.open({ windowId: tab.windowId }).catch(() => {}); });
 } else if (api.sidebarAction) {
   api.action.onClicked.addListener(() => { api.sidebarAction.open(); });
 }
@@ -218,7 +221,11 @@ async function openCapture(r, width, height, capture = r.capture) {
 
 // The address that a goal starts with. The tab goes there before anything else.
 const OPEN_MS = 15000;
+// Open the address that a goal starts with. A server that is not there, an answer without a page, a download or
+// "Leave site?" can leave the tab on its old page or on an error page: there the goal must not go on.
 async function openAddress(r, url) {
+  const ask = (func, ...args) => within(api.scripting.executeScript({ target: { tabId: r.tabId }, injectImmediately: true, func, args }).then(([answer]) => answer.result), 3000);
+  await ask(() => { globalThis.dexterityLeft = true; return 1; });
   await api.tabs.update(r.tabId, { url });
   const t0 = performance.now();
   await pause(300);
@@ -227,6 +234,7 @@ async function openAddress(r, url) {
     if (tab.status === 'complete' && !tab.pendingUrl) break;
     await pause(100);
   }
+  if (!r.ending && await ask(url => !globalThis.dexterityLeft || location.href === url, new URL(url).href) !== true) throw new Error('the address did not open');
 }
 
 // ---------- A run ----------
@@ -287,6 +295,9 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     if (lock) { await go(cdp(r, 'Input.setIgnoreInputEvents', { ignore: true })); r.lock = true; }
     // Page events tell of a new document (see reshow), a dialog, another size, a new tab
     await go(cdp(r, 'Page.enable'));
+    // Chrome holds back the pointer and the wheel of a tab that nobody sees, and paints no frames of it. This
+    // keeps the page as if it were in front, until the debugger detaches.
+    await go(cdp(r, 'Emulation.setFocusEmulationEnabled', { enabled: true }));
     const [width, height, dpr] = await go(steadySize(r));
     r.size = [width, height];
     const overlay = cursor !== 'hidden' || lock;
@@ -350,6 +361,17 @@ async function setLock(r, on) {
 function cleanup(reason, r = run) {
   if (r && run === r) return r.ending ??= finish(r, reason);
 }
+// Whether the page has taken all input of a run that ended well: a busy page is late. A message of the page
+// holds the last click back until the person answers it. Stop ends this wait.
+const TAKEN_MS = 5000;
+async function taken(r) {
+  let empty = false;
+  r.queue.then(() => { empty = true; });
+  for (let from = performance.now(); !empty && !r.ending; await pause(25)) {
+    if (r.dialog) from = performance.now(); else if (performance.now() - from > TAKEN_MS) return false;
+  }
+  return true;
+}
 async function finish(r, reason) {
   const { tabId, record, cursor } = r, message = msg => api.tabs.sendMessage(tabId, { type: 'dexter-cursor', ...msg }).catch(() => {});
   blinkIcon(false);
@@ -411,6 +433,7 @@ async function forwardFrame(r, params) {
 if (api.debugger?.onEvent) api.debugger.onEvent.addListener((source, method, params) => {
   const r = run;
   if (!r || r.ending || source.tabId !== r.tabId) return;
+  if (method === 'Page.javascriptDialogOpening') r.dialog = true; else if (method === 'Page.javascriptDialogClosed') r.dialog = false;
   if (method === 'Page.screencastFrame' && r.casting) {
     api.debugger.sendCommand(source, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
     forwardFrame(r, params);
@@ -419,6 +442,7 @@ if (api.debugger?.onEvent) api.debugger.onEvent.addListener((source, method, par
     if (params.type === 'BackForwardCacheRestore') reshow(); // the old document, no DOMContentLoaded
   } else if (method === 'Page.domContentEventFired') reshow();
   else if (method === 'Page.frameResized') resized(r);
+  else if (method === 'Inspector.targetCrashed') stop(r, 'the page crashed');
   // confirm(), alert() or "Leave site?" holds the page and the run: only the person answers it
   else if (method === 'Page.javascriptDialogOpening') tellPanel({ to: 'panel', type: 'dialog', open: true });
   else if (method === 'Page.javascriptDialogClosed') tellPanel({ to: 'panel', type: 'dialog', open: false });
@@ -490,7 +514,11 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === 'path' && r) { if (r.cursor === 'dexter') api.tabs.sendMessage(r.tabId, { type: 'dexter-cursor', path: msg.path, cut: msg.cut }).catch(() => {}); return; }
   if (msg.type === 'theme') { if (r?.cursor === 'dexter') api.tabs.sendMessage(r.tabId, { type: 'dexter-cursor', theme: msg.theme, size: msg.size }).catch(() => {}); return; }
-  if (msg.type === 'ended') { if (r && (!msg.runId || msg.runId === r.record.id)) cleanup(msg.reason, r); return; }
+  if (msg.type === 'ended') {
+    if (!r || (msg.runId && msg.runId !== r.record.id)) return;
+    if (DONE.test(msg.reason)) taken(r).then(ok => cleanup(ok ? msg.reason : 'failed: the page did not take the input', r)); else cleanup(msg.reason, r);
+    return;
+  }
   if (msg.type === 'ensure-offscreen') { ensureOffscreen().then(() => reply({ ok: true }), e => reply({ ok: false, error: String(e) })); return true; }
   if (msg.type === 'state') {
     if (!r) badge(''); // the panel is open: the person sees the end of the run there
