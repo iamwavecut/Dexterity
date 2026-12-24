@@ -92,8 +92,25 @@
   // A field for a search, also when only the box around it says so.
   const TEXT = 'input:not([type=hidden],[type=checkbox],[type=radio],[type=submit],[type=button],[type=image],[type=reset]),textarea';
   const searches = e => e.type === 'search' || raw(e) === 'searchbox' || e.closest('search,[role=search]')?.querySelectorAll(TEXT).length === 1;
+  // The words right before an entry in its line of text: what a note such as "[en]" is about.
+  const NOTE = /^[[(].*[\])]$/;
+  const before = e => {
+    let text = '';
+    for (let n = e; n && text.length < 40;) {
+      if (!n.previousSibling) { n = up(n); if (n && !/^inline/.test(getComputedStyle(n).display)) break; continue; }
+      n = n.previousSibling;
+      if (n.nodeType === Node.TEXT_NODE) text = n.data + text;
+      else if (n.nodeType === Node.ELEMENT_NODE) { if (n.localName === 'br' || !/^inline/.test(getComputedStyle(n).display)) break; text = `${n.innerText ?? ''}${text}`; }
+    }
+    text = clean(text);
+    if (text.length > 40) text = text.slice(-40).replace(/^\S*\s/, '');
+    return /\p{L}/u.test(text) ? text : '';
+  };
+  // The entry of a menu, of tabs or of a list of pages that is open now. Page numbers often say it by a class.
+  const isOpen = (e, name) => e.matches('[aria-current]:not([aria-current=false],[aria-current=date],[aria-current=time]),[aria-selected=true]')
+    || (/^\d{1,4}$/.test(name) && [e, up(e)].some(n => [...n.classList].some(c => /(^|[-_])(active|current|selected)$/i.test(c))));
   // Entries of one list have the same tag and classes, but for their number and state ("odd", "active").
-  const kindOf = e => `${e.tagName} ${[...e.classList].filter(c => !/(^|[-_])(odd|even|first|last|active|selected|current|alt|open|read|unread|visited|\d+)$/i.test(c)).join(' ')}`;
+  const kindOf = e => `${e.tagName} ${[...e.classList].filter(c => !/(^|[-_])(odd|even|first|last|active|selected|current|alt|open|closed|read|unread|visited|checked|done|completed?|finished|resolved|focus(ed)?|hover|\d+)$/i.test(c)).join(' ')}`;
 
   // Elements with the hand cursor that their parents do not have, a name, and no listed control in, around
   // or behind them (the label of a checkbox). Prices often have the hand too.
@@ -170,6 +187,8 @@
         else if (name(e) === name(other) ? inView(e) && !inView(other) : textOf(e) && !textOf(other)) { drop.add(other); first.set(to, e); }
         else if (name(e) === name(other) || !textOf(e)) drop.add(e);
       }
+      // So are an entry and the only control in it, when both have one name.
+      for (const e of list) if (/^(option|menuitem|treeitem|tab|link|button)$/.test(raw(e))) { const inner = [...e.querySelectorAll(QUERY)].filter(o => real.has(o)); if (inner.length === 1 && name(inner[0]) === name(e)) drop.add(e); }
       // What the person sees comes first: a dialog, then the view. A cookie bar is often the last in the page.
       const rank = e => (popups.some(d => within(d, e)) ? 0 : inView(e) ? 1 : below(e) ? 2 : 3);
       const order = list.filter(e => !drop.has(e)).map((e, k) => ({ e, k, r: rank(e) })).sort((a, b) => a.r - b.r || (a.r === 3 ? b.k - a.k : a.k - b.k)), keep = new Set(order.slice(0, limit).map(x => x.e));
@@ -190,7 +209,7 @@
         const parent = n.parentNode;
         if (!lists.has(parent)) { const places = new Map(); for (const like of entries(parent).values()) like.forEach((x, k) => places.set(x, [k + 1, like.length])); lists.set(parent, places); }
         const place = lists.get(parent).get(n);
-        if (place?.[1] > 1 && (n !== e || /^(A|LI)$/.test(n.tagName))) return [...place, n];
+        if (place?.[1] > 1 && (n !== e || /^(A|LI)$/.test(n.tagName) || raw(n) === 'link')) return [...place, n];
       }
       return null;
     };
@@ -199,8 +218,8 @@
       const r = box(e), place = position(e), text = place ? near(place[2]) : '', ticks = /checkbox|radio|switch/.test(raw(e) || role(e));
       const options = role(e) === 'dropdown' ? [...e.options].filter(o => !o.disabled).map(o => clean(o.text)) : null, password = role(e) === 'textbox' && isSecret(e, name(e));
       const value = options ? clean(e.selectedOptions[0]?.text) : role(e) !== 'textbox' ? null : password ? '•'.repeat((e.value ?? e.innerText).length) : clean(e.value ?? e.innerText);
-      return { i, role: role(e), name: name(e) || (whole ? 'icon' : ''), href: hrefOf(e), line: e.tagName === 'INPUT', password, sends: role(e) === 'textbox' ? sends(e) : null, search: role(e) === 'textbox' && searches(e), below: r.top > innerHeight - 8, far: !inView(e) && !popups.some(d => within(d, e)),
-        value, options, checked: ticks ? e.checked ?? e.getAttribute('aria-checked') === 'true' : null, position: place && [place[0], place[1]], around: text === name(e) ? '' : text, box: [r.x, r.y, r.width, r.height].map(Math.round) };
+      return { i, role: role(e), name: name(e) || (whole ? 'icon' : ''), loose: loose.has(e), href: hrefOf(e), line: e.tagName === 'INPUT', password, sends: role(e) === 'textbox' ? sends(e) : null, search: role(e) === 'textbox' && searches(e), below: r.top > innerHeight - 8, far: !inView(e) && !popups.some(d => within(d, e)),
+        value, options, checked: ticks ? e.checked ?? e.getAttribute('aria-checked') === 'true' : null, position: place && [place[0], place[1]], around: text === name(e) || NOTE.test(name(e)) ? before(e) : text, current: !ticks && isOpen(e, name(e)), box: [r.x, r.y, r.width, r.height].map(Math.round) };
     });
 
     // What belongs to a field: its form or dialog, or the nearest box around it that has a button.
@@ -211,10 +230,11 @@
       const own = climb(nodes[c.i], n => n.matches(FORM)), group = own ?? climb(nodes[c.i], n => groups.has(n)) ?? document.body;
       Object.assign(c, { form: !!own, saves: controls.filter(b => b.role === 'button' && within(group, nodes[b.i])).map(b => b.i) });
     }
-    // The text around a link tells apart links of one name; elsewhere it is noise.
+    // The text around a link tells apart links of one name, and says what a note ("[en]") is about; elsewhere
+    // it is noise.
     const count = {};
     for (const c of controls) count[c.role + c.name] = (count[c.role + c.name] ?? 0) + 1;
-    for (const c of controls) if (c.role === 'link' && count[c.role + c.name] === 1) c.around = '';
+    for (const c of controls) if (c.role === 'link' && count[c.role + c.name] === 1 && !NOTE.test(c.name)) c.around = '';
     const words = e => { const plain = clean(e.innerText); return plain.length > 40 ? plain : flatText(e) || plain; };
     const rolls = n => n.scrollHeight - n.clientHeight - n.scrollTop > 8 && n.clientHeight > 80 && /auto|scroll|overlay/.test(getComputedStyle(n).overflowY), root = document.scrollingElement;
     // covered: nothing in the view takes a click, and no dialog here says why (a frame of another site).

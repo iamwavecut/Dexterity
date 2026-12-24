@@ -194,6 +194,17 @@ class FrameSource {
     if (time) { this.latency.push(now - paint); if (this.latency.length > 900) this.latency.shift(); }
     this.onFrame?.();
   }
+  // A captured frame into `src`. Some systems (Linux without a GPU driver for video) cannot copy a video
+  // frame to WebGPU: from then on its pixels go through a canvas on the CPU.
+  upload(frame, w, h) {
+    const { queue } = this.gpu.device;
+    if (!this.canvas) {
+      try { queue.copyExternalImageToTexture({ source: frame }, { texture: this.src }, [w, h]); return; } catch (e) { console.log(`frames go through a canvas: ${e.message}`); }
+    }
+    if (this.canvas?.canvas.width !== w || this.canvas.canvas.height !== h) this.canvas = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    this.canvas.drawImage(frame, 0, 0, w, h);
+    queue.writeTexture({ texture: this.src }, this.canvas.getImageData(0, 0, w, h).data, { bytesPerRow: 4 * w }, [w, h]);
+  }
   // Compose the newest frame into `texture` (width x height): the tint removed, the arrow at `cursor`.
   render(cursor, texture) {
     const f = this.latest;
@@ -207,7 +218,7 @@ class FrameSource {
         { binding: 0, resource: this.src.createView() }, { binding: 1, resource: this.sampler }, { binding: 2, resource: { buffer: this.uniform } },
         { binding: 3, resource: this.arrow.createView() }, { binding: 4, resource: { buffer: this.alpha } }] });
     }
-    device.queue.copyExternalImageToTexture({ source: f }, { texture: this.src }, [fw, fh]);
+    this.upload(f, fw, fh);
     const untint = !!(this.tint && this.view), arrow = !!(this.composite && cursor);
     const [vw, vh] = untint ? [Math.min(this.view[0], this.width), Math.min(this.view[1], this.height)] : [0, 0];
     const c = this.tint?.color ?? [0, 0, 0];
@@ -448,9 +459,28 @@ export class Session {
     this.log(`tint covers ${w}x${h}`);
   }
 
+  // The frames of the view. A tab video that does not start (another app holds it, a slow driver) gives
+  // way to the screencast of the debugger.
   async startCapture() {
-    if (this.opts.capture === 'tab') await this.source.startTab(this.opts.streamId, this.log);
-    // wait for the first frame
+    if (this.opts.capture !== 'tab') return this.firstFrame();
+    try {
+      await this.source.startTab(this.opts.streamId, this.log);
+      return await this.firstFrame();
+    } catch (e) {
+      if (this.endedReason) return;
+      this.log(`tab video failed (${e.message || e}); using the CDP screencast`);
+    }
+    this.source.resize(this.width, this.height);
+    await this.recapture({ capture: 'cdp' });
+    if (!this.endedReason) await this.firstFrame();
+  }
+  async recapture(how) {
+    const answer = await this.post({ to: 'background', type: 'recapture', width: this.width, height: this.height, ...how });
+    if (this.endedReason) return;
+    if (!answer?.ok) throw new Error(answer?.error || 'no new capture');
+    Object.assign(this.opts, answer.value);
+  }
+  async firstFrame() {
     const t0 = performance.now();
     while (!this.source.latest) {
       if (this.endedReason || this.next) return; // the next line starts a capture for the new size
@@ -494,12 +524,8 @@ export class Session {
       if (!this.source) continue;
       this.source.resize(width, height);
       this.makeRing();
-      if (this.opts.capture !== 'snapshot') {
-        const answer = await this.post({ to: 'background', type: 'recapture', width, height });
-        if (over()) return;
-        if (!answer?.ok) throw new Error(answer?.error || 'no new capture');
-        Object.assign(this.opts, answer.value);
-      }
+      if (this.opts.capture !== 'snapshot') await this.recapture();
+      if (over()) return;
       await this.startCapture();
       if (over()) return;
     }

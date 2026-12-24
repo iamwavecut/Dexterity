@@ -303,4 +303,10 @@ it('a question whose controls are gone is asked anew', async () => {
   await page.waitForFunction(() => answers.length);
   assert.deepEqual(await answers(), ['moved']);
 });
+
+it('a note that repeats in a text says what it is about', async () => {
+  const note = n => `<sup><a href="/en/${n}">[en]</a></sup>`;
+  const { controls } = await (await open(`<p>The summit was reached by <a href="/g">Frederick Gardiner</a>${note(1)} and by Horace Walker${note(2)}.</p><ul><li><a href="/x">File</a></li><li><a href="/y">File</a></li></ul>`)).look();
+  assert.deepEqual(controls.filter(c => c.name !== 'Frederick Gardiner').map(c => [c.name, c.around]), [['[en]', 'was reached by Frederick Gardiner'], ['[en]', 'Gardiner[en] and by Horace Walker'], ['File', ''], ['File', '']]);
+});
 });

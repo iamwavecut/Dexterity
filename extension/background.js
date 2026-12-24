@@ -58,13 +58,15 @@ function blinkIcon(on) {
   next();
 }
 
+let opening = null; // the offscreen document while it loads: it exists, but takes no messages yet
 async function ensureOffscreen() {
   if (!api.offscreen?.createDocument) throw new Error('This browser cannot create an offscreen document.');
-  if (await api.offscreen.hasDocument?.()) return;
-  await api.offscreen.createDocument({
+  if (!opening && await api.offscreen.hasDocument?.()) return opening;
+  opening ??= api.offscreen.createDocument({
     url: 'offscreen.html', reasons: ['USER_MEDIA', 'WORKERS'],
     justification: 'Runs the models on WebGPU, reads the captured tab video and downloads the weights.',
-  });
+  }).finally(() => { opening = null; });
+  await opening;
 }
 
 // What the toolbar icon says to a person who closed the panel: '?' a question waits, then the end of the run.
@@ -192,8 +194,10 @@ function resized(r) {
 
 // Frames of the tab at this size, for the offscreen document: the id of a tab video (raw frames, nothing
 // encodes them; the extension must have been invoked on this page: the toolbar icon that opens the side
-// panel, and not after a change to another site), else the screencast of the debugger.
-async function openCapture(r, width, height) {
+// panel, and not after a change to another site), else the screencast of the debugger, also when the
+// video does not start there (`capture`).
+async function openCapture(r, width, height, capture = r.capture) {
+  r.capture = capture;
   if (r.capture === 'none') return { capture: 'none', streamId: null };
   for (let tries = 0; r.capture === 'tab'; tries++) {
     try {
@@ -472,7 +476,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (['keys', 'page', 'settle', 'lock', 'recapture'].includes(msg.type)) {
     if (!r || r.ending) { reply({ ok: false, error: 'no run' }); return; }
     return answer(msg.type === 'keys' ? runLine(msg.action) : msg.type === 'page' ? pageCall(r, msg.op, msg.args) : msg.type === 'settle' ? settle(r)
-      : msg.type === 'lock' ? setLock(r, msg.on) : openCapture(r, msg.width, msg.height));
+      : msg.type === 'lock' ? setLock(r, msg.on) : openCapture(r, msg.width, msg.height, msg.capture));
   }
   // a Wait or Dance line: the mouse stands up at the pointer from `from` to `until` (epoch ms)
   if (msg.type === 'pose' && r) {

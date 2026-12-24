@@ -325,6 +325,28 @@ test('parts that are done but not for certain: the person says whether that is t
   assert.deepEqual(shown, [['done', 'click', 'click']]);
 });
 
+test('a box that the page shows as switched is done with less certainty', async () => {
+  const row = (name, checked, n) => control('checkbox', 'Toggle', { checked, position: [n, 2], around: name });
+  const ask = async (_, q) => ({ ms: 1, answers: Object.fromEntries(Object.entries(q).map(([k, x]) => [k, x.type === 'noul' ? { noul: 0.6 } : { probabilities: { 0: 0.6, 1: 0.2, 2: 0.2 } }])) });
+  const run = async (after, titles = []) => {
+    const planner = new Planner('Mark the first task as done', { ask, approve: () => true, choose: async (list, _, title) => { titles.push(title); return 0; } });
+    assert.equal((await planner.next(view([row('Milk', false, 1), row('Tea', false, 2)]))).control.around, 'Milk');
+    return [(await planner.next(view(after))).kind, titles.length];
+  };
+  assert.deepEqual(await run([row('Milk', true, 1), row('Tea', false, 2)]), ['done', 0]);
+  assert.deepEqual(await run([row('Milk', false, 1), row('Tea', true, 2)]), ['done', 1]); // another box: the person says so
+});
+
+test('a page without any control can be the end', async () => {
+  const run = async done => {
+    const planner = new Planner('Send the form', { ask: model(() => 'Send', () => done), approve: () => true });
+    assert.equal((await planner.next(view([control('button', 'Send'), ...['A', 'B', 'C', 'D', 'E'].map(x => control('link', x))]))).kind, 'click');
+    return planner.next(view([], { text: 'Received!', url: 'https://a.test/sent' }));
+  };
+  assert.deepEqual((({ kind, by }) => [kind, by])(await run(true)), ['done', 'parts']);
+  assert.deepEqual((({ kind, reason }) => [kind, reason])(await run(false)), ['stop', 'nothing left to try']);
+});
+
 test('the place in a list counts until its entry is open', async () => {
   const list = names => names.map((x, i) => control('link', x, { position: [i + 1, names.length] }));
   const o = offers('Open Travel and add the second book', () => (o.planner.history.length > 1 ? 'Basket' : 'Two'), { done: part => part === 'Open Travel' });

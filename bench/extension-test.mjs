@@ -21,7 +21,7 @@
 // example bench/keys-test.html); when the page has window.__report(), its answer goes to the result.
 // Env: CFT=browser binary, EXTRA_FLAGS='--flag --flag'.
 import { chromium } from 'playwright-core';
-import { chromeForTesting } from '../tools/chromium.mjs';
+import { chromeForTesting, unpackedId } from '../tools/chromium.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,7 +72,7 @@ execFileSync('node', [path.join(root, 'tools/build_extension.mjs')], { stdio: ['
 const ext = path.join(root, 'dist/extension');
 // tab video needs the extension to be invoked on the tab (a click on its icon); the test cannot
 // click it, so the extension's id is allowlisted instead (an unpacked id is the hash of its path)
-const extId = [...crypto.createHash('sha256').update(fs.realpathSync(ext)).digest('hex').slice(0, 32)].map(h => String.fromCharCode(97 + parseInt(h, 16))).join('');
+const extId = unpackedId(ext);
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.bin': 'application/octet-stream', '.png': 'image/png' };
 const server = http.createServer((req, res) => {

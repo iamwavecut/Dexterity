@@ -22,7 +22,8 @@
 //   numbers   the entries of a list carry their position ("item 2 of 3"), and a goal that names a
 //             place in a list gets only the entries at that place, once
 //   dropdowns a native dropdown offers the options that the goal names, or a short list all of its
-//             options: its popup is not a part of the page, so nobody could click in it
+//             options, unless the part has a text to type: its popup is not a part of the page, so nobody
+//             could click in it
 //   fields    a field gets the texts of the goal; when none is left it can be clicked, for a calendar
 // In doubt the person picks one of the best three actions (`choose`); without a person the run stops.
 // Doubt is a choice below `doubt`, a second action nearly as likely as the first (`tie`), a model that
@@ -52,8 +53,10 @@ const related = (a, b) => { const other = stems(b); return stems(a).some(x => ot
 
 // ---------- The page in the words of the model ----------
 const label = c => `${c.role} "${c.name}"`;
-const place = c => label(c) + (c.position ? `, item ${c.position[0]} of ${c.position[1]}` : '') + (c.around ? ` ("${c.around}")` : '');
-const describe = c => place(c) + (c.checked === null ? '' : c.checked ? ' [on]' : ' [off]') + (c.value === null ? '' : ` [value: "${c.value.length > 100 ? `${c.value.slice(0, 100)}…` : c.value}"]`);
+// A page number says more than its place among the arrows around it.
+const NUMBER = /^\d{1,4}$/, nth = c => (NUMBER.test(c.name) ? Number(c.name) : c.position?.[0]);
+const place = c => label(c) + (c.position && !NUMBER.test(c.name) ? `, item ${c.position[0]} of ${c.position[1]}` : '') + (c.around ? ` ("${c.around}")` : '');
+const describe = c => place(c) + (c.current ? ' [current]' : '') + (c.checked === null ? '' : c.checked ? ' [on]' : ' [off]') + (c.value === null ? '' : ` [value: "${c.value.length > 100 ? `${c.value.slice(0, 100)}…` : c.value}"]`);
 const clickOn = c => ({ kind: 'click', control: c, d: `click ${describe(c)}` });
 const FINISH = { kind: 'done', d: 'nothing more to do: the goal is already fully reached' };
 // What the person and the history see of an action: no passwords.
@@ -78,9 +81,9 @@ const SHORT_LIST = 12; // options of a dropdown that are all offered
 const REPEATS = 5, TRIES = 2; // one action on a page that only changes its text; one password in one field
 
 export class Planner {
-  constructor(goal, { ask, approve, choose = null, scroll = false, each = false, threshold = 0.5, doubt = 0.2, tie = 0.6, certain = 0.75, clear = 0.7, leap = 0.8 }) {
+  constructor(goal, { ask, approve, choose = null, scroll = false, each = false, threshold = 0.5, doubt = 0.2, tie = 0.6, certain = 0.75, ticks = 0.3, clear = 0.7, leap = 0.8 }) {
     goal = plainQuotes(goal);
-    Object.assign(this, { goal, ask, approve, choose, scroll, each, threshold, doubt, tie, certain, clear, leap, parts: splitGoal(goal), secrets: secretsOf(goal), texts: textsOf(hideSecrets(goal)).filter(t => t !== HIDDEN), pieces: piecesOf(hideSecrets(goal)) });
+    Object.assign(this, { goal, ask, approve, choose, scroll, each, threshold, doubt, tie, certain, ticks, clear, leap, parts: splitGoal(goal), secrets: secretsOf(goal), texts: textsOf(hideSecrets(goal)).filter(t => t !== HIDDEN), pieces: piecesOf(hideSecrets(goal)) });
     Object.assign(this, { history: [], refused: new Set(), doneParts: new Set(), sureParts: new Set(), seen: new Map(), times: new Map(), retried: new Set(), unsaved: [], typed: new Map(), ticked: new Map(), placed: new Set(), sites: new Set() });
   }
 
@@ -107,18 +110,21 @@ export class Planner {
     if (this.scroll && view.more !== false) actions.push({ kind: 'scroll', d: 'scroll down to see more of the page' });
     // An action that left the page as it was is not offered on the same page again.
     const open = actions.filter(a => !this.refused.has(a.d) && !this.seen.get(signature)?.has(a.d) && !this.asked?.out.includes(a.d) && !this.#isSet(a));
-    if (!open.length) return { kind: 'stop', reason: 'nothing left to try' };
-    const state = `Page: ${view.title}\nPage text: ${view.text}\nForm fields: ${controls.filter(c => c.value !== null || c.checked !== null).map(describe).join('; ') || 'none'}\nActions already done:\n${this.history.map((h, k) => `${k + 1}. ${h}`).join('\n') || 'none'}`;
+    const stuck = { kind: 'stop', reason: 'nothing left to try' };
+    if (!open.length && !this.history.length) return stuck;
+    const numbers = controls.filter(c => NUMBER.test(c.name)), paged = numbers.length < 20 && numbers.find(c => c.current); // more of them are a calendar
+    const state = `Page: ${view.title}\nPage text: ${view.text}\nForm fields: ${controls.filter(c => c.value !== null || c.checked !== null).map(describe).join('; ') || 'none'}${paged ? `\nNow open: page ${paged.name}` : ''}\nActions already done:\n${this.history.map((h, k) => `${k + 1}. ${h}`).join('\n') || 'none'}`;
     // First what is done, then what to do: the choice needs the current list of parts.
-    let { ms, p } = await this.#check(state);
+    let { ms, p } = await this.#check(state, view);
     const left = this.parts.filter((_, k) => !this.doneParts.has(k));
+    if (!open.length) return left.length ? { ...stuck, ms, parts: p, top: [] } : { ...FINISH, by: 'parts', ms, parts: p, top: [] }; // "Your order is on its way", and no button
     // The model judges a part better than it finds the end in a long list of actions.
     const save = this.#saveButtons(view), complete = this.sureParts.size === this.parts.length;
     const sending = complete ? open.filter(a => a.kind === 'click' && save.some(s => s.button === a.control)) : [];
     if (complete && !sending.length) return await this.#enterAtEnd(view, signature, { ms, parts: p, top: [] }) ?? { ...FINISH, by: 'parts', ms, parts: p, top: [] };
     // "The second book": of the lists with three or more entries, only their second entries are offered.
     const part = this.parts.length > 1 ? left[0] ?? '' : this.goal, ordinal = this.placed.has(part) ? 0 : ordinalOf(part), named = c => ordinalOf(c.name) > 0 && this.#names(c.name);
-    const inPlace = a => !ordinal || !a.control?.position || a.control.position[1] < 3 || a.control.position[0] === ordinal || named(a.control);
+    const inPlace = a => !ordinal || !a.control?.position || a.control.position[1] < 3 || nth(a.control) === ordinal || named(a.control);
     const placed = open.filter(inPlace), all = [...(sending.length ? sending : shorten(placed.length ? placed : open)), FINISH];
     const instructions = `The user's goal: ${this.goal}.${this.parts.length > 1 && left.length ? ` Its parts in order: ${this.parts.map((t, k) => `${k + 1}) ${t} (${this.doneParts.has(k) ? 'done' : t === left[0] ? 'do this now' : 'later'})`).join('; ')}.` : ''} Which action should be done next?`;
     const reply = await this.ask(state, { next: { type: 'choice', instructions, criteria: Object.fromEntries(all.map((a, k) => [String(k), a.d])) } });
@@ -137,10 +143,10 @@ export class Planner {
       const others = ranked.filter(a => a !== ranked[0]), vetoed = ranked[0].kind === 'done' && best !== ranked[0] && this.history.length;
       const rivals = vetoed || !this.history.length ? others.filter(a => a.kind !== 'done') : others;
       const tied = (rivals[0]?.p ?? 0) > this.tie * ranked[0].p, missing = vetoed && !allParts;
-      const stuck = this.last?.approved && this.last.signature === signature, over = this.times.get(this.#look(view))?.get(best.d) >= REPEATS;
+      const idle = this.last?.approved && this.last.signature === signature, over = this.times.get(this.#look(view))?.get(best.d) >= REPEATS;
       // every part is rather done than not, but not for certain, and nothing else is clear
       const nearly = allParts && !complete && this.doneParts.size > 0 && ranked[0].kind !== 'done' && ranked[0].p < this.clear;
-      if (sure < this.doubt || tied || missing || stuck || over || nearly || (this.each && best.kind !== 'done')) {
+      if (sure < this.doubt || tied || missing || idle || over || nearly || (this.each && best.kind !== 'done')) {
         const pool = this.history.length || ranked[0].kind === 'done' ? ranked : ranked.filter(a => a.kind !== 'done');
         const picked = await this.#person([...new Set([...(nearly ? pool.filter(a => a.kind === 'done') : []), ...pool.slice(0, 2), best, ...pool])].slice(0, 3), view);
         if (!picked.control && picked.kind !== 'scroll') return { ...picked, ...info };
@@ -160,7 +166,8 @@ export class Planner {
   // What the page asks to confirm. `confirms`: the buttons that go on in a dialog with a way out, one or two
   // other buttons (or links in their place), and nothing to fill in. A small page can be one too, and so can
   // a dialog that leaves the rest of the page usable (`popups`: the controls of each). `danger`, `dismiss`:
-  // the two buttons of a confirmation that has nothing else to decide.
+  // the two buttons of a confirmation that has nothing else to decide. Text that only a script makes a button
+  // (`loose`) counts, but does not hide a real one in a crowd.
   #confirmation(view) {
     const { controls } = view;
     const buttonsOf = list => {
@@ -168,7 +175,7 @@ export class Planner {
       return { out: list.filter(leaves), acts: list.filter(c => /^(button|link)$/.test(c.role) && !DISMISS.test(c.name)), fields: list.some(c => c.value !== null) };
     };
     const boxes = view.dialog ? [controls] : (view.popups ?? []).map(is => controls.filter(c => is.includes(c.i)));
-    const confirms = new Set(boxes.map(buttonsOf).filter(b => b.out.length && !b.fields).flatMap(({ acts }) => { const buttons = acts.filter(c => c.role === 'button'); return acts.length <= 2 ? acts : buttons.length <= 2 ? buttons : []; }));
+    const confirms = new Set(boxes.map(buttonsOf).filter(b => b.out.length && !b.fields).flatMap(({ acts }) => { const real = acts.filter(c => !c.loose), buttons = list => list.filter(c => c.role === 'button'); return [acts, buttons(acts), real, buttons(real)].filter(list => list.length <= 2).flat(); }));
     const { out, acts, fields } = buttonsOf(controls), dangers = acts.filter(c => risky(c) || confirms.has(c));
     // a box in the dialog that the goal names is ticked first: the model does that
     const tick = controls.some(c => c.checked === false && related(c.name, this.goal));
@@ -216,17 +223,19 @@ export class Planner {
     return { kind: 'stop', reason: c.role === 'dropdown' ? `the goal does not name an option of “${c.name}”` : 'the goal gives no password for this field: put it in quotes' };
   }
 
-  // Asks about each part of the goal whether it is done.
-  async #check(state) {
+  // Asks about each part of the goal whether it is done. Of a box that the last action has switched, as the
+  // page shows, the model is seldom sure, but it is below `ticks` when more is to be done.
+  async #check(state, view) {
     const p = {}, checks = {};
     if (this.history.length) for (const [k, part] of this.parts.entries()) if (!this.sureParts.has(k)) checks[k] = { type: 'noul', instructions: `The user's goal: ${this.goal}. One part of it: ${part}. Do the actions already done include this part?` };
     if (!Object.keys(checks).length) return { ms: 0, p };
     const reply = await this.ask(state, checks), next = this.parts.findIndex((_, k) => !this.doneParts.has(k)); // the last action was for this part
+    const { kind, control } = this.last?.action ?? {}, switched = kind === 'click' && control.checked !== null && view.controls.some(c => place(c) === place(control) && c.checked === !control.checked);
     for (const k of Object.keys(checks).map(Number)) {
       p[k] = reply.answers[k].noul;
-      const enough = this.doneParts.has(k) || k === next ? this.threshold : this.leap;
+      const box = k === next && switched, enough = box ? this.ticks : this.doneParts.has(k) || k === next ? this.threshold : this.leap;
       this.doneParts[p[k] > enough ? 'add' : 'delete'](k);
-      if (p[k] > Math.max(enough, this.certain)) this.sureParts.add(k); // the others are asked again after the next action
+      if (p[k] > (box ? enough : Math.max(enough, this.certain))) this.sureParts.add(k); // the others are asked again after the next action
     }
     return { ms: reply.ms, p };
   }
@@ -236,7 +245,8 @@ export class Planner {
   #actionsFor(c, view, pointed = false) {
     if (c.role === 'dropdown') {
       const named = c.options.filter(o => this.#names(o)), near = named.length ? named : c.options.filter(o => related(o, this.goal)).slice(0, 8);
-      const short = c.options.length <= SHORT_LIST && this.doneParts.size < this.parts.length ? c.options.filter(o => /\p{L}/u.test(o) && !PROMPT.test(o)) : [];
+      const part = this.parts.find((_, k) => !this.doneParts.has(k)), untyped = this.texts.some(t => part?.includes(t) && !this.history.some(h => h.startsWith(`typed "${t}"`)));
+      const short = c.options.length <= SHORT_LIST && part && !untyped ? c.options.filter(o => /\p{L}/u.test(o) && !PROMPT.test(o)) : [];
       return (near.length ? near : pointed ? c.options : short).filter(o => o !== c.value).map(text => ({ kind: 'select', control: c, text, d: `choose "${text}" in ${describe(c)}` }));
     }
     if (c.role !== 'textbox') return [clickOn(c)];
@@ -335,6 +345,7 @@ export class Planner {
     if (!this.last) return;
     const { signature, d, unsaved, action } = this.last;
     this.last.approved = false; this.asked = null;
+    if (action.took) this.placed.delete(action.took);
     if (unsaved) this.unsaved = unsaved;
     if (action.kind === 'type' && action.enter) this.#change(action); // typed, but not sent
     if (this.retried.has(signature + d)) return;
@@ -348,13 +359,13 @@ export class Planner {
     const c = action.control, part = this.parts.length > 1 ? this.parts.find((_, k) => !this.doneParts.has(k)) ?? '' : this.goal;
     if (action.kind === 'click' && c.checked !== null) this.ticked.set(place(c), !c.checked);
     // "the second book" is found: on its own page the place means nothing more
-    if (action.kind === 'click' && c.position?.[1] > 2 && c.position[0] === ordinalOf(part)) this.placed.add(part);
+    if (action.kind === 'click' && c.position?.[1] > 2 && nth(c) === ordinalOf(part) && !this.placed.has(part)) { this.placed.add(part); action.took = part; }
     if (action.kind === 'enter') this.unsaved = this.unsaved.filter(u => u.name !== c.name);
     else if (action.kind === 'type' || action.kind === 'select' || c?.checked != null) {
       if (!action.enter) this.#change(action);
       if (action.secret) this.typed.set(this.#field(c), { text: action.text, times: (this.typed.get(this.#field(c))?.times ?? 0) + 1 });
     } else if (c && COMMIT.test(c.name)) this.unsaved = this.unsaved.filter(u => u.near && !u.near.includes(c.name));
-    const did = text => (action.kind === 'scroll' ? 'scrolled down' : action.kind === 'enter' ? `pressed Enter in ${label(c)}` : action.kind === 'select' ? `chose "${action.text}" in ${label(c)}` : action.kind === 'type' ? `typed "${text}" into ${label(c)}${action.enter ? ' and pressed Enter' : ''}` : `clicked ${label(c)}${c.position ? `, item ${c.position[0]} of ${c.position[1]}` : ''}${c.around && !c.around.startsWith(c.name) ? ` ("${c.around}")` : ''}`);
+    const did = text => (action.kind === 'scroll' ? 'scrolled down' : action.kind === 'enter' ? `pressed Enter in ${label(c)}` : action.kind === 'select' ? `chose "${action.text}" in ${label(c)}` : action.kind === 'type' ? `typed "${text}" into ${label(c)}${action.enter ? ' and pressed Enter' : ''}` : `clicked ${label(c)}${c.position && !NUMBER.test(c.name) ? `, item ${c.position[0]} of ${c.position[1]}` : ''}${c.around && !c.around.startsWith(c.name) ? ` ("${c.around}")` : ''}`);
     this.history.push(did(action.text));
     action.did = did(action.secret ? HIDDEN : action.text);
     return action;

@@ -1,6 +1,7 @@
 // The browser for everything that runs the unpacked extension: branded Chrome ignores --load-extension,
 // so it is Chrome for Testing. CFT=path, or the newest one that `npx playwright install chromium` has
 // put into the Playwright cache.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,4 +14,10 @@ export function chromeForTesting() {
   const found = dirs.flatMap(d => names.map(f => path.join(cache, d, f))).find(f => fs.existsSync(f));
   if (!found) throw new Error('No Chrome for Testing: run `npx playwright install chromium`, or set CFT');
   return found;
+}
+
+// The id that Chromium gives an unpacked extension: a hash of its path, in the characters of the system.
+export function unpackedId(dir) {
+  const real = fs.realpathSync.native(dir), bytes = process.platform === 'win32' ? Buffer.from(real[0].toUpperCase() + real.slice(1), 'utf16le') : Buffer.from(real);
+  return [...crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32)].map(h => String.fromCharCode(97 + parseInt(h, 16))).join('');
 }

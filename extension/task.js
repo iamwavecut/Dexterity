@@ -71,7 +71,8 @@ export async function runGoal({ goal, ask, page, perform, pressed, person, settl
     },
   });
 
-  // The page after an action: at least one control, and if the page looks as before, a little time to change.
+  // The page after an action: at least one control (or only text, after a while), and if the page looks as
+  // before, a little time to change.
   let before = null, patience = CHANGE_MS;
   const slow = new Set();
   async function look() {
@@ -81,7 +82,7 @@ export async function runGoal({ goal, ask, page, perform, pressed, person, settl
       if (!view) { await guard(pause(LOOK_MS)); continue; }
       const waited = performance.now() - at, same = before !== null && signatureOf(view) === before && waited < patience;
       const busy = (view.covered || (LOADING.test(view.text) && !slow.has(view.url))) && waited < BUSY_MS;
-      if (((view.controls.length || view.covered) && !same && !busy) || !tries) {
+      if (((view.controls.length || view.covered || (view.text && waited >= BUSY_MS)) && !same && !busy) || !tries) {
         if (waited >= BUSY_MS) slow.add(view.url); // it always says so
         return view;
       }

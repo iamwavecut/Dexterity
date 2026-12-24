@@ -2,7 +2,6 @@
 // panel, with stand-ins for the two models (tests/fake/engine.js). Needs a browser (tools/chromium.mjs).
 // JOBS=n: how many browsers at a time.
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -10,15 +9,15 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { chromeForTesting } from '../tools/chromium.mjs';
+import { chromeForTesting, unpackedId } from '../tools/chromium.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), sleep = ms => new Promise(r => setTimeout(r, ms));
-const work = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'dexterity-run-'));
+const work = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'dexterity-run-'));
 const ext = path.join(work, 'ext');
 fs.cpSync(path.join(root, 'extension'), ext, { recursive: true });
 fs.cpSync(path.join(root, 'runtime/src'), path.join(ext, 'runtime'), { recursive: true });
 fs.cpSync(path.join(root, 'tests/fake/engine.js'), path.join(ext, 'engine.js'));
-const id = [...crypto.createHash('sha256').update(ext).digest('hex').slice(0, 32)].map(h => String.fromCharCode(97 + parseInt(h, 16))).join('');
+const id = unpackedId(ext);
 
 const button = (name, at, more = '') => `<button style="position:fixed;${at};width:90px;height:30px" ${more}>${name}</button>`;
 const PAGES = {
@@ -26,17 +25,17 @@ const PAGES = {
     ${button('Tab', 'left:320px;top:200px', 'onclick="window.open(\'/other\')"')}${button('Slow', 'left:440px;top:200px', 'onclick="location=\'/slow\'"')}${button('Leave', 'left:560px;top:200px', 'onclick="location=\'/other\'"')}`,
   '/other': `${button('Three', 'right:20px;top:20px')}`,
 };
-// Files that look like weights to weights.js. /slow-… sends its second half after `half` resolves.
+// Files that look like weights to weights.js. /slow-… sends its second half after the function that hold() gives was called.
 const weights = meta => { const head = JSON.stringify({ meta }), size = Buffer.alloc(4); size.writeUInt32LE(head.length); return Buffer.concat([Buffer.from('DXTBNDL1'), size, Buffer.from(head), Buffer.alloc(300000)]); };
 const FILES = { '/dexter.bin': weights({}), '/planner.bin': weights({ kind: 'decision' }) };
-let half = Promise.resolve();
+const gates = new Map(), hold = name => { let go; gates.set(name, new Promise(r => { go = r; })); return go; };
 const server = http.createServer(async (req, res) => {
   if (req.url === '/never.js') return;
   const name = req.url.replace('slow-', ''), file = FILES[name];
   if (file) {
     const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0);
     res.writeHead(from ? 206 : 200, { 'content-type': 'application/octet-stream', 'content-length': file.length - from, 'access-control-allow-origin': '*' });
-    if (name !== req.url && !from) { res.write(file.subarray(0, 150000)); await half; res.end(file.subarray(150000)); } else res.end(file.subarray(from));
+    if (name !== req.url && !from) { res.write(file.subarray(0, 150000)); await gates.get(req.url); res.end(file.subarray(150000)); } else res.end(file.subarray(from));
     return;
   }
   const slow = req.url === '/slow', body = slow ? button('Three', 'left:20px;top:20px') : PAGES[req.url];
@@ -81,7 +80,10 @@ async function open({ video = true } = {}) {
     shown: id => panel.locator(`#${id}`).isVisible(),
     async reopen(ms) { await panel.close(); await sleep(ms); panel = await openPanel(); await page.bringToFront(); return panel; },
     send: msg => worker.evaluate(m => { chrome.runtime.sendMessage(m).catch(() => {}); }, msg),
-    fake: set => panel.evaluate(set => { chrome.runtime.sendMessage({ to: 'background', type: 'ensure-offscreen' }).then(() => chrome.runtime.sendMessage({ to: 'fake', set })); }, set).then(() => sleep(300)),
+    fake: set => panel.evaluate(async set => {
+      await chrome.runtime.sendMessage({ to: 'background', type: 'ensure-offscreen' });
+      while (await chrome.runtime.sendMessage({ to: 'fake', set }) !== 'set') await new Promise(r => setTimeout(r, 50));
+    }, set),
     start: options => panel.evaluate(o => chrome.runtime.sendMessage(o), { to: 'background', type: 'start', tabId, maxSeconds: 20, ...options }),
     lines: (list, more = {}) => t.start({ instruction: list[0], instructions: list.map(text => ({ text, endRule: 'release' })), ...more }),
     goal: (goal, more = {}) => t.start({ goal, instruction: goal, ...more }),
@@ -243,6 +245,24 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
     assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One']]);
   });
 
+  for (const noVideo of [false, true]) run(`the frames have the colours of the page${noVideo ? ', also on a GPU that takes no video frame' : ''}`, async t => {
+    await t.fake({ draw: true, noVideo });
+    await t.page.evaluate(() => { document.documentElement.style.background = 'rgb(60, 120, 180)'; });
+    await t.lines(['Click the "One" button']);
+    await t.ended(40000);
+    assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One']]);
+    const color = await t.panel.evaluate(() => events.find(e => e.type === 'step').color);
+    assert.ok(color.every((c, k) => Math.abs(c - [60, 120, 180][k]) < 10), String(color));
+  });
+
+  run('a tab video that does not start gives way to the screencast', async t => {
+    await t.fake({ noTab: true });
+    await t.lines(['Click the "One" button', 'Click the "Two" button']);
+    await t.ended();
+    assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One', 'Two']]);
+    assert.ok(await t.panel.evaluate(() => events.some(e => e.type === 'log' && /Timeout starting video source\); using the CDP screencast/.test(e.text))));
+  });
+
   run('a page cannot give orders to the extension', async t => {
     await t.goal('unsure press One');
     await t.until(() => events.some(e => e.type === 'question'));
@@ -256,7 +276,7 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
 
 describe('the panel', { concurrency: Number(process.env.JOBS || 4) }, () => {
   run('first start: both models come one after the other, also while the panel is closed', async t => {
-    let go; half = new Promise(r => { go = r; });
+    const go = hold('/slow-dexter.bin');
     await t.panel.waitForSelector('#ob-gpu[data-state="ok"]');
     assert.match(await t.text('ob-download'), /^Download \(1\.2 GB\)$/);
     await t.panel.click('#ob-what [value=lines]');
@@ -274,12 +294,12 @@ describe('the panel', { concurrency: Number(process.env.JOBS || 4) }, () => {
     go();
     await t.panel.waitForSelector('#app:not([hidden])');
     await t.panel.waitForFunction(() => document.getElementById('engine').textContent === 'Model ready');
-    await t.panel.waitForFunction(() => document.querySelector('.planner-download').hidden);
-    assert.deepEqual([await t.shown('goal-box'), await t.shown('planner-get')], [true, false]); // with a planner, a goal is the first choice
+    await t.panel.waitForSelector('#goal-box:not([hidden])'); // with a planner, a goal is the first choice
+    assert.equal(await t.shown('planner-get'), false);
   });
 
   run('a download that was cancelled goes on, and its file can be deleted', async t => {
-    let go; half = new Promise(r => { go = r; });
+    const go = hold('/slow-planner.bin');
     await t.ready(['dexter.bin']);
     assert.deepEqual([await t.shown('lines-box'), await t.shown('goal-new')], [true, true]);
     await t.panel.click('#goal-new button');

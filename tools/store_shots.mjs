@@ -1,7 +1,7 @@
 // Material for the Chrome Web Store screenshots (tools/store_compose.mjs) and the promo video: real
 // runs of the built extension in Chrome for Testing, as bench/extension-test.mjs does them (the bench
 // profile holds the weights). The panel page is in a window of its own beside the page; the tool types
-// the lines into the real panel and presses its Start button (in the panel, chrome.tabs.query answers
+// the lines or the goal into the real panel and presses its Start button (in the panel, chrome.tabs.query answers
 // with the page's tab, and the start message asks for the route of the mouse).
 // For each run, OUT/<name>/: page-<moment>.png and panel-<moment>.png (device pixels, SCALE x), and
 // data.json: the lines, the view, the moments (with the boxes of panel parts, CSS px), the route of
@@ -12,11 +12,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { chromeForTesting } from './chromium.mjs';
+import { chromeForTesting, unpackedId } from './chromium.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -24,20 +23,23 @@ const opt = (name, def) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${
 const OUT = path.resolve(argv[0] && !argv[0].startsWith('--') ? argv[0] : 'store-shots');
 const only = opt('only', null)?.split(',') ?? null, scale = Number(opt('scale', 2)), recording = argv.includes('--record');
 const PANEL_W = 360;
-const weights = '.cache/model/dexter-tcq3-v2.bin';
+const weights = '.cache/model/dexter-tcq3-v2.bin', planner = '.cache/planner/t-decision-1-2b-4bit.bin';
 
 // moments: when to take the pair of screenshots: [name, event test, delay ms]
+// Wikipedia keeps the appearance in the profile: back to Light and Standard, so the clicks change it
+const WIKI = { url: 'https://en.wikipedia.org/wiki/Computer_mouse', view: [1280, 720], moments: [['end', e => e.type === 'ended', 700]],
+  prepare: page => page.evaluate(() => {
+    for (const id of ['skin-client-pref-skin-theme-value-day', 'skin-client-pref-vector-feature-custom-font-size-value-1']) {
+      const input = document.getElementById(id);
+      if (input && !input.checked) input.click();
+    }
+  }) };
 const RUNS = [
-  { name: 'wiki', url: 'https://en.wikipedia.org/wiki/Computer_mouse', view: [1280, 720],
-    lines: ['Click "Dark" under "Color" in the Appearance panel', 'Click "Large" under "Text" in the Appearance panel'],
-    // Wikipedia keeps the appearance in the profile: back to Light and Standard, so the clicks change it
-    prepare: page => page.evaluate(() => {
-      for (const id of ['skin-client-pref-skin-theme-value-day', 'skin-client-pref-vector-feature-custom-font-size-value-1']) {
-        const input = document.getElementById(id);
-        if (input && !input.checked) input.click();
-      }
-    }),
-    moments: [['end', e => e.type === 'ended', 700]] },
+  { name: 'wiki', ...WIKI, lines: ['Click "Dark" under "Color" in the Appearance panel', 'Click "Large" under "Text" in the Appearance panel'] },
+  { name: 'goal', ...WIKI, goal: 'Make the text large and switch the page to dark' },
+  // the planner asks for permission; the picture is of the question, then the run is stopped
+  { name: 'ask', scene: 'dialog', view: [1280, 720], goal: 'Delete the project', stop: true,
+    moments: [['ask', e => e.type === 'question', 900]] },
   { name: 'shop', scene: 'shop', view: [1280, 800],
     lines: ['Click the "Search products" field', 'Type "trail socks"', 'Add the wool socks to the cart', 'Wait 2 s', 'Open the shopping cart', 'Dance'],
     moments: [['pose', e => e.type === 'instruction' && e.index === 3, 1000], ['done', e => e.type === 'ended', 900]] },
@@ -50,7 +52,7 @@ const RUNS = [
 
 execFileSync('node', [path.join(root, 'tools/build_extension.mjs')], { stdio: ['ignore', process.stderr, process.stderr] });
 const ext = path.join(root, 'dist/extension');
-const extId = [...crypto.createHash('sha256').update(fs.realpathSync(ext)).digest('hex').slice(0, 32)].map(h => String.fromCharCode(97 + parseInt(h, 16))).join('');
+const extId = unpackedId(ext);
 const server = http.createServer((req, res) => {
   const file = path.join(root, decodeURIComponent(req.url.split('?')[0]));
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -94,6 +96,22 @@ async function openPanel(context, worker, h) {
   if (await panel.evaluate(() => innerWidth) !== PANEL_W) throw new Error('the panel view is not PANEL_W wide');
   return panel;
 }
+// The models of a run, in the extension's storage of this profile.
+async function store(panel, files) {
+  const list = Object.entries(files).map(([name, file]) => [name, `${base}/${file}`, fs.statSync(path.join(root, file)).size]);
+  const changed = await panel.evaluate(async list => {
+    const dir = await navigator.storage.getDirectory();
+    let changed = false;
+    for (const [name, url, size] of list) {
+      const handle = await dir.getFileHandle(name, { create: true });
+      if ((await handle.getFile()).size === size) continue;
+      await (await fetch(url)).body.pipeTo(await handle.createWritable());
+      changed = true;
+    }
+    return changed;
+  }, list);
+  if (changed) await panel.reload();
+}
 async function record(context, page, dir, [w, h]) {
   fs.mkdirSync(dir, { recursive: true });
   const s = await context.newCDPSession(page);
@@ -130,8 +148,8 @@ for (const run of RUNS) {
   const { context, worker } = await launch(profile, run.view);
   const page = await openPage(context, run);
   const panel = await openPanel(context, worker, run.view[1]);
-  const data = { name: run.name, view: run.view, panel: [PANEL_W, run.view[1]], scale, url: page.url(), title: await page.title(), lines: run.lines ?? [], moments: [] };
-  const PARTS = ['#hd-mascot', '#instruction', '#plan', '#start', '#log', '#ob-mouse', '#ob-gpu', '#ob-disk', '#ob-progress', '#themes', '#size-field', '#mouse-preview', '#cursor', '#motion'];
+  const data = { name: run.name, view: run.view, panel: [PANEL_W, run.view[1]], scale, url: page.url(), title: await page.title(), lines: run.lines ?? [], goal: run.goal ?? null, moments: [] };
+  const PARTS = ['#hd-mascot', '#instruction', '#goal', '#plan', '#start', '#log', '#ob-mouse', '#ob-gpu', '#ob-disk', '#ob-progress', '#themes', '#size-field', '#mouse-preview', '#cursor', '#motion'];
   const pair = async name => {
     const at = Date.now();
     await Promise.all([page.screenshot({ path: path.join(dir, `page-${name}.png`) }), panel.screenshot({ path: path.join(dir, `panel-${name}.png`) })]);
@@ -159,20 +177,24 @@ for (const run of RUNS) {
     await panel.waitForTimeout(1200);
     await pair('settings');
   } else {
+    await store(panel, { 'dexter.bin': weights, ...(run.goal && { 'planner.bin': planner }) });
     await panel.waitForSelector('#app:not([hidden])', { timeout: 20000 });
-    await panel.evaluate(() => chrome.runtime.sendMessage({ to: 'background', type: 'ensure-offscreen' }).then(() => chrome.runtime.sendMessage({ to: 'offscreen', type: 'load' })));
-    await until(panel, e => e.type === 'loaded' || (e.type === 'log' && /load failed/.test(e.text)), 60000).catch(() => {});
+    const loaded = await panel.evaluate(async types => { await chrome.runtime.sendMessage({ to: 'background', type: 'ensure-offscreen' }); return Promise.all(types.map(type => chrome.runtime.sendMessage({ to: 'offscreen', type }))); }, ['load', ...(run.goal ? ['load-planner'] : [])]);
+    if (loaded.some(r => !r?.ok)) throw new Error(`the models did not load: ${JSON.stringify(loaded)}`);
+    const box = run.goal ? '#goal' : '#instruction';
+    await panel.evaluate(mode => document.querySelector(`#modes input[value=${mode}]`).click(), run.goal ? 'goal' : 'lines');
+    await panel.waitForSelector(box, { state: 'visible' });
     const tabId = await worker.evaluate(async url => (await chrome.tabs.query({})).find(x => x.url === url)?.id, page.url());
-    await panel.evaluate(id => {
+    await panel.evaluate(([id, box]) => {
       chrome.tabs.query = async () => [{ id }];
       const send = chrome.runtime.sendMessage.bind(chrome.runtime);
       chrome.runtime.sendMessage = (msg, ...rest) => send(msg?.type === 'start' ? { ...msg, debugFrames: true, maxSeconds: 45 } : msg, ...rest);
-      const b = document.getElementById('instruction'); b.value = ''; b.dispatchEvent(new Event('change'));
-    }, tabId);
+      const b = document.querySelector(box); b.value = ''; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change'));
+    }, [tabId, box]);
     const stops = recording ? [await record(context, page, path.join(dir, 'page'), run.view), await record(context, panel, path.join(dir, 'panel'), data.panel)] : [];
     await panel.waitForTimeout(500);
-    await panel.click('#instruction');
-    await panel.keyboard.type(run.lines.join('\n'), { delay: recording ? 38 : 0 });
+    await panel.click(box);
+    await panel.keyboard.type(run.goal ?? run.lines.join('\n'), { delay: recording ? 38 : 0 });
     await panel.waitForTimeout(400);
     data.t0 = Date.now();
     await panel.click('#start');
@@ -181,11 +203,12 @@ for (const run of RUNS) {
       await panel.waitForTimeout(delay);
       await pair(name);
     }
+    if (run.stop) await panel.click('#start');
     await until(panel, e => e.type === 'ended');
     await panel.waitForTimeout(2600);
     for (const stop of stops) await stop();
     const ev = await events(panel);
-    data.events = ev.filter(e => ['route', 'step', 'instruction', 'ended', 'pose', 'summary'].includes(e.type));
+    data.events = ev.filter(e => ['route', 'step', 'instruction', 'action', 'question', 'ended', 'pose', 'summary'].includes(e.type));
     data.clicks = await page.evaluate(() => window.__clicks ?? null);
   }
   fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify(data));
