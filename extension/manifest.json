@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Dexterity",
-  "version": "0.2.1",
-  "description": "Runs the Dexter-1 computer-use model locally on WebGPU and moves the mouse in the current tab.",
-  "minimum_chrome_version": "124",
-  "permissions": ["tabCapture", "offscreen", "debugger", "storage", "unlimitedStorage", "sidePanel", "scripting", "tabs", "activeTab"],
+  "version": "0.3.0",
+  "description": "Give a goal or write what to click: AI models on your own GPU read the tab and move the mouse. No cloud, no account.",
+  "minimum_chrome_version": "135",
+  "permissions": ["tabCapture", "offscreen", "debugger", "storage", "unlimitedStorage", "sidePanel", "scripting", "activeTab"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "side_panel": { "default_path": "panel.html" },
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": { "default_title": "Dexterity", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
-  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
 }

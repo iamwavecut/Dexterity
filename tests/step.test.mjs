@@ -5,6 +5,9 @@ import { openSync, readSync, readFileSync } from 'node:fs';
 import { Bundle, parseBundleHeader } from '../runtime/src/bundle.js';
 import { Tokenizer } from '../runtime/src/tokenizer.js';
 import { StepBuilder } from '../runtime/src/step.js';
+import { need } from './files.mjs';
+
+need('.cache/model/dexter-f16.bin', '.cache/web/tokenizer.json', '.cache/web/pixels-scene12.bin', '.cache/golden/fire_0.f32.bin', '.cache/golden/fire_2.f32.bin');
 
 const root = new URL('..', import.meta.url);
 const path = p => new URL(p, root);

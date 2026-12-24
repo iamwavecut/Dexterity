@@ -286,7 +286,9 @@
     var tabs = Array.prototype.slice.call(document.querySelectorAll('.run-tabs [role="tab"]'));
     var video = $('run-video'), list = $('bands');
     if (!video || !list) return;
-    if (reduced) { video.removeAttribute('autoplay'); video.pause(); video.controls = true; }
+    // It loads and plays while it is in view; with reduced motion only when the visitor starts it.
+    if (reduced || !('IntersectionObserver' in window)) video.controls = true;
+    else new IntersectionObserver(function (entries) { if (entries[0].isIntersecting) video.play().catch(function () { video.controls = true; }); else video.pause(); }, { threshold: 0.25 }).observe(video);
     var shown = -1, now = -2;
     var lastAt = function (times, t) { var k = -1; times.forEach(function (x, i) { if (x <= t) k = i; }); return k; };
     function show(c) {
@@ -434,7 +436,7 @@
     { bpw: 2.052, bits: '2', config: '2 bits in every layer.', px: '6.11 px', changed: '4 of 32 closed-loop episodes end differently from fp32, all four as failures.' },
     { bpw: 2.216, bits: '2.2', config: '2 bits in the language model, 3 in vision and merger.', px: '5.98 px', changed: '3 of 32 closed-loop episodes end differently from fp32.' },
     { bpw: 2.379, bits: '2.4', config: '2 bits in the language model, 4 in vision and merger.', px: '5.57 px', changed: '3 of 32 closed-loop episodes end differently from fp32.' },
-    { bpw: 3.048, bits: '3', config: '3 bits in every layer: the file the extension loads.', px: '2.24 px', changed: '0 of 32 closed-loop episodes end differently from fp32.' },
+    { bpw: 3.048, bits: '3', config: '3 bits in every layer: the file the extension loads.', px: '1.64 px', changed: '4 of 32 closed-loop episodes end differently from fp32: two hits became misses, one miss a hit, and one without a click a miss.' },
     { bpw: 4.044, bits: '4', config: '4 bits in every layer.', px: '0.68 px', changed: '2 of 32 closed-loop episodes end differently from fp32, both as successes.' }
   ];
   function initSize() {

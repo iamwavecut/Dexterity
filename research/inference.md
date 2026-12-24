@@ -1,6 +1,8 @@
 # Inference profiles
 
-Both profiles run in WebGPU with the same TCQ-3 weights. Full detail remains the default. Select **Settings → Model → Inference → Fast (experimental)** in a source build to try the smaller input.
+These measurements were made with releases up to 0.2.1, which expanded the weights to float16 at load. From 0.3.0 the weights stay packed; see [Products on packed weights](README.md#products-on-packed-weights).
+
+Both profiles run in WebGPU with the same TCQ-3 weights. Full detail remains the default. Select **Settings → Model → Inference → Fast (experimental)** to try the smaller input.
 
 The [browser engine study](browser-engines.md) covers the latest model loader, host memory, input preparation and paired comparisons against `54439a2`.
 

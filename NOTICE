@@ -13,8 +13,12 @@ Apache License, Version 2.0:
 The ports are rewritten in JavaScript and changed for the browser.
 
 The Dexter-1-0.8B model weights (https://huggingface.co/SteelmanLabs/Dexter-1-0.8B)
-are licensed by Steelman Labs under the Apache License, Version 2.0. They are not
-included in this repository.
+by Steelman Labs and the T-Decision-1-2B model weights
+(https://huggingface.co/t-tech/T-Decision-1-2B) by T-Tech are licensed under the
+Apache License, Version 2.0. They are not included in this repository. The packages of
+the extension contain the vocabulary and the merge rules of the tokenizer of
+Dexter-1-0.8B, which are those of Qwen3.5 (https://huggingface.co/Qwen/Qwen3.5-0.8B),
+licensed under the Apache License, Version 2.0.
 
 docs/fonts/hanken-grotesk-latin.woff2 is Hanken Grotesk, licensed under the
 SIL Open Font License 1.1 (docs/fonts/OFL.txt).

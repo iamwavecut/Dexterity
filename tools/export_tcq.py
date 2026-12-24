@@ -1,8 +1,10 @@
-"""Export Dexter-1 with trellis-coded linear weights (tools/tcq_codec.py) for decode-at-load.
+"""Export Dexter-1 with trellis-coded linear weights (tools/tcq_codec.py).
 
 The bundle holds every runtime tensor of tools/export_weights.py except the coded matrices; those
-are described in meta.codec.tensors as parts (bitstream, row scales, rotation seeds, bits, and the
-row offset/stride inside the fused runtime matrix). runtime/src/codec.js rebuilds them as float16.
+are described in meta.codec.tensors as parts (bitstream, row scales, rotation seed, bits, and the
+row offset inside the runtime matrix). A fused runtime matrix (gate and up, or q, k and v) is coded
+whole: its rows read the same input. Only the input side is rotated, so runtime/src/packed.js can
+multiply by the coded matrix directly.
 
 Bits per module come from --bits, e.g. "lm=2,vision=4,merger=3,re:layers\\.0\\.=3" (later entries
 win; "re:" entries match the MLX module name). LDLQ uses Hessians of the module inputs collected on
@@ -80,20 +82,14 @@ def main() -> None:
     parser.add_argument("out", type=Path)
     parser.add_argument("--bits", required=True)
     parser.add_argument("--check", type=Path, help="also write the float16 reference decode of a few parts")
+    parser.add_argument("--profiles", default="full,fast", help="input profiles of the calibration: full, fast or full,fast")
     parser.add_argument("--embed-bits", type=int, default=0, help="also code the token embedding table row-wise")
     args = parser.parse_args()
     bits = bits_table(args.bits)
 
     runner = qe.MlxRunner.load(qe.MODEL_DIR, mx.float32, qe.CAPTURE_SIZES)
     modules = qe.target_linears(runner.backbone, {"lm", "vision", "merger"})
-    fires = qe.load_fires(None)
-    collector = qe.HessianCollector(modules)
-    started = time.perf_counter()
-    with collector:
-        for f in fires:
-            qe.outputs(runner, runner.prepare(qe.load_fire(f["path"])))
-            collector.flush()
-    print(f"hessians from {len(fires)} fires in {time.perf_counter() - started:.0f}s", flush=True)
+    hessian = qe.collect_hessians(runner, modules, [f["path"] for f in qe.load_fires(None)], args.profiles)
 
     tensors, meta = runtime_tensors(load_checkpoint())
     lut = gaussian_lut(L_STATE).numpy()
@@ -103,30 +99,50 @@ def main() -> None:
     total_bits = total_weights = 0
     started = time.perf_counter()
     all_linears = {n: m for n, m in runner.backbone.named_modules() if isinstance(m, qe.nn.Linear)}
+    fused = {}  # runtime matrix -> its coded modules
     for name, module in sorted(all_linears.items()):
         if not name.startswith(("language.", "visual.blocks.", "visual.merger.")):
             continue
         target, offset, stride = destination(name)
         W = torch.from_numpy(np.asarray(module.weight)).float()
         entry = codec["tensors"].setdefault(target, {"rows": int(tensors[target].shape[0]), "cols": int(tensors[target].shape[1]), "parts": []})
-        part = name.replace(".", "_")
-        if name not in modules:  # tiny projections stay float16
-            tensors[f"{part}.w"] = W.numpy().astype(np.float16)
-            entry["parts"].append({"module": name, "codec": "f16", "rows": W.shape[0], "cols": W.shape[1],
-                                   "rowOffset": offset, "rowStride": stride, "data": {"w": f"{part}.w"}})
+        if name in modules:
+            fused.setdefault(target, []).append((name, W, offset, stride))
             continue
-        k = bits(name)
-        coded = tcq_codec.encode(W, collector.torch(name), k, L_STATE, True, 0, 1, lut)
+        # The projections with a few rows stay float16, next to each other in one part.
+        plain = next((p for p in entry["parts"] if p["codec"] == "f16"), None)
+        if plain is None:
+            plain = {"codec": "f16", "rows": 0, "cols": W.shape[1], "rowOffset": offset, "rowStride": stride, "data": {"w": f"{target}.plain"}}
+            entry["parts"].append(plain)
+            tensors[f"{target}.plain"] = {}
+        tensors[f"{target}.plain"][offset] = W.numpy().astype(np.float16)
+        plain["rows"] += W.shape[0]
+        plain["rowOffset"] = min(plain["rowOffset"], offset)
+    for target, rows in tensors.items():
+        if isinstance(rows, dict):
+            tensors[target] = np.concatenate([rows[k] for k in sorted(rows)])
+    for target, parts in fused.items():
+        rows, cols = sum(W.shape[0] for _, W, _, _ in parts), parts[0][1].shape[1]
+        W = torch.empty(rows, cols)
+        for _, part, offset, stride in parts:
+            W[offset:offset + part.shape[0] * stride:stride] = part
+        widths = {bits(name) for name, _, _, _ in parts}
+        if len(widths) > 1:
+            raise ValueError(f"{target}: the fused modules need one bit width, got {sorted(widths)}")
+        k = widths.pop()
+        # The modules of a fused matrix read the same activations, so any of their Hessians serves.
+        coded = tcq_codec.encode(W, hessian(parts[0][0]), k, L_STATE, False, 0, 1, lut)
         words = tcq_codec.pack(coded["states"], L_STATE, k)
-        tensors[f"{part}.bits"] = words
-        tensors[f"{part}.scale"] = coded["scale"]
-        entry["parts"].append({"module": name, "codec": "tcq", "rows": W.shape[0], "cols": W.shape[1], "bits": k, "L": L_STATE,
-                               "seedIn": 0, "seedOut": 1, "rowOffset": offset, "rowStride": stride,
-                               "data": {"bits": f"{part}.bits", "scale": f"{part}.scale"}})
+        tensors[f"{target}.bits"] = words
+        tensors[f"{target}.scale"] = coded["scale"]
+        codec["tensors"][target]["parts"].append({
+            "codec": "tcq", "rows": rows, "cols": cols, "bits": k, "L": L_STATE, "seedIn": 0, "seedOut": None, "rowOffset": 0, "rowStride": 1,
+            "data": {"bits": f"{target}.bits", "scale": f"{target}.scale"}})
         total_bits += words.size * 32 + coded["scale"].size * 16
         total_weights += W.numel()
-        if args.check and name in ("language.layers.0.mlp.gate_proj", "language.layers.3.self_attn.k_proj", "visual.blocks.0.attn.qkv", "visual.merger.linear_fc1"):
-            check[name] = coded["deq"].numpy().astype(np.float16)
+        for name, part, offset, stride in parts:
+            if args.check and name in ("language.layers.0.mlp.gate_proj", "language.layers.3.self_attn.k_proj", "visual.blocks.0.attn.qkv", "visual.merger.linear_fc1"):
+                check[name] = coded["deq"][offset:offset + part.shape[0] * stride:stride].numpy().astype(np.float16)
     for target in codec["tensors"]:
         del tensors[target]
     if args.embed_bits:

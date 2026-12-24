@@ -1,12 +1,14 @@
 // Decode token embeddings from a TCQ bundle (runtime/src/codec.js RowTable) and compare them with
 // the float32 rows of a golden fire. Expected relative L2 error per row is about sqrt(relative MSE
 // of the code), e.g. 0.14 at 3 bits; a wrong rotation or bit order gives about 1.4.
-// Run: node tests/rowtable.test.mjs .cache/model/dexter-tcq3.bin [.cache/golden/fire_0.f32.bin]
+// Run: node tests/rowtable.test.mjs [.cache/model/dexter-tcq3-v2.bin] [.cache/golden/fire_0.f32.bin]
 import { readFileSync } from 'node:fs';
 import { Bundle } from '../runtime/src/bundle.js';
 import { RowTable } from '../runtime/src/codec.js';
+import { need } from './files.mjs';
 
-const [weightsPath, goldenPath = '.cache/golden/fire_0.f32.bin'] = process.argv.slice(2);
+const [weightsFile = '.cache/model/dexter-tcq3-v2.bin', goldenFile = '.cache/golden/fire_0.f32.bin'] = process.argv.slice(2);
+const [weightsPath, goldenPath] = need(weightsFile, goldenFile);
 const weights = new Bundle(readFileSync(weightsPath).buffer.slice(0));
 const spec = weights.meta.codec.embedding;
 const table = new RowTable(weights, spec);

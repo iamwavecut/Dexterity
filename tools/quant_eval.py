@@ -17,6 +17,8 @@ Configuration grammar: METHOD-bBITS[-gGROUP], comma separated. Methods:
   hgptq   GPTQ after a randomized block-Hadamard rotation of the input dimension
   orbit   OrbitQuant: RPBH rotation, BF16 row norm, unit-sphere Lloyd-Max codes (no data)
   orbitg  OrbitQuant codes chosen with its GPTQ rounding
+  tcqh    trellis codes (tools/tcq_codec.py) with LDLQ, both sides rotated
+  tcqo    the same with only the input side rotated
   f16     no quantization (reference check)
 
 Usage:
@@ -25,6 +27,8 @@ Usage:
 """
 
 import argparse
+import contextlib
+import dataclasses
 import json
 import math
 import re
@@ -48,7 +52,7 @@ from orbitquant.codebooks.lloyd_max import get_codebook  # noqa: E402
 from orbitquant.gptq import gptq_round  # noqa: E402
 from orbitquant.rotations.rpbh import get_pre_rotation, get_rpbh_rotation  # noqa: E402
 
-from dexter_server.runner import Fire  # noqa: E402
+from dexter_server.runner import Fire, ServedSizes  # noqa: E402
 from golden import MODEL_DIR, load_fire  # noqa: E402
 import tcq_codec  # noqa: E402
 from tcq_codec import SEQ as TILE_VALUES  # noqa: E402
@@ -59,6 +63,7 @@ PARITY = sorted((ROOT / "tests/fixtures/parity").glob("fire_*.npz"))
 SCENE_DIR = ROOT / ".cache/fires"
 SCENE_IMAGES = ROOT / ".cache/scenes"
 CALIBRATION_TASKS = range(0, 8)
+FAST_ROWS = 8
 SKIP_SUFFIXES = ("in_proj_b", "in_proj_a")
 torch.set_num_threads(max(1, os.cpu_count() - 2))
 
@@ -238,7 +243,7 @@ def bits_per_weight(spec: dict, cols: int) -> float:
         return 16.0
     if method in ("orbit", "orbitg"):
         return bits + 16 / cols
-    if method in ("tcq", "tcqh", "tcqr"):
+    if method in ("tcq", "tcqh", "tcqo", "tcqr"):
         return bits + (spec["L"] - bits) / TILE_VALUES + 16 / cols
     if method == "hqq":
         return bits + 32 / group
@@ -266,6 +271,8 @@ def quantize(spec: dict, W: torch.Tensor, H: torch.Tensor | None) -> torch.Tenso
         return tcq(W, None, bits, spec["L"])
     if method == "tcqh":
         return tcq(W, H, bits, spec["L"])
+    if method == "tcqo":
+        return tcq(W, H, bits, spec["L"], two_sided=False)
     if method == "tcqr":
         return tcq(W, None, bits, spec["L"], two_sided=False)
     raise ValueError(f"unknown method {method}")
@@ -283,6 +290,32 @@ def target_linears(backbone, scope: set[str]) -> dict[str, nn.Linear]:
         if part in scope:
             out[name] = module
     return dict(sorted(out.items()))
+
+
+@contextlib.contextmanager
+def fast_profile(runner: MlxRunner):
+    """The runner reads its inputs at the sizes of the Fast profile (PROFILES in runtime/src/preprocess.js)
+    and takes 8 cursor states: pass it fires cut with short_history()."""
+    pipeline, config = runner.rows.image_pipeline, runner.model_config
+    spec = runner.layout_spec
+    targets = [(pipeline, {"native": dataclasses.replace(pipeline.native, max_pixels=262144, fovea_crop_px=128, fovea_render_px=192)}),
+               (runner, {"max_image_pixels": 262144})]
+    targets += [(c, {"fovea_crop_px": 128, "fovea_render_px": 192, "n_history_cursor_states": FAST_ROWS})
+                for c in {id(c): c for c in (config, spec.config)}.values()]
+    kept = [(obj, key, getattr(obj, key)) for obj, values in targets for key in values] + [(runner, "sizes", runner.sizes)]
+    try:
+        for obj, values in targets:
+            for key, value in values.items():
+                object.__setattr__(obj, key, value)
+        runner.sizes = ServedSizes(pipeline, CAPTURE_SIZES)
+        yield
+    finally:
+        for obj, key, value in kept:
+            object.__setattr__(obj, key, value)
+
+
+def short_history(fire: Fire) -> Fire:
+    return dataclasses.replace(fire, states=fire.states[-FAST_ROWS:], times=fire.times[-FAST_ROWS:])
 
 
 class HessianCollector:
@@ -317,6 +350,24 @@ class HessianCollector:
 
     def torch(self, name: str) -> torch.Tensor:
         return torch.from_numpy(np.asarray(self.H[name] / self.rows[name])).to(torch.float64).float()
+
+
+def collect_hessians(runner: MlxRunner, modules: dict[str, nn.Linear], paths: list[Path], profiles: str):
+    """Hessian of each module by name, from the fires read in the given input profiles ("full", "fast" or
+    "full,fast"). Every profile has the same weight, although Fast has fewer rows."""
+    collectors = []
+    for profile in profiles.split(","):
+        fast = {"full": False, "fast": True}[profile]
+        started = time.perf_counter()
+        collector = HessianCollector(modules)
+        with fast_profile(runner) if fast else contextlib.nullcontext(), collector:
+            for path in paths:
+                fire = load_fire(path)
+                outputs(runner, runner.prepare(short_history(fire) if fast else fire))
+                collector.flush()
+        collectors.append(collector)
+        print(f"{profile} hessians from {len(paths)} fires in {time.perf_counter() - started:.0f}s", flush=True)
+    return lambda name: sum(c.torch(name) for c in collectors) / len(collectors)
 
 
 def outputs(runner: MlxRunner, prepared) -> dict:
@@ -458,6 +509,7 @@ def main() -> None:
     parser.add_argument("--configs", required=True)
     parser.add_argument("--scope", default="lm,vision,merger")
     parser.add_argument("--embed", default="", help="quantizer for the token embedding table, e.g. rtn-b4-g128")
+    parser.add_argument("--profiles", default="full", help="input profiles of the calibration: full, fast or full,fast")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--rollouts", action="store_true", help="also run closed-loop click episodes")
@@ -482,17 +534,9 @@ def main() -> None:
     n_params = sum(int(np.prod(w.shape)) for w in originals.values())
     print(f"{len(modules)} linears, {n_params / 1e6:.1f}M weights; {len(fires)} fires", flush=True)
 
-    needs_data = any(parse(c)["method"] in ("gptq", "hgptq", "orbitg", "tcqh") for c in args.configs.split(","))
-    collector = HessianCollector(modules)
-    started = time.perf_counter()
-    reference = []
+    needs_data = any(parse(c)["method"] in ("gptq", "hgptq", "orbitg", "tcqh", "tcqo") for c in args.configs.split(","))
     if needs_data:
-        with collector:
-            for f, p in zip(fires, prepared):
-                if not f["held_out"]:
-                    outputs(runner, p)
-                    collector.flush()
-        print(f"hessians from {sum(not f['held_out'] for f in fires)} fires in {time.perf_counter() - started:.1f}s", flush=True)
+        hessian = collect_hessians(runner, modules, [f["path"] for f in fires if not f["held_out"]], args.profiles)
     started = time.perf_counter()
     reference = [outputs(runner, p) for p in prepared]
     step = (time.perf_counter() - started) / len(prepared)
@@ -515,7 +559,7 @@ def main() -> None:
         total_bits = 0.0
         for name, module in modules.items():
             W = torch.from_numpy(np.asarray(originals[name])).float()
-            H = collector.torch(name) if spec["method"] in ("gptq", "hgptq", "orbitg", "tcqh") else None
+            H = hessian(name) if spec["method"] in ("gptq", "hgptq", "orbitg", "tcqh", "tcqo") else None
             mspec = module_spec(spec, name)
             W_hat = quantize(mspec, W, H)
             module.weight = mx.array(W_hat.numpy().astype(np.float32))

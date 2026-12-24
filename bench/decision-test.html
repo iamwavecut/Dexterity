@@ -1,0 +1,80 @@
+<!doctype html><meta charset="utf-8"><title>Decision model on WebGPU</title>
+<script type="module">
+// Runs the decision model (runtime/src/decision.js) on recorded requests and returns its answers in the
+// form of tools/planner_answers.py, so the two can be compared. It also checks the prompt split against
+// the reference token ids (?tokens=FILE from tools/planner_answers.py --tokens), that a question gets the
+// same bits with a cached and a fresh state (where the model has a state of its own), and that a failed request leaves the next one alone.
+// Query: ?weights=...&requests=...&tokens=...&count=N&half=0&expand=1&bare=1
+import { createDevice, Gpu } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { DecisionModel, renderQuestion } from '/runtime/src/decision.js';
+import { Tokenizer } from '/runtime/src/tokenizer.js';
+
+const result = {};
+try {
+  const q = new URLSearchParams(location.search), fetchLines = async url => (await (await fetch(url)).text()).trim().split('\n').map(l => JSON.parse(l));
+  // bare: default limits and no optional features
+  const gpu = q.get('bare') ? await navigator.gpu.requestAdapter().then(async a => new Gpu(await a.requestDevice(), a, new Set())) : await createDevice({ half: q.get('half') !== '0' });
+  const info = gpu.adapter.info;
+  Object.assign(result, { adapter: `${info.vendor} ${info.architecture}, subgroups ${info.subgroupMinSize}-${info.subgroupMaxSize}`, half: gpu.half });
+  gpu.device.pushErrorScope('validation'); gpu.device.pushErrorScope('out-of-memory');
+  const [bundle, tokenizer] = await Promise.all([Bundle.fetch(q.get('weights') || '/.cache/planner/t-decision-1-2b-4bit.bin'), Tokenizer.fetch(q.get('tokenizer') || '/.cache/web/tokenizer.json')]);
+  let t = performance.now();
+  const model = await DecisionModel.load(gpu, bundle, tokenizer, { expand: q.get('expand') === '1' });
+  await gpu.checkPipelines();
+  for (const _ of [0, 1]) { const e = await gpu.device.popErrorScope(); if (e) throw new Error(e.message); }
+  result.loadMs = Math.round(performance.now() - t);
+  const joint = model.meta.attention === 'bidir'; // the state sees the question, so nothing is reused
+  const requests = (await fetchLines(q.get('requests') || '/.cache/planner/calibration/held-test.jsonl')).slice(0, Number(q.get('count') || 1e9));
+  if (q.get('tokens')) {
+    let bad = 0, n = 0;
+    const want = await fetchLines(q.get('tokens'));
+    requests.forEach((r, i) => Object.entries(r.questions).forEach(([name, question]) => {
+      const { text, end } = renderQuestion(r.state, question, model.meta.codes, model.meta.prompt), got = tokenizer.encodeSplit(text, end), w = want[i][name];
+      n++; if ((!joint && got.count !== w.count) || got.ids.join() !== w.ids.join()) { bad++; result.tokenMismatch ??= { request: i, name, count: [got.count, w.count] }; }
+    }));
+    result.prompts = `${n - bad} of ${n} prompts have the reference tokens`;
+    if (bad) result.error = result.prompts;
+  }
+  const answers = [], times = [];
+  gpu.device.pushErrorScope('validation');
+  for (const r of requests) { t = performance.now(); const a = await model.ask(r.state, r.questions); times.push([a.tokens, performance.now() - t]); answers.push(a.answers); }
+  const e = await gpu.device.popErrorScope();
+  if (e) throw new Error(e.message);
+  const ms = times.map(x => x[1]).sort((a, b) => a - b);
+  Object.assign(result, { requests: requests.length, medianMs: Math.round(ms[ms.length >> 1]), maxMs: Math.round(ms.at(-1)), maxTokens: Math.max(...times.map(x => x[0])) });
+  // The cached state must not change an answer; time one question of each kind.
+  const pick = [...requests].sort((a, b) => JSON.stringify(a.questions).length - JSON.stringify(b.questions).length), timing = {};
+  for (const [name, r] of [['short', pick[0]], ['median', pick[pick.length >> 1]], ['long', pick.at(-1)]]) {
+    const [id, question] = Object.entries(r.questions)[0], { text, end } = renderQuestion(r.state, question, model.meta.codes, model.meta.prompt), { ids, count } = tokenizer.encodeSplit(text, end);
+    const state = ids.slice(0, count), rest = ids.slice(count), fresh = [], cached = [];
+    let a, b;
+    for (let i = 0; i < 4; i++) {
+      model.plan.savedState = null; t = performance.now(); a = (await model.plan.run(state, rest)).logits; if (i) fresh.push(performance.now() - t);
+      t = performance.now(); const again = await model.plan.run(state, rest); b = again.logits; if (i) cached.push(performance.now() - t);
+      if (!joint && !again.hit) throw new Error('the state was not reused');
+    }
+    const x = new Uint32Array(a.buffer, 0, a.length), y = new Uint32Array(b.buffer, 0, b.length), different = x.reduce((n, v, i) => n + (v !== y[i]), 0);
+    if (different) result.error = `${name}: ${different} logits differ with a cached state`;
+    timing[name] = { state: count, question: rest.length, freshMs: +Math.min(...fresh).toFixed(1), cachedMs: +Math.min(...cached).toFixed(1) };
+  }
+  // A request that fails must say so, and the next answer must be the same as before.
+  const { plan } = model, [first] = requests, fails = {}, before = JSON.stringify(answers[0]);
+  const attempt = async (name, rows, expected) => {
+    fails[name] = await plan.run([1, 2, 3], Array(rows).fill(1)).then(() => 'no error', e => e.message);
+    if (!expected.test(fails[name])) result.error = `${name}: ${fails[name]}`;
+    if (JSON.stringify((await model.ask(first.state, first.questions)).answers) !== before) result.error = `${name}: the next answer changed`;
+  };
+  result.maxRows = plan.maxRows;
+  await attempt('too long', plan.maxRows + 1, /at most/);
+  if (q.get('bare')) { // buffers above the limit of the device stand in for a full GPU
+    const { maxRows } = plan;
+    plan.maxRows = 8191;
+    await attempt('no memory', 8191, /No GPU memory/);
+    plan.maxRows = maxRows;
+  }
+  result.fails = fails;
+  Object.assign(result, { timing, gpuMB: Math.round(gpu.allocated / 1e6), answers });
+} catch (e) { result.error = `${e.message}\n${e.stack}`; }
+window.__result = result;
+</script>

@@ -1,0 +1,80 @@
+<!doctype html><meta charset="utf-8"><title>Packed products vs expanded weights</title>
+<script type="module">
+// Layers on packed 3-bit weights (runtime/src/packed.js) against the same layers on weights that
+// codec.js expands, for short and long inputs and every epilogue. Random codes cover 2 and 4 bits.
+// It also repeats 100 rows of the long input with row offsets: they must have the same bits, so a step
+// that reuses the prefix cannot differ from a full step. Fails above a relative error of 1e-3 (the float16 rounding of the expanded weights is about 4e-4).
+// Query: ?weights=...&half=0. Flag --use-webgpu-adapter=swiftshader tests subgroups of 4 lanes.
+import { createDevice, Program } from '/runtime/src/gpu.js';
+import { Bundle } from '/runtime/src/bundle.js';
+import { CodecDecoder } from '/runtime/src/codec.js';
+import { DexterModel, Layers } from '/runtime/src/model.js';
+import { PackedWeights, PARTS, SHORT_INPUT } from '/runtime/src/packed.js';
+
+const result = { checks: {} };
+try {
+  const params = new URLSearchParams(location.search);
+  const gpu = await createDevice({ half: params.get('half') !== '0' }), info = gpu.adapter.info;
+  Object.assign(result, { adapter: `${info.vendor} ${info.architecture}, subgroups ${info.subgroupMinSize}-${info.subgroupMaxSize}`, half: gpu.half });
+  const bundle = await Bundle.fetch(params.get('weights') || '/.cache/model/dexter-tcq3-v2.bin');
+  const all = bundle.meta.codec;
+  const layers = { 'l0.down.w': ['add_f32'], 'l0.gate_up.w': ['silu_mul'], 'l0.in_proj.w': ['f32'], 'l3.qkv.w': ['f32'], 'v0.qkv.w': ['f16', 'bias'], 'v0.fc1.w': ['gelu_tanh', 'bias'],
+    'v0.fc2.w': ['add_f32', 'bias'], 'v.merger.fc1.w': ['gelu_erf', 'bias'], 'random 2 bits': ['f32'], 'random 4 bits': ['add_f32'] };
+  const extra = {};
+  const tensors = Object.fromEntries(Object.keys(layers).map(name => {
+    if (all.tensors[name]) return [name, all.tensors[name]];
+    const bits = Number(name.split(' ')[1]), rows = 512, cols = 1024, words = new Uint32Array(Math.ceil(rows * cols / 256 * (12 + 255 * bits) / 32));
+    for (let i = 0; i < words.length; i++) words[i] = Math.random() * 2 ** 32;
+    extra[`${name}.bits`] = new Uint8Array(words.buffer);
+    extra[`${name}.scale`] = new Uint8Array(Float16Array.from({ length: rows }, () => 0.01 + Math.random() / 50).buffer);
+    return [name, { rows, cols, parts: [{ codec: 'tcq', rows, cols, bits, L: 12, seedIn: 0, seedOut: null, rowOffset: 0, rowStride: 1, data: { bits: `${name}.bits`, scale: `${name}.scale` } }] }];
+  }));
+  const part = { meta: { codec: { lut: all.lut, tensors } }, get: n => bundle.get(n), bytesOf: n => extra[n] ?? bundle.bytesOf(n) };
+  if (!PackedWeights.supports(part.meta.codec)) throw new Error('This bundle cannot stay packed: export it again with tools/export_tcq.py');
+  gpu.device.pushErrorScope('validation');
+  const packed = new PackedWeights(gpu, part);
+  const coded = await packed.load(), plain = await new CodecDecoder(gpu, part).decodeAll();
+  const model = Object.assign(new DexterModel(gpu, {}, coded), { packed, shapes: new Map() }), { shapes } = model;
+  model.compileKernels();
+  const long = SHORT_INPUT + 28;
+  const plan = Object.assign(Object.create(Layers.prototype), {
+    gpu, model, uniforms: new Map(), uniformSlots: [],
+    rotated: [0, 1].map(() => gpu.buffer(long * 3584 * 4)), partial: gpu.buffer(PARTS * SHORT_INPUT * 1024 * 4),
+  });
+  for (const [name, [epilogue, bias]] of Object.entries(layers)) for (const M of [7, 100, long]) {
+    let words;
+    const { rows, cols } = tensors[name], N = epilogue === 'silu_mul' ? rows / 2 : rows, full = epilogue === 'f32' || epilogue === 'add_f32';
+    const x = gpu.uploadHalf(new Uint8Array(Float16Array.from({ length: M * cols }, () => Math.random() * 2 - 1).buffer));
+    const b = bias && gpu.upload(Float32Array.from({ length: rows }, (_, i) => i / rows - 0.5));
+    const [got, want] = await Promise.all([coded[name], plain[name]].map(w => {
+      if (w.code) shapes.set(w, w); else shapes.set(w, { rows, cols });
+      const y = full ? gpu.upload(Float32Array.from({ length: M * N }, (_, i) => (i % 7) / 7)) : gpu.buffer(M * N * gpu.halfBytes);
+      const program = new Program(gpu);
+      plan.linear(program, epilogue, { M, w, x, y, bias: b }, name);
+      program.run();
+      if (w.code && M === long) {
+        const first = 60, count = 100, part = full ? gpu.upload(Float32Array.from({ length: M * N }, (_, i) => (i % 7) / 7)) : gpu.buffer(M * N * gpu.halfBytes);
+        const again = new Program(gpu), bytes = full ? 4 : gpu.halfBytes;
+        plan.linear(again, epilogue, { M: count, w, x, y: part, bias: b, xOff: first * cols, yOff: first * N }, name);
+        again.run();
+        words = Promise.all([y, part].map(async buffer => new Uint32Array(await gpu.read(buffer), first * N * bytes, count * N * bytes / 4)));
+      }
+      return gpu.read(y).then(data => (full || !gpu.half ? new Float32Array(data) : Float32Array.from(new Float16Array(data))).subarray(0, M * N));
+    }));
+    let num = 0, den = 0;
+    for (let i = 0; i < want.length; i++) { num += (got[i] - want[i]) ** 2; den += want[i] ** 2; }
+    const error = Math.sqrt(num / den);
+    result.checks[`${name}, ${M} rows`] = +error.toExponential(1);
+    if (words) {
+      const [a, c] = await words, different = a.reduce((n, v, i) => n + (v !== c[i]), 0);
+      result.checks[`${name}, words that differ with a row offset`] = different;
+      if (different) result.error = `${name}: ${different} words differ with a row offset`;
+    }
+    if (!(error < 1e-3)) result.error = `${name}, ${M} rows: relative error ${error}`;
+  }
+  await gpu.checkPipelines();
+  const invalid = await gpu.device.popErrorScope();
+  if (invalid) result.error = invalid.message;
+} catch (e) { result.error = `${e.message}\n${e.stack}`; }
+window.__result = result;
+</script>

@@ -3,12 +3,12 @@
 // route that the mouse took in the run (from the view's centre through its waypoints) with numbered
 // clicks, and notes that point at parts of the page and the panel. The mice and the mascots are drawn
 // by the extension's own mouse.js and mascot.js.
-// Usage: node tools/store_compose.mjs SHOTS_DIR [--only hero,local,lines,apps,character]
+// Usage: node tools/store_compose.mjs SHOTS_DIR [--only goal,lines,ask,local,character]
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { chromeForTesting } from './chromium.mjs';
 import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,16 +18,6 @@ const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1].split(',
 const W = 1280, H = 800;
 const NAVY = '#1a2039', PINK = '#f9a3c0', CREAM = '#f6f1ec', DEEP = '#11152a';
 
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  for (const dir of fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1])) {
-    const mac = path.join(cache, dir, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    const found = [mac, mac.replace('-arm64', '-x64'), path.join(cache, dir, 'chrome-linux/chrome'), path.join(cache, dir, 'chrome-linux64/chrome'), path.join(cache, dir, 'chrome-win/chrome.exe')].find(f => fs.existsSync(f));
-    if (found) return found;
-  }
-  return undefined;
-}
 const data = name => JSON.parse(fs.readFileSync(path.join(SHOTS, name, 'data.json'), 'utf8'));
 const img = (name, file) => `file://${path.join(SHOTS, name, file)}`;
 const font = `file://${path.join(root, 'docs/fonts/hanken-grotesk-latin.woff2')}`;
@@ -154,41 +144,41 @@ const icon = `file://${path.join(root, 'extension/icons/icon-32.png')}`;
 const box = (d, moment, sel) => { const b = d.moments.find(m => m.name === moment)?.boxes?.[sel]; return b ? [b[0] + b[2] / 2, b[1] + b[3] / 2, b] : null; };
 
 const SHOTS_DEF = {
-  // 1. the idea, on Wikipedia: two lines, two clicks, the dance at the end
-  hero() {
-    const d = data('wiki'), m = d.moments.find(x => x.name === 'end');
-    const pts = route(d, m.at), cl = clicks(d, m.at);
+  // the idea, on Wikipedia: a goal, two clicks, the dance at the end
+  goal() {
+    const d = data('goal'), m = d.moments.find(x => x.name === 'end');
+    const pts = route(d, m.at), cl = clicks(d, m.at), said = d.events.filter(e => e.type === 'action' && e.state === 'now').map(e => e.label);
     return `stage.style.background = NAVY;
-      html('<h1 style="position:absolute;left:60px;top:42px;font-size:58px;color:${PINK}">Write what to click. It clicks.</h1>');
-      html('<div class="sub" style="position:absolute;left:62px;top:116px;width:900px;font-size:22px;color:${CREAM}">Dexter-1 runs on your GPU, looks at the tab and moves the mouse for you.</div>');
-      const g = windowAt({ x: 110, y: 172, w: 1060, page: '${img('wiki', 'page-end.png')}', panel: '${img('wiki', 'panel-end.png')}', view: ${JSON.stringify(d.view)}, panelW: ${d.panel[0]}, url: ${JSON.stringify(d.url)}, icon: '${icon}' });
+      html('<h1 style="position:absolute;left:60px;top:42px;font-size:58px;color:${PINK}">Say what you want. It clicks.</h1>');
+      html('<div class="sub" style="position:absolute;left:62px;top:116px;width:1100px;font-size:22px;color:${CREAM}">Two small models run on your GPU: one picks the next action, the other moves the mouse.</div>');
+      const g = windowAt({ x: 110, y: 172, w: 1060, page: '${img('goal', 'page-end.png')}', panel: '${img('goal', 'panel-end.png')}', view: ${JSON.stringify(d.view)}, panelW: ${d.panel[0]}, url: ${JSON.stringify(d.url)}, icon: '${icon}' });
       stage.appendChild(svg);
       drawRoute(${JSON.stringify(pts)}.map(g.page), ${JSON.stringify(cl)}.map(g.page), true);
-      const c = ${JSON.stringify(cl)}.map(g.page);
-      note('<span class="tag" style="background:${PINK};color:${NAVY}">1</span>Click “Dark” under “Color”', 110, 712, [c[0][0] - 10, c[0][1] + 6], 'light');
-      note('<span class="tag" style="background:${PINK};color:${NAVY}">2</span>Click “Large” under “Text”', 420, 712, [c[1][0] - 10, c[1][1] + 6], 'light');
+      const c = ${JSON.stringify(cl)}.map(g.page), said = ${JSON.stringify(said)};
+      note('<span class="tag" style="background:${PINK};color:${NAVY}">1</span>' + said[0], 110, 712, [c[0][0] - 10, c[0][1] + 6], 'light');
+      note('<span class="tag" style="background:${PINK};color:${NAVY}">2</span>' + said[1], 420, 712, [c[1][0] - 10, c[1][1] + 6], 'light');
       note('Done: the mouse dances', 735, 712, [c[1][0] + 2, c[1][1] - 30], 'light');
-      ${box(d, 'end', '#instruction') ? `const ib = g.panel(${JSON.stringify(box(d, 'end', '#instruction').slice(0, 2))});
-      note('One action per line', 1000, 712, [ib[0] + 30, ib[1] + 6], 'pink');` : ''}`;
+      ${box(d, 'end', '#goal') ? `const ib = g.panel(${JSON.stringify(box(d, 'end', '#goal').slice(0, 2))});
+      note('A goal in plain words', 985, 712, [ib[0] + 30, ib[1] + 6], 'pink');` : ''}`;
   },
-  // 2. local: the first run downloads the model, the checks
+  // local: the first run downloads the model, the checks
   local() {
     const d = data('onboarding'), m = d.moments[0];
     const gpu = box(d, m.name, '#ob-gpu'), disk = box(d, m.name, '#ob-disk'), prog = box(d, m.name, '#ob-progress');
     const s = 0.98, px = 820, py = 24;
-    const at = b => [px + (b[2][0] + 6) * s, py + (b[2][1] + b[2][3] / 2) * s];
+    const at = b => [px + (b[2][0] - 9) * s, py + (b[2][1] + b[2][3] / 2) * s];
     return `stage.style.background = CREAM;
       html('<h1 style="position:absolute;left:64px;top:70px;width:680px;font-size:64px;color:${NAVY}">No cloud.<br>No account.<br>No API key.</h1>');
-      html('<div class="sub" style="position:absolute;left:66px;top:300px;width:600px;font-size:22px;color:${NAVY}">The model downloads once, 338 MB, and runs on your GPU through WebGPU. The frames of the tab stay on this computer.</div>');
+      html('<div class="sub" style="position:absolute;left:66px;top:300px;width:600px;font-size:22px;color:${NAVY}">The models download once, 338 MB and 892 MB for goals, and run on your GPU through WebGPU. The frames and the text of the tab stay on this computer.</div>');
       const p = html('<img src="${img('onboarding', 'panel-download.png')}" style="position:absolute;left:${px}px;top:${py}px;width:${360 * s}px;height:${800 * s}px;border-radius:16px;box-shadow:0 30px 70px rgba(26,32,57,.28),0 0 0 1px rgba(26,32,57,.08)">');
       stage.appendChild(svg);
-      note('Checks WebGPU first<small>an f16 GPU needs about 1.4 GB of its memory</small>', 340, 470, ${JSON.stringify(at(gpu))}, 'dark');
+      note('Checks WebGPU first<small>0.5 GB of its memory, 1 GB more for goals</small>', 340, 470, ${JSON.stringify(at(gpu))}, 'dark');
       note('Kept in the extension’s storage<small>delete it in Settings any time</small>', 340, 560, ${JSON.stringify(at(disk))}, 'dark');
       note('Resumes where it stopped<small>and checks the SHA-256</small>', 340, 650, ${JSON.stringify(at(prog))}, 'dark');
       const s = mk('svg', { width: 300, height: 330 }, stage); s.style.cssText = 'position:absolute;left:40px;top:430px;overflow:visible';
       pose(s, { clip: 'floss', t: 1000, size: 18.5, x: 120, y: 330 });`;
   },
-  // 3. the lines the extension runs itself, on the shop: Type, Wait, Dance
+  // the lines the extension runs itself, on the shop: Type, Wait, Dance
   lines() {
     const d = data('shop'), m = d.moments.find(x => x.name === 'pose');
     const pts = route(d, m.at), cl = clicks(d, m.at), plan = box(d, 'pose', '#plan');
@@ -205,22 +195,16 @@ const SHOTS_DEF = {
       note('<span class="tag" style="background:${CREAM};color:${NAVY}">Wait 2 s</span>it stands by', c[1][0] + 130, c[1][1] - 150, [c[1][0] + 18, c[1][1] - 40], 'dark');
       ${plan ? `const pb = g.panel(${JSON.stringify(plan.slice(0, 2))}); note('The panel marks each line', 900, 712, [pb[0] - 30, pb[1]], 'dark');` : ''}`;
   },
-  // 4. a real web app: the transfer list of ComponentBench, five lines, five clicks
-  apps() {
-    const d = data('transfer'), m = d.moments.find(x => x.name === 'end');
-    const pts = route(d, m.at), cl = clicks(d, m.at);
+  // the question before a click that cannot be undone
+  ask() {
+    const d = data('ask');
     return `stage.style.background = '${DEEP}';
-      html('<h1 style="position:absolute;left:60px;top:42px;font-size:58px;color:${CREAM}">Works in real web apps</h1>');
-      html('<div class="sub" style="position:absolute;left:62px;top:116px;width:1000px;font-size:22px;color:${PINK}">Dialogs, checkboxes, transfer lists: five lines, five clicks, the columns move.</div>');
-      const g = windowAt({ x: 110, y: 172, w: 1060, page: '${img('transfer', 'page-end.png')}', panel: '${img('transfer', 'panel-end.png')}', view: ${JSON.stringify(d.view)}, panelW: ${d.panel[0]}, url: ${JSON.stringify(d.url)}, icon: '${icon}' });
-      stage.appendChild(svg);
-      drawRoute(${JSON.stringify(pts)}.map(g.page), ${JSON.stringify(cl)}.map(g.page));
-      const c = ${JSON.stringify(cl)}.map(g.page);
-      note('<span class="tag" style="background:${PINK};color:${NAVY}">2 3</span>“Profit margin” goes right', 110, 712, [c[2][0] - 6, c[2][1] + 10], 'light');
-      note('<span class="tag" style="background:${PINK};color:${NAVY}">4 5</span>“Notes” goes left', 470, 712, [c[4][0] + 4, c[4][1] + 12], 'light');
-      note('A ComponentBench task<small>from the Dexter-1 release</small>', 150, 300, null, 'pink');`;
+      html('<h1 style="position:absolute;left:60px;top:42px;font-size:58px;color:${CREAM}">It asks before it deletes</h1>');
+      html('<div class="sub" style="position:absolute;left:62px;top:116px;width:1100px;font-size:22px;color:${PINK}">Also before it pays, sends or publishes, and when it is not sure what to click.</div>');
+      windowAt({ x: 110, y: 172, w: 1060, page: '${img('ask', 'page-ask.png')}', panel: '${img('ask', 'panel-ask.png')}', view: ${JSON.stringify(d.view)}, panelW: ${d.panel[0]}, url: 'https://projects.example/alpha-service', icon: '${icon}' });
+      stage.appendChild(svg);`;
   },
-  // 5. the mouse: colours, sizes, and the mascot
+  // the mouse: colours, sizes, and the mascot
   character() {
     const d = data('settings'), m = d.moments[0];
     const themes = box(d, m.name, '#themes'), size = box(d, m.name, '#size-field');
@@ -250,7 +234,7 @@ const SHOTS_DEF = {
   },
 };
 
-const order = ['hero', 'lines', 'apps', 'local', 'character'];
+const order = ['goal', 'lines', 'ask', 'local', 'character'];
 const browser = await chromium.launch({ executablePath: chromeForTesting(), headless: true, args: ['--allow-file-access-from-files'] });
 const out = path.join(root, 'release/cws');
 fs.mkdirSync(out, { recursive: true });

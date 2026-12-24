@@ -10,12 +10,17 @@
       if (!inner || inner === el) break;
       el = inner;
     }
+    return el;
+  }
+
+  function control(x, y) {
+    const el = hit(x, y);
     if (!el || el.matches('iframe, frame')) throw new Error('Cannot control this part of the page.');
     return el;
   }
 
   function scroll(x, y, dx, dy) {
-    const target = hit(x, y);
+    const target = control(x, y);
     const wheel = new WheelEvent('wheel', { clientX: x, clientY: y, deltaX: dx, deltaY: dy, bubbles: true, cancelable: true, composed: true });
     if (!target.dispatchEvent(wheel)) return;
     for (let el = target; el; el = el.parentElement || el.getRootNode().host) {
@@ -30,7 +35,8 @@
 
   function pointer(state, cmd) {
     const { x, y, scrollTicks } = cmd;
-    const target = hit(x, y);
+    // The pointer can pass over an embedded frame. It cannot press there.
+    const target = (cmd.left && !state.left) || (cmd.right && !state.right) ? control(x, y) : hit(x, y) ?? document.documentElement;
     const send = (type, button, detail = 0, el = target) => {
       const EventType = type.startsWith('pointer') ? PointerEvent : MouseEvent;
       return el.dispatchEvent(new EventType(type, {
@@ -159,17 +165,21 @@
   browser.runtime.onConnect.addListener(port => {
     if (port.name !== 'dexterity-input') return;
     const state = { buttons: 0 };
-    const width = innerWidth, height = innerHeight;
+    const resize = () => port.postMessage({ view: [innerWidth, innerHeight] });
+    addEventListener('resize', resize);
     port.onMessage.addListener(msg => {
       try {
-        if (document.hidden || innerWidth !== width || innerHeight !== height) throw new Error('The active tab or its size changed.');
-        if (msg.kind === 'mouse') pointer(state, msg.command);
+        if (document.hidden) throw new Error('The active tab changed.');
+        // A press that was meant for another size of the view goes nowhere: the session gives the line again.
+        const stale = msg.size && (msg.size[0] !== innerWidth || msg.size[1] !== innerHeight);
+        if (msg.kind === 'mouse') { if (!stale || !(msg.command.left || msg.command.right)) pointer(state, msg.command); }
         else if (msg.kind === 'scroll') scroll(msg.x, msg.y, msg.dx, msg.dy);
         else if (msg.kind === 'key') keypress(msg.key);
-        port.postMessage({ ok: true, width, height });
+        port.postMessage({ ok: true, width: innerWidth, height: innerHeight });
       } catch (e) { port.postMessage({ error: e.message }); }
     });
     port.onDisconnect.addListener(() => {
+      removeEventListener('resize', resize);
       if (state.buttons && state.over?.isConnected) {
         state.over.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1, pointerType: 'mouse' }));
       }

@@ -7,8 +7,8 @@ For the subsequent WebGPU changes, prefix cache and optional Fast profile, see [
 ## Summary
 
 - **Runtime:** our own, in WGSL on WebGPU (`runtime/src/`). It matches the MLX float32 reference: the pointer differs by 0.02 px, the status and the gesture agree to the third decimal place. A step on the M2 Max takes 437 ms (median). ORT-web, the best ready-made runtime, takes 910–926 ms for the same step.
-- **Compression:** trellis quantization with LDLQ, 3 bits per weight for the linear layers and the embeddings. The bundle is 338 MB instead of 4.4 GB in float32 and 1.7 GB in f16. In the closed loop, none of the 32 episodes changed its outcome compared with float32. Details are in "Weight compression".
-- **Extension:** the MV3 prototype in `extension/` clicks the tasks of the synthetic scenes: 15 of 16 hits with the TCQ weights on a live page (tab video, mouse and lock, median step 505 ms). Commands come as a list, one action per line. Loading the model from OPFS takes 1.8–2.2 s. Details are in "MV3 extension".
+- **Compression:** trellis quantization with LDLQ, 3 bits per weight for the linear layers and the embeddings. The bundle is 338 MB instead of 4.4 GB in float32 and 1.7 GB in f16. The current weights file has a median pointer deviation of 1.6 px from float32 on held-out inputs, and stays at 3 bits in GPU memory. Details are in "Weight compression".
+- **Extension:** the MV3 prototype in `extension/` clicks the tasks of the synthetic scenes: 15 of 16 hits with the TCQ weights on a live page (tab video, mouse and lock, median step 428 ms). Commands come as a list, one action per line, or from a second model, the planner, that turns a goal in plain words into actions. Loading the model from OPFS takes 1.8–2.2 s. Details are in "MV3 extension".
 - **The original full step exceeded the 133 ms target.** A step is a prefill of about 1100 tokens plus vision on 3668 patches, about 1.9 TFLOP. The MLX bf16 reference in native code on the same Mac takes 330 ms.
 
 ## Test setup
@@ -45,7 +45,7 @@ Profile of our runtime (ms per step): mlp.up 65.4; gdn.proj 55.1; mlp.down 36.1;
 
 Prototype: `extension/`, built with `node tools/build_extension.mjs` → `dist/extension` (copies `runtime/src` and the tokenizer).
 
-- **Side panel** (`panel.html`, `panel.js`, `weights.js`, `data.js`). The first run shows onboarding: a check of WebGPU (adapter, `shader-f16`) and of storage space, then the model download into OPFS with progress, speed and time left. The download is saved every 32 MB and resumes with a Range request after a break; the published file is checked against its SHA-256, and `navigator.storage.persist()` asks the browser not to evict it. Another address or a local file also works. Then come three tabs. Run: commands, scenarios, saved lists, start and stop, step statistics, a frame preview, the log. History: past runs (page, lines, how many ran, steps, time, why the run ended); the service worker writes the record, so it exists even when the panel is closed. Settings: the cursor, colour and size of the mouse with a live preview, motion, the line-end rule, the time limit, the lock, capture, loading, deleting and replacing the model, history and sync. Sync goes through `chrome.storage.sync` (the Google account, if sync is on in Chrome): settings, saved lists and the 60 newest runs, one item each, because an item is limited to 8 KB and the whole storage to 100 KB.
+- **Side panel** (`panel.html`, `panel.js`, `weights.js`, `downloads.js`, `data.js`). The first run shows onboarding: a check of WebGPU (adapter, `shader-f16`) and of storage space, a choice between commands only and goals too, then the download into OPFS with progress, speed and time left. The offscreen document downloads, one model after the other, so it goes on when the panel closes. The download is saved every 32 MB and resumes with a Range request after a break; the published file is checked against its SHA-256, and `navigator.storage.persist()` asks the browser not to evict it. Another address or a local file also works. Then come three tabs. Run: commands, scenarios, saved lists, start and stop, step statistics, a frame preview, the log. History: past runs (page, lines, how many ran, steps, time, why the run ended); the service worker writes the record, so it exists even when the panel is closed. Settings: the cursor, colour and size of the mouse with a live preview, motion, the line-end rule, the time limit, the lock, capture, loading, deleting and replacing the model, history and sync. Sync goes through `chrome.storage.sync` (the Google account, if sync is on in Chrome): settings, saved lists and the 60 newest runs, one item each, because an item is limited to 8 KB and the whole storage to 100 KB.
 - **Commands** (`scenarios.js`): one line is one mouse action. The model does one concrete instruction best (the Limitations section of the release post), so a scenario is a list of such lines, and they run in turn. The panel has 14 templates (click, menu item, checkbox, date, right-click, double-click, drag, slider, scroll; without the model: drag by pixels, typing, a key, scroll under the pointer, a pause; the panel selects the `…` to replace) and 17 scenarios: 7 everyday ones and 10 from the Dexter-1 demos (5 components, 5 sites). The demo lines are the verbatim prompts of the web episodes from the release post (`episodes.json` of the replayer), without the planner's retries and pixel corrections; games are not included. Your own lists are saved in `chrome.storage.local`. A line ends at the first button release or on the model's status (a choice in the panel); lines that start with Scroll, Double-click, Hover or Move always end on the status. The time limit applies to each line. The `impossible` status stops the whole run.
 - **Service worker** (`background.js`): attaches `chrome.debugger`, measures the viewport in CSS pixels, starts the capture, injects `mouse.js` and `overlay.js`, and sends the mouse through `Input.dispatchMouseEvent` (moves, presses with `clickCount` for a double click, the wheel at 40 px per line).
 - **Offscreen document** (`offscreen.js`): WebGPU, the model, the 30 Hz loop. Each captured frame is composed on the GPU at the viewport size (the tint is subtracted, the standard arrow is drawn at the pointer) and written to a ring of 12 textures. A step is built from the history: `StepBuilder` (prompt, layout, states, RoPE) and `GpuPixels` (resize and patches on the GPU), then the model and `StepPlayer`. The lines of one run share one stream: frames and mouse history continue, and `StepPlayer.next(endRule)` resets the steps and requests but keeps the buttons and the frame clock. A step result carries its line number; an answer for an earlier line is dropped. At most one step runs on the GPU, because the plan's readback buffer is shared.
@@ -61,15 +61,16 @@ Prototype: `extension/`, built with `node tools/build_extension.mjs` → `dist/e
   - Check with `bench/keys-test.html`: 30 characters (Cyrillic included) and 3 keys gave 33 keydowns, and all events were trusted. The string "Привет, мир! 😀 #1" (Russian for "Hello, world!") reached the field intact. Ctrl+A with Backspace cleared the field, and Enter submitted the form. `Scroll down 5` scrolled the list under the cursor by 200 px; the page stayed in place.
 - **Dirty frames**: a frame painted while the mouse is not at the pointer is dirty. The dirty windows are flights, until the stop and 35 ms more (in smooth mode, everything outside the rest intervals of the route). The whiskers of a press or a release do not make a frame dirty: the mouse stands at the pointer then. A request with a dirty new frame waits for the first clean one (150 ms at most); a dirty early frame is replaced by the previous clean one. Other cursor modes: `arrow`, an arrow in the DOM; `hidden`, no cursor on the page.
 - **Tab lock** (`lock`, on by default): `Input.setIgnoreInputEvents` drops all input, including the events of CDP itself (checked). So the worker lifts the lock only while it sends the agent's events. A hover from an agent event persists after the lock returns, and input comes back by itself when the debugger detaches. The tab's edges are tinted with four gradients of one colour with a known alpha profile. The offscreen document subtracts them from the model frame: `(frame − c·(1 − k)) / k`, where `k` is the product of `(1 − α)` of the four bands. The overlay reports the size of the area under the bands (the viewport without classic scroll bars) when it shows and on every change.
+- **A tab that is not in front**: Chrome holds back the pointer moves and the wheel of a page that nobody sees and paints no frames of it. A goal in such a tab ended as reached without one click. `Emulation.setFocusEmulationEnabled` keeps the page as if it were in front until the debugger detaches. A run also ends well only when the page has taken all its input, for which it has 5 s; while the page shows a message, the run waits for the answer.
 - **Protocol**: it follows `StepPlayer` of the reference client (`runtime/src/player.js`). An answer plays from the frame it arrives on, the next request goes out 2 frames after the step starts, the history of 60 states is padded by repeating the first observation, and the early frame is the latest frame at least 200 ms older. A known difference: the server normalizes the duration of short clicks in the history; with one row per frame this is an identity transform, so the step is skipped.
 
 Capture:
-- The default is tab video (`tabCapture`): raw frames, no encoding or decoding. It works only after the extension is invoked on that tab (a click on its icon). Without that, Chrome answers "Extension has not been invoked for the current page", and the run falls back to the screencast. The test replaces the click with the `--allowlisted-extension-id` flag.
+- The default is tab video (`tabCapture`): raw frames, no encoding or decoding. It works only after the extension is invoked on that tab (a click on its icon). A panel that the browser opens by itself on that click (`openPanelOnActionClick`) does not count, so up to 0.2.1 a run always used the screencast; since 0.3.0 the extension opens the panel in `action.onClicked`. Without the click, or on another site after it, Chrome answers "Extension has not been invoked for the current page", and the run falls back to the screencast. It also does so when the video does not start or its frames do not cover the viewport. Where a video frame cannot be copied to a WebGPU texture (Chromium on Linux without a GPU), its pixels go through a canvas on the CPU. The test replaces the click with the `--allowlisted-extension-id` flag.
 - CDP screencast (`Page.startScreencast`): the debugger is already attached for input, so no permissions are needed. Frame formats: JPEG q50 (the reference client sends frames this way), WebP q100 or PNG. On the float32 reference, JPEG q50 and near-lossless JPEG q100 4:4:4 give the same result: 24 and 23 hits of 32, 13 and 13 of the 16 episodes from the centre, clicks 0.6 px apart in the median.
 - `captureVisibleTab` is limited to two calls per second and is not used.
 
 Bugs found and fixed:
-- When the debugger attaches, Chrome shows the "extension is debugging this browser" bar, and the viewport shrinks by about 56 px. The size measured right after attaching went stale, a 1280×744 frame was stretched to 1280×800, and the clicks landed 29–38 px too low. Now the worker waits until the viewport size stops changing, and the offscreen document stops the run if the frame's aspect ratio differs from the viewport's by more than 2%.
+- When the debugger attaches, Chrome shows the "extension is debugging this browser" bar, and the viewport shrinks by about 56 px. The size measured right after attaching went stale, a 1280×744 frame was stretched to 1280×800, and the clicks landed 29–38 px too low. Now the worker waits until the viewport size stops changing, and the offscreen document takes no frame whose aspect ratio differs from the viewport's by more than 2%.
 - `chrome.scripting.executeScript({ files: [a, b] })` in Chrome for Testing 151 ran only the last file. The overlay crashed at start because `mouse.js` did not load. Now each file is injected in its own call.
 - A persistent test profile kept an old service worker script while the extension pages loaded fresh from disk. The old worker lost the list of lines and did not inject `mouse.js`. The test deletes `<profile>/Default/Service Worker` before launch and checks that the running worker's code is in `dist/extension/background.js`.
 
@@ -156,13 +157,15 @@ Not checked:
 Requirement: macOS, Linux, Windows, any CPU architecture.
 
 - WebGPU in Chrome: Windows, macOS and ChromeOS since version 113. On Linux it is on by default only for Intel Gen12+ (Chrome 144) and for NVIDIA with drivers from 2024-05 on Wayland (Chrome 147–148). `shader-f16` for NVIDIA on Linux arrived in Chrome 155–156. Source: [What's New in WebGPU](https://developer.chrome.com/docs/web-platform/webgpu/news).
-- The runtime does not need `shader-f16`. Without it the kernels are rewritten to store f32. Checked on the M2 Max with f32 forced: the pointer differs from the reference by 0.01 px, GPU memory 3.1 GB.
+- The runtime does not need `shader-f16`. Without it the kernels are rewritten to store f32. Checked on the M2 Max with f32 forced: the pointer differs from the reference by 0.01 px, GPU memory 3.1 GB with the first weights file and 446 MB with packed weights.
+- The runtime needs `Float16Array`: Chrome 135 or Firefox 129.
+- `tests/run.test.mjs` starts the built extension in Chromium with stand-ins for the models, on Linux, Windows and macOS (`.github/workflows/extension.yml`).
 - Kernels with `subgroupAdd` are enabled only for a subgroup size of 32. For other sizes (Mali 4–16, Intel 8–16, AMD and Adreno 64) the sum goes through workgroup memory. A test in a Linux container found this bug: SwiftShader gives subgroups of 4 threads.
 - The trellis encoder works without a Mac: an MLX kernel on Apple silicon and torch (CUDA or CPU) on other platforms, and the codes match bit for bit. The full export (`tools/export_tcq.py`) still needs Apple silicon: the Hessians for LDLQ are collected on the reference model in MLX.
 
 ## Weight compression
 
-The choice is trellis-coded quantization (TCQ, the QTIP scheme, our own implementation) with Hessian-based error compensation (LDLQ): 3 bits per weight in all linear layers of the LM, vision and merger, and in the embedding table. The median pointer deviation from float32 is 2.2 px, and the gesture matches on all held-out inputs. In the closed loop none of the 32 episodes changed its outcome: success 0.75, click 0.844, 4.62 steps, as with float32. The step does not get faster: the weights are decoded to f16 at load, and the computation stays the same. Compression reduces the download and the storage.
+The choice is trellis-coded quantization (TCQ, the QTIP scheme, our own implementation) with Hessian-based error compensation (LDLQ): 3 bits per weight in all linear layers of the LM, vision and merger, and in the embedding table. In the first weights file the median pointer deviation from float32 is 2.2 px, and the gesture matches on all held-out inputs. In the closed loop none of the 32 episodes changed its outcome: success 0.75, click 0.844, 4.62 steps, as with float32. The current file has a median of 1.6 px, and 4 of 32 episodes changed: see "Calibration on both profiles". The weights also stay at 3 bits in GPU memory: see "Products on packed weights".
 
 ### How it was evaluated
 
@@ -189,6 +192,8 @@ The choice is trellis-coded quantization (TCQ, the QTIP scheme, our own implemen
 | OrbitQuant + GPTQ | 3.01 | 2.50 | 26.5 | 66.2 | 1.0 | 0.092 | 0.812 / 0.906 / 3.66 |
 | TCQ + LDLQ | 4.04 | 0.68 | 7.5 | 18.1 | 1.0 | 0.073 | 0.812 / 0.875 / 4.44 |
 | **TCQ + LDLQ** | **3.05** | **2.24** | **8.4** | 256 | **1.0** | 0.082 | **0.75 / 0.844 / 4.62** |
+| **TCQ + LDLQ, input side rotated only** (with 3-bit embeddings) | **3.05** | **1.44** | **7.9** | 19.6 | **1.0** | 0.069 | 0.812 / 0.906 / 3.78 |
+| **The same, calibrated on both profiles** (`dexter-tcq3-v2.bin`) | **3.05** | **1.64** | **10.0** | 17.4 | **1.0** | 0.050 | 0.719 / 0.875 / 4.12 |
 | TCQ + LDLQ, LM 2 bits, vision and merger 4 | 2.38 | 5.57 | 25.5 | 255 | 0.963 | 0.343 | 0.688 / 0.844 / 4.62 |
 | TCQ + LDLQ, LM 2 bits, vision and merger 3 | 2.22 | 5.98 | 25.6 | 255 | 1.0 | 0.318 | 0.719 / 0.844 / 4.75 |
 | TCQ + LDLQ | 2.05 | 6.11 | 57.9 | 290 | 0.963 | 0.488 | 0.625 / 0.75 / 5.88 |
@@ -201,7 +206,7 @@ The bits per weight include the overhead: group scales, row scales, the initial 
 Observations:
 - Scalar methods without error compensation (RTN, HQQ) fall apart already at 3 bits: p90 is about 260–300 px, so the pointer goes to another element.
 - Sensitivity by part with RTN at 3 bits, group 64 (one part quantized at a time, all 51 inputs): LM, median 2.45 px and p90 35 px; vision, 5.5 and 110 px; merger, 0.67 and 2.4 px. Vision with 85M parameters is more sensitive than the LM with 498M.
-- TCQ at 3 bits is more accurate than GPTQ with rotation at 3.3 bits (p90 8.4 against 12.8 px) and does not change the closed-loop behaviour. The maximum of 256 px on one held-out input, at a median of 2.2 px, comes from an input where the model chooses between two elements.
+- TCQ at 3 bits is more accurate than GPTQ with rotation at 3.3 bits (p90 8.4 against 12.8 px) and in the first layout does not change the closed-loop behaviour. The maximum of 256 px on one held-out input, at a median of 2.2 px, comes from an input where the model chooses between two elements.
 - Closed-loop episodes whose outcome (hit or click) differs from float32: TCQ 3 bits, 0 of 32; TCQ 4 bits, 2; OrbitQuant + GPTQ 3 bits, 3; GPTQ with rotation 3.3 bits, 4; TCQ 2 bits, 4; TCQ without Hessian, 21. The success of 0.81 of several variants against 0.75 of float32 comes from the same 2–3 switched episodes, not from an improvement.
 - 2–4 episodes of 32 are borderline: any small perturbation of the weights changes their outcome. TCQ at 4 bits is more accurate than TCQ at 3 bits in the open loop but changed 2 outcomes, so the zero at 3 bits is partly chance. The open loop is the more reliable comparison: there TCQ at 3 bits lies between GPTQ at 4.2 and at 3.3 bits.
 - At 2 bits the LM causes most of the loss: success drops to 0.63–0.72. Vision and merger at 3-bit TCQ work as well as at 4 bits.
@@ -228,9 +233,138 @@ The embedding table, 248320 × 1024 (254M parameters), is needed only to read th
 
 Of the 338 MB, the 594.5M linear-layer weights at 3.048 bits take 226 MB, the embeddings 97 MB, and the norms, GDN convolutions and heads in f16/f32 about 15 MB.
 
-At load the GPU decodes the trellis, applies the inverse rotation and writes f16 matrices: 146 tensors in 1.2 s on the M2 Max in Low Power mode (`bench/codec-test.html`). The result matches the Python decoder up to f16 rounding (3·10⁻⁵ at most). In the extension, loading from OPFS together with decoding takes 1.8–2.2 s, and the GPU memory is 1.43 GB.
+For bundles of the first layout, the GPU decodes the trellis at load, applies the inverse rotation and writes f16 matrices: 146 tensors in 1.2 s on the M2 Max in Low Power mode (`bench/codec-test.html`). The result matches the Python decoder up to f16 rounding (3·10⁻⁵ at most). In the extension, loading from OPFS together with decoding takes 1.8–2.2 s, and the GPU memory is 1.43 GB.
 
 An end-to-end check of a step in the browser from raw frames (`bench/step-test.html`, scene 12): with the TCQ weights the pointer differs from float32 by 0.16 px, the gesture is the same, and the status probability differs by 0.04.
+
+### Products on packed weights
+
+The runtime no longer expands the weights. `runtime/src/packed.js` keeps the codes in GPU memory, and the matrix kernel decodes a tile, multiplies and drops it.
+
+How a weight is decoded without a walk:
+- A trellis state holds the last L / K = 4 codes. A window of the stream gives any weight directly, and four adjacent weights are four overlapping 12-bit fields of one 32-bit window. Two words give eight weights.
+- At load a small pass moves each 16 × 16 tile to a word boundary, with the oldest bit first: 25 words, 3.125 bits per weight.
+- The values come from the same table of 4096 numbers, 8 KB in float16.
+
+The rotation moves to the activations. The codes describe W V, so the kernel computes y = (W V)(Vᵀ x). The first version rotated the outputs too, as QTIP does, and needed one more pass per matrix, about 38 ms per step. Rotating the input side only gives the same weight error in every layer that was compared (0.17–0.20 for the planner model below) and a better pointer on the held-out inputs: median 1.44 against 2.24 px, maximum 19.6 against 256 px. In the closed loop 2 of 32 episodes changed, both from no click to a click. These figures are with a calibration on full inputs; the next section has those of the released file.
+
+`tools/export_tcq.py` therefore writes a new layout: input rotation only, and each fused runtime matrix (gate and up; q, k and v) coded as a whole. The size stays at 338 MB. Bundles of the first layout still load: `codec.js` expands them to float16 as before.
+
+Measured on the M2 Max, packed and expanded in turn on the same weights (`bench/runtime-test.html`, scene 12, 1114 rows; `bench/prefix-test.html`, fast profile, 330 rows):
+
+| | Packed, 3 bits | Expanded, f16 | Ratio |
+|---|---|---|---|
+| Full step, 1114 rows | 381 ms | 323 ms | 118% |
+| Full step, without `shader-f16` | 489 ms | 496 ms | 99% |
+| Fast profile, full step | 117 ms | 98 ms | 120% |
+| Fast profile, prefix reused | 30.0 ms | 23.6 ms | 127% |
+| Fast profile, default WebGPU limits and no optional features, full step | 150 ms | 151 ms | 99% |
+| The same, prefix reused | 35.9 ms | 34.2 ms | 105% |
+| GPU memory, model and buffers of the full step | 394 MB | 1331 MB | 30% |
+| The same without `shader-f16` | 446 MB | 2558 MB | 17% |
+
+In the extension the weights take 248 MB of GPU memory instead of 1203 MB.
+
+- On this GPU the packed step takes 18–27% longer with `shader-f16`. The M2 Max has 400 GB/s of memory bandwidth, so expanded weights are not limited by memory here. GPUs with less bandwidth were not measured.
+- Without `shader-f16` both are about equally fast. The size of the workgroup memory decides how many workgroups run at once: with float32 tiles the kernel was more than twice as slow as with packed pairs of float16.
+- Tiles of 64 rows are the fastest on long inputs, 48 rows on 330 rows, 32 rows below 192. On short inputs the narrow projections split their columns between four workgroups. A step that reuses the prefix still gives the same bits as a full step (`bench/prefix-test.html`).
+- `bench/packed-test.html` compares single layers with expanded weights for 2, 3 and 4 bits, short and long inputs and every activation: the relative error is at most 6·10⁻⁴, the size of the float16 rounding of the expanded weights. It also checks that rows computed in a short input have the same bits as in a long one. It passes in Chrome (Metal, with and without `shader-f16`), in Firefox 162 and on SwiftShader (Vulkan, subgroups of 4).
+- Extension test, 16 tasks with smooth motion, the same day: with full inference 15 hits and a median step of 428 ms, against 15 hits and 381 ms for the first file; the same task misses. With fast inference 14 hits and 131 ms, against 15 hits and 121 ms. Raw files: `raw/extension-packed-*.json` and `raw/extension-first-file-*.json`.
+- The same test with the final build on 24 December: 15 hits with full inference and 15 with fast. Other programs kept the Mac busy, so the times of that run are not usable.
+
+### Calibration on both profiles
+
+With the Hessians of full inputs only, an earlier, unreleased version of the new file hit 12–13 of 16 tasks in the extension test with fast inference, the first layout 15. Fast has other image sizes (a 192 px crop instead of 672 px) and 8 cursor states instead of 60, and its inputs were not in the calibration. `tools/export_tcq.py --profiles full,fast` now collects the Hessians of both and gives them the same weight.
+
+`bench/profile-test.html` runs the 16 tasks from many cursor positions, half of them within 60 px of the target, and `tools/profile_compare.py` compares the pointer with the f16 weights. The positions below are not those on which the difference was first looked at. The rule was set before: the new calibration is taken if it is significantly closer to f16 with fast inference and not worse with full.
+
+| Inputs | Weights | Median, px | p90, px | Over 20 px | On the target |
+|---|---|---|---|---|---|
+| Fast, 320 | f16 | | | | 166 |
+| | First layout | 1.72 | 7.0 | 11 | 163 |
+| | New layout, full calibration | 1.77 | 6.8 | 11 | 163 |
+| | **New layout, both profiles** | **1.40** | **5.6** | 12 | 162 |
+| Full, 160 | f16 | | | | 95 |
+| | First layout | 0.59 | 10.4 | 13 | 96 |
+| | New layout, full calibration | 0.63 | 3.9 | 4 | 93 |
+| | **New layout, both profiles** | **0.52** | **4.4** | 3 | 94 |
+
+- With both profiles the pointer is closer to f16 than with the full calibration on 191 of 320 fast inputs (sign test, z = 3.5) and on 88 of 160 full ones (z = 1.3).
+- The new layout with the full calibration was level with the first layout on fast inputs (156 of 320), so the difference in the extension test probably comes from a few tasks at the border between two targets. Sixteen tasks are too few to compare weights.
+- The float32 test above, repeated with both profiles on tasks 0–7: median 1.64 px, p90 10.0 px, maximum 17.4 px. In the closed loop 4 of 32 episodes changed: two from a hit to a miss, one from a miss to a hit, one from no click to a miss.
+
+### Planner model on the same runtime
+
+[T-Decision-1-2B](https://huggingface.co/t-tech/T-Decision-1-2B) (2.2B parameters, a decision model on the Qwen3.5 decoder, Apache 2.0) is the planner: it reads a list of the page's controls and picks the next action. `runtime/src/decision.js` runs its text part on the same kernels and the same packed weights as Dexter-1. [planner.md](planner.md) says how we chose it.
+
+- The model answers typed questions about a state. Its attention shows the whole prompt to every token, so each question is one pass over the state and the question. The runtime also runs Saif 0.8B and d3.1-nano; the attention of the latter lets several questions share one pass over the state (`meta.attention` of the bundle).
+- `tools/planner_hessians.py` collects the Hessians, `tools/export_planner.py` codes the text layers, the embeddings and the rows of the vocabulary head for the answer codes. `tools/planner_answers.py` gives reference answers in MLX from the original weights or from a coded bundle.
+- Calibration: 185 planner requests in English and Russian, from the development scenarios and from two decisions for each of 59 goals on 18 pages of 16 sites (`bench/planner/calibration.json`). The recorded test requests and the test scenarios use other pages. Six of the live tasks start on a page that is also in the calibration, with other goals or close variants of them.
+- Check of the port: on 77 recorded test requests (83 questions) the tokens are the same, and the browser and MLX in float32 with the same 4-bit weights choose the same answer every time. The probabilities differ by 0.009 at most.
+
+| T-Decision-1-2B | Original | 4 bits |
+|---|---|---|
+| Bundle | 6.5 GB (float32, with the vision tower) | 892 MB |
+| GPU memory, weights and buffers | | 1008 MB |
+| Choices, same as float32 | | 62 of 64 |
+| Yes/no answers, same as float32 | | 19 of 19 |
+| Probability of a choice, median / largest difference from float32 | | 0.013 / 0.164 |
+| One request on the M2 Max, median / longest | | 152 / 1034 ms |
+| One question over a page of 1950 tokens | | 963 ms |
+| Development scenarios, right final state / clean finish | | 12 / 12 of 12 |
+| Test scenarios, right final state / clean finish | | 11 / 11 of 12 |
+
+In both choices that differ, the first option of the original has a probability of 0.55 and 0.56, so the planner asks the person there. The embeddings have 3 bits. We did not make a 3-bit variant of this model: with d3.1-nano 3 bits saved 170 MB, changed 4 of 64 choices and were not faster, because the products and not the memory limit the speed here.
+
+### Goals in the extension
+
+`extension/task.js` runs in the offscreen document next to the pointer model. `extension/page.js` lists the controls of the page, `extension/planner.js` turns the list and the goal into questions, and the pointer model clicks the chosen control. The live tasks showed faults outside the model, now fixed:
+
+- A checkbox that the page draws itself is transparent, so the list missed it. It is now listed through itself or its label. A dropdown without a label is listed by its name attribute, its id or its options.
+- A text field without a button next to it needs Enter. The planner presses it when the page has no button and no other field, and the field does not look like a message. In a search field it presses Enter too, unless that would press a button that needs permission.
+- One action seldom does two parts of a goal. A part after the first open one counts as done only above a probability of 0.8; in a Russian Wikipedia task the planner skipped the talk page before that.
+- The run ends when the model is sure of every part. It asks again after the next action about a part that it was not sure of.
+- A press on the outermost pixel of a control passed as inside, but the rounding to whole pixels put it next to the control. The outermost pixel now counts as outside (`aimPress`).
+
+A review of the rules found cases where a goal could commit something without permission. They are now closed, each with a test in `tests/planner.test.mjs` or `tests/page.test.mjs`:
+
+- Enter in a form with a Donate or a disabled Delete button. The page reader now names the button that Enter presses.
+- Confirmations with other words ("Yes, I'm sure", "Proceed"). In a dialog with a way out and no field, every other button needs permission.
+- A press on the wrong control after the layout moved. The page reader keeps it from the page, and the action counts as missed.
+- "Create" or "Add" buttons that have nothing to do with the changed field, pressed at the end as if they saved it.
+
+Then we wrote 24 tasks for sites that the rules had not met (`wild-*` in `bench/planner/live-tasks.json`). They led to these rules of 0.3.0:
+
+- Controls that only a script makes clickable are listed: things with a hand cursor, sortable column headers, labels of hidden fields. A field without a label takes the words beside it, and a button without a name its test id or id. A picture and its title that lead to one place are one choice.
+- A box that covers the page is a dialog, also when it does not say so. In a cookie window the button for refusal is clicked without a question. When there is none, the person decides.
+- When a window from another site or a check for robots covers the page, the run waits and asks the person to answer it.
+- A goal without quotes gives its words to a search field: "find the crate serde" types `serde`.
+- When every part of the goal is probably done, but not for certain, and no next action stands out, the question to the person has "The goal is reached" as its first answer.
+- A checkbox that the run has switched is not offered again while it stays so, and an ordinal ("the second book") counts only until its entry is open.
+- Before the first question about an action the page is read once more, because it may have been half loaded.
+- After Enter the extension looks whether anything has changed. If not, the typed text counts as not sent.
+- A search text that nothing has sent is not the end, even when the model says so: the suggestions below the field come first.
+- "The second book" means the list in the content, not the menu beside it, and a page number counts by its number, not by its place among the arrows.
+- The model reads which page of a list is open and how a table is sorted. On a table with six pages, "open the second page" got a probability of 0.56 after the right click, and 0.98 with the line "Now open: page 2".
+- The model is seldom sure that a switched box completes a part. In 20 made-up cases it stayed at or below 0.22 while more boxes were to be ticked, so above 0.3 the part counts as done when the page shows the box switched.
+- Below a probability of 0.25 the person is asked. In our 158 recorded choices 22 of the 26 below that limit were wrong, and 4 of the 132 above it.
+- The control for the next page is listed however long the page is. A small note such as "[en]" comes with the words before it.
+- A page without any control can be the end: "Your order is on its way".
+
+Two more reviews followed. Each finding was tried in a browser first, and most have a test in `tests/` now:
+
+- Dates, times and numbers with a comma are set as a value. Keys go into the part of a date field that the click has hit, in the order of the system's language: "2027-01-15" gave the year 70115. A text that can be read in two ways (01/02/2027) is refused, and the person is asked before a form goes out without it.
+- While a text is typed, keys that would go elsewhere are stopped. A password reaches only its own field when the page moves the focus, and a space does not press the button of a new dialog.
+- On a Mac the old text of a field is selected with Cmd+A. Ctrl+A goes to the start of the line in CodeMirror and ProseMirror.
+- The guard against a wrong press stays until the press has come. On a page that was busy for 700 ms the press came 88 ms after the guard had gone, and another button got the click.
+- What a box that scrolls by itself has out of its view (a long menu, a tall dialog) is listed. So are buttons that fade in under the mouse. In a table, "Delete" comes with the words of its row.
+- The question on the page takes an answer only while it is visible, and a press on it no longer closes a menu of the page.
+- A goal ends when its address does not open. Before, it went on in the old page.
+- A number or a word that the goal calls so can be typed without quotes: "the status of order 204815". This came from the tasks that the rules had not seen ([planner.md](planner.md#goals-that-the-rules-had-not-seen)).
+
+`node bench/planner/drive.mjs all` runs the goal loop on all live tasks with the planner alone: Playwright clicks and types in the place of Dexter-1. It shows in a few minutes what a rule does to all tasks.
+
+npm shows a page that asks to verify that a person is there when the browser has no window. The planner answers no such page: it waits for the person, then ends the run. `live.mjs --headed` opens a window and waits for you.
 
 ### Literature (December 2026)
 
@@ -248,7 +382,7 @@ The QTIP code is under GPL-3.0, so the project has its own implementation (`tool
 [OrbitQuant](https://github.com/iamwavecut/OrbitQuant) rotates the weights with the RPBH transform and quantizes them with a scalar codebook fitted to the Gaussian distribution; the "OrbitQuant + GPTQ" variant rounds with GPTQ.
 - At 4 and 3 bits OrbitQuant + GPTQ is close to GPTQ with rotation in the median but worse in the tail: p90 26.5 against 12.8 px at 3 bits.
 - At 2 bits it keeps the median better than GPTQ (9.95 against 21.2 px), but the tail is just as bad: p90 294 px.
-- TCQ uses its RPBH rotation without changes (`tools/rotation.py`, `runtime/src/rotation.js`). A deterministic seed means that the rotation matrix need not be stored and that the inverse rotation runs on the GPU at load.
+- TCQ uses its RPBH rotation without changes (`tools/rotation.py`, `runtime/src/rotation.js`). A deterministic seed means that the rotation matrix need not be stored and that the rotation runs on the GPU: on the weights at load in the first layout, on the activations now.
 - What OrbitQuant lacks for 2–3 bits: a scalar codebook hits the Lloyd–Max limit. A trellis code with the same normalization in its place gives the gain measured above. This is the most useful direction for OrbitQuant.
 
 ## Project site

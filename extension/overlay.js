@@ -163,6 +163,7 @@
   }
   const sizes = new ResizeObserver(report);
   sizes.observe(strips[0]); sizes.observe(strips[2]);
+  addEventListener('pagehide', hideNow); // Back can bring the page as it was left, after the run
 
   api.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type !== 'dexter-cursor') return;

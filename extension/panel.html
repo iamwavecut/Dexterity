@@ -19,24 +19,30 @@
 <section id="onboarding" class="onboarding" hidden aria-labelledby="ob-h">
   <svg id="ob-mouse" class="ob-mouse" width="132" height="112" aria-hidden="true"></svg>
   <h2 id="ob-h">Welcome to Dexterity</h2>
-  <p>Dexter-1 moves the pointer in your tab. Your screen and commands stay on this device during inference.</p>
-  <p>Download <b id="ob-name"></b> (<b id="ob-size"></b>) to get started. You can remove it in Settings.</p>
+  <p>Dexterity moves the mouse and clicks for you in this tab. The models run on your own graphics card, and what is on your screen does not leave this computer.</p>
+  <fieldset id="ob-what" class="choice">
+    <legend>Download, once</legend>
+    <label><input type="radio" name="ob-what" value="goal" checked><span><b>Goals and commands</b><i id="ob-both"></i><br>Describe a whole task in one sentence, or write each click.</span></label>
+    <label><input type="radio" name="ob-what" value="lines"><span><b>Only commands</b><i id="ob-size"></i><br>You write each click. Needs less graphics memory.</span></label>
+  </fieldset>
   <ul class="checks">
     <li id="ob-gpu" data-state="wait">Checking WebGPU…</li>
     <li id="ob-disk" data-state="wait">Checking storage…</li>
   </ul>
-  <button id="ob-download" class="primary">Download the model</button>
-  <div id="ob-progress" class="progress" hidden>
+  <button id="ob-again" type="button" hidden>Check again</button>
+  <button id="ob-download" class="primary">Download</button>
+  <div id="ob-progress" class="progress" data-store="dexter.bin" hidden>
     <progress max="1" value="0"></progress>
-    <div class="row"><span id="ob-status" class="muted"></span><button id="ob-cancel" type="button">Cancel</button></div>
+    <div class="row"><span class="muted" role="status"></span><button type="button">Cancel</button></div>
+    <p class="hint"></p>
   </div>
-  <p id="ob-error" class="error" role="alert" hidden></p>
-  <details class="other">
+  <p class="error" data-store="dexter.bin" role="alert" hidden></p>
+  <details class="other source" data-store="dexter.bin">
     <summary>Other source</summary>
     <div class="row"><input id="ob-url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="ob-from-url" type="button">Download</button></div>
     <label class="file">Choose a local file…<input id="ob-file" type="file" accept=".bin"></label>
   </details>
-  <p class="hint">The weights are a 3-bit quantization of <a id="ob-base" target="_blank" rel="noopener">SteelmanLabs/Dexter-1-0.8B</a>, Apache 2.0.</p>
+  <p class="hint">You can delete the models in Settings. They are smaller versions of <a data-base="dexter.bin" target="_blank" rel="noopener">SteelmanLabs/Dexter-1-0.8B</a> and <a data-base="planner.bin" target="_blank" rel="noopener">t-tech/T-Decision-1-2B</a>, Apache 2.0.</p>
 </section>
 
 <div id="app" hidden>
@@ -49,6 +55,27 @@
   <!-- Run: the commands and the run -->
   <div role="tabpanel" id="run" aria-labelledby="tab-run">
     <section>
+      <div id="modes" class="modes" role="radiogroup" aria-label="What you give" data-chromium>
+        <label><input type="radio" name="mode" value="goal"><span>Goal</span></label>
+        <label><input type="radio" name="mode" value="lines"><span>Commands</span></label>
+      </div>
+      <div id="goal-box" hidden>
+        <textarea id="goal" rows="3" aria-label="Goal" placeholder="Search for &quot;Ada Lovelace&quot; and open the page history"></textarea>
+        <p class="hint">Start on the page where the work begins, or name it first: Open wikipedia.org and … Put the text to type in quotes. Dexterity asks you on the page when it is not sure, and before it deletes, pays, sends or publishes.</p>
+        <p id="weights-ready" class="hint" hidden>The smaller weights leave more graphics memory for goals. <button type="button" class="link">Update the model</button></p>
+        <div id="planner-get" class="callout" hidden>
+          <p>Goals need a second model, the planner. It reads the names of the page's controls and picks each action on this computer.</p>
+          <button type="button" class="planner-download"></button>
+          <div class="progress" data-store="planner.bin" hidden>
+            <progress max="1" value="0"></progress>
+            <div class="row"><span class="muted" role="status"></span><button type="button">Cancel</button></div>
+            <p class="hint"></p>
+          </div>
+          <p class="error" data-store="planner.bin" role="alert" hidden></p>
+        </div>
+      </div>
+      <div id="lines-box">
+      <p id="goal-new" class="hint" data-chromium hidden>New: describe a whole task in one sentence. <button type="button" class="link">Try a goal</button></p>
       <label class="field">Scenario <select id="scenario"><option value="">Choose a scenario…</option></select></label>
       <p id="task-link" class="hint" hidden>A ComponentBench task: <a id="task-url" target="_blank" rel="noopener">open its live page</a>, then start on that tab.</p>
       <div class="editor-title">
@@ -58,12 +85,21 @@
       <div id="templates" class="chips" aria-label="Insert a command" hidden></div>
       <textarea id="instruction" rows="5" spellcheck="false" placeholder="Click the &quot;Sort by&quot; dropdown&#10;Click &quot;Price&quot; in the Sort by menu"></textarea>
       <p class="hint">One action per line. Use the names you see in the tab.</p>
-      <div class="row"><input id="scenario-name" type="text" spellcheck="false" placeholder="Scenario name" aria-label="Scenario name"><button id="save">Save</button><button id="forget" class="danger-quiet" hidden>Delete</button></div>
-      <ol id="plan" hidden></ol>
-      <p id="sidebar-note" class="hint" hidden>Click the Dexterity toolbar button on the target tab first. Keep the tab active. Some sites ignore simulated input.</p>
+      <div class="row"><input id="scenario-name" type="text" spellcheck="false" placeholder="Scenario name" aria-label="Scenario name"><button id="save" type="button">Save</button><button id="forget" type="button" class="danger-quiet" hidden>Delete</button></div>
+      <div id="forget-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="forget-q">
+        <span id="forget-q"></span>
+        <div class="row"><button type="button" class="danger">Delete</button><button type="button">Keep</button></div>
+      </div>
+      </div>
+      <p id="task-state" class="task-state" role="status" hidden></p>
+      <button id="show-tab" type="button" hidden>Show the tab</button>
+      <p id="run-error" class="error" role="alert" hidden></p>
+      <p id="sidebar-note" class="hint" hidden>Click the Dexterity toolbar button on the target tab first. Keep the tab active and this sidebar open: closing it stops the run. Some sites ignore simulated input.</p>
       <button id="start" class="primary">Start on this tab</button>
+      <p id="start-why" class="hint" hidden></p>
+      <ol id="plan" hidden></ol>
     </section>
-    <section>
+    <section id="activity" hidden>
       <h2>Activity</h2>
       <dl class="stats">
         <dt>Steps</dt><dd id="s-steps">–</dd>
@@ -86,6 +122,10 @@
       </div>
       <ol id="runs" class="runs"></ol>
       <button id="clear-history" type="button" class="quiet" hidden>Clear history</button>
+      <div id="clear-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="clear-q">
+        <span id="clear-q">Delete all runs from the history? This cannot be undone.</span>
+        <div class="row"><button type="button" class="danger">Delete</button><button type="button">Keep</button></div>
+      </div>
     </section>
   </div>
 
@@ -99,20 +139,53 @@
         <button id="unload" type="button" aria-describedby="model-note" hidden>Unload model</button>
         <button id="delete" type="button" class="danger-quiet" disabled>Delete model</button>
       </div>
+      <div id="weights-new" hidden>
+        <p class="hint">Smaller weights are ready. The model then takes 0.25 GB of graphics memory instead of 1.2 GB. The present file works until the new one is complete.</p>
+        <div class="row model-actions"><button id="weights-update" type="button"></button></div>
+      </div>
       <p class="hint" id="model-note">Unload frees memory and keeps the file on this device.</p>
-      <p id="model-error" class="error" role="alert" hidden></p>
+      <p id="model-error" class="error" data-store="dexter.bin" role="alert" hidden></p>
       <div id="delete-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="delete-q">
-        <span id="delete-q">Delete the model from this computer? You can download it again.</span>
-        <div class="row"><button id="delete-yes" type="button" class="danger">Delete</button><button id="delete-no" type="button">Keep</button></div>
+        <span id="delete-q"></span>
+        <div class="row"><button type="button" class="danger">Delete</button><button type="button">Keep</button></div>
       </div>
       <label class="field">Inference <select id="inference"><option value="full">Full detail</option><option value="fast">Fast (experimental)</option></select></label>
       <p class="hint">Use Full detail for small controls. Fast checks distant clicks with a second crop. If the pointer stalls, the rest of the run uses Full detail.</p>
-      <details class="other" id="model-source">
-        <summary id="model-source-label">Replace the weights</summary>
+      <details class="other source" id="model-source" data-store="dexter.bin">
+        <summary><span id="model-source-label">Replace the weights</span></summary>
         <div class="row"><input id="url" type="url" spellcheck="false" aria-label="Address of a weights file"><button id="download" type="button">Download</button></div>
         <label class="file">Choose a local file…<input id="file" type="file" accept=".bin"></label>
-        <progress id="progress" max="1" value="0" hidden></progress>
       </details>
+      <div class="progress" data-store="dexter.bin" hidden>
+        <progress max="1" value="0"></progress>
+        <div class="row"><span class="muted" role="status"></span><button type="button">Cancel</button></div>
+        <p class="hint"></p>
+      </div>
+    </section>
+    <section data-chromium id="planner-settings" aria-labelledby="planner-title">
+      <h2 id="planner-title">Planner</h2>
+      <p id="planner-weights" class="muted">Checking storage…</p>
+      <p class="hint">The planner picks the actions for a goal. It loads when you start one and takes about 1 GB of graphics memory. Unload model frees it too.</p>
+      <div class="row model-actions">
+        <button type="button" class="planner-download" hidden></button>
+        <button id="planner-delete" type="button" class="danger-quiet" hidden>Delete planner</button>
+      </div>
+      <div id="planner-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="planner-delete-q">
+        <span id="planner-delete-q">Delete the planner from this computer? Commands keep working.</span>
+        <div class="row"><button type="button" class="danger">Delete</button><button type="button">Keep</button></div>
+      </div>
+      <div class="progress" data-store="planner.bin" hidden>
+        <progress max="1" value="0"></progress>
+        <div class="row"><span class="muted" role="status"></span><button type="button">Cancel</button></div>
+        <p class="hint"></p>
+      </div>
+      <p class="error" data-store="planner.bin" role="alert" hidden></p>
+      <details class="other source" data-store="planner.bin">
+        <summary>Other source</summary>
+        <div class="row"><input type="url" spellcheck="false" aria-label="Address of a weights file"><button type="button">Download</button></div>
+        <label class="file">Choose a local file…<input type="file" accept=".bin"></label>
+      </details>
+      <p class="hint">A 4-bit version of <a data-base="planner.bin" target="_blank" rel="noopener">t-tech/T-Decision-1-2B</a>, Apache 2.0.</p>
     </section>
     <section class="performance" aria-labelledby="perf-title">
       <div class="perf-heading"><h2 id="perf-title">Performance</h2><span id="perf-state"></span></div>
@@ -134,6 +207,7 @@
       <dl class="perf-values">
         <div><dt>GPU weights</dt><dd id="perf-gpu"></dd></div>
         <div><dt>CPU weights</dt><dd id="perf-cpu"></dd></div>
+        <div data-chromium><dt>Planner, GPU</dt><dd id="perf-planner"></dd></div>
       </dl>
       <p class="hint" id="perf-device"></p>
       <details class="other">
@@ -161,6 +235,7 @@
       <div class="grid">
         <label>Each line ends <select id="endRule"><option value="release">At first click</option><option value="status">When model reports done</option></select></label>
         <label>Limit per line, s <input id="maxSeconds" type="number" min="5" max="600"></label>
+        <label data-chromium class="wide check"><input id="askEach" type="checkbox"> Goals: ask me before every action</label>
         <label data-chromium class="wide check"><input id="lock" type="checkbox"> Lock the tab: tint its edges and ignore my input</label>
         <label data-chromium>Capture <select id="capture"><option value="tab">Tab video</option><option value="cdp">Screencast</option></select></label>
         <label data-chromium>Screencast frames <select id="frames"><option value="jpeg50">JPEG q50</option><option value="webp100">WebP q100</option><option value="png">PNG, lossless</option></select></label>

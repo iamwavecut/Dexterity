@@ -30,7 +30,7 @@ try {
       const g = got[(offset + r * stride) * cols + c], w = want[r * cols + c];
       maxAbs = Math.max(maxAbs, Math.abs(g - w)); num += (g - w) ** 2; den += w * w;
     }
-    result.parts[module] = { target, maxAbs: +maxAbs.toPrecision(3), relL2: +Math.sqrt(num / den).toPrecision(3) };
+    result.parts[module] = { target, maxAbs: +maxAbs.toPrecision(3), relL2: +Math.sqrt(num / den).toPrecision(3), norm: +Math.sqrt(den).toPrecision(4) };
   }
 } catch (e) { result.error = String(e && e.stack || e); }
 window.__result = result;

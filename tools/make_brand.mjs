@@ -15,6 +15,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { chromeForTesting } from './chromium.mjs';
 import { edgeScript } from './mascot_edge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,17 +25,6 @@ const NAVY = '#1a2039', PINK = '#f9a3c0', CREAM = '#f6f1ec';
 const TAGLINE = 'Dexter-1 on your GPU: it sees the tab and moves the mouse.';
 // the face fills this box (body units); the icons crop to it
 const FACE = [-3.35, -3.15, 6.7];
-
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  for (const dir of fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1])) {
-    const mac = path.join(cache, dir, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    const found = [mac, mac.replace('-arm64', '-x64'), path.join(cache, dir, 'chrome-linux/chrome'), path.join(cache, dir, 'chrome-linux64/chrome'), path.join(cache, dir, 'chrome-win/chrome.exe')].find(f => fs.existsSync(f));
-    if (found) return found;
-  }
-  return undefined;
-}
 
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const font = fs.readFileSync(path.join(root, 'docs/fonts/hanken-grotesk-latin.woff2')).toString('base64');

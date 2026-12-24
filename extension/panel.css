@@ -108,6 +108,15 @@ button:disabled, .file:has(:disabled) { opacity: .55; cursor: default; }
 .checks li[data-state=bad]::before { background: var(--danger); }
 .progress { margin: 6px 0; }
 .progress progress { margin-bottom: 4px; }
+.progress .row { margin-bottom: 2px; }
+.choice { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.choice legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.choice label { display: flex; gap: 9px; align-items: start; padding: 9px 11px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 12px; color: var(--muted); }
+.choice label:has(:checked) { background: var(--active); border-color: var(--accent); }
+.choice label:has(:disabled) { opacity: .55; cursor: default; }
+.choice input { margin: 3px 0 0; }
+.choice b { color: var(--fg); font-size: 13px; }
+.choice i { font-style: normal; margin-left: 6px; }
 details.other { margin: 10px 0; }
 details.other summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
 
@@ -137,6 +146,7 @@ label.check { display: flex; margin-bottom: 6px; }
 .size-row output { min-width: 3ch; font-variant-numeric: tabular-nums; }
 .confirm { border: 1px solid var(--danger); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
 .confirm .row { margin: 6px 0 0; }
+.link { border: 0; background: none; box-shadow: none; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; white-space: normal; }
 progress { width: 100%; height: 6px; accent-color: var(--accent); }
 
 #weights { font-size: 13px; color: var(--fg); }
@@ -193,14 +203,34 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .chips button { padding: 4px 8px; border-radius: 999px; font-size: 12px; }
 .hint { margin: 0 0 10px; }
-#plan { margin: 0 0 10px; padding-left: 22px; font-size: 12px; }
+.progress .hint { margin: 0; }
+#start-why { margin: 8px 0 0; }
+#plan { margin: 12px 0 0; padding-left: 22px; font-size: 12px; }
 #plan li { padding: 1px 0; color: var(--muted); }
 #plan li.now { color: var(--fg); font-weight: 600; }
 #plan li.done { color: var(--fg); }
 #plan li.done::marker { content: "✓ "; color: var(--accent); }
 #plan li.failed { color: var(--danger); }
 
+/* goal or commands */
+.modes { display: flex; gap: 3px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.modes label { flex: 1; position: relative; text-align: center; border-radius: 9px; padding: 5px; color: var(--muted); font-weight: 550; cursor: pointer; }
+.modes label:hover { color: var(--fg); }
+.modes label:has(:checked) { color: var(--accent); background: var(--active); box-shadow: var(--lift); }
+.modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.modes label:has(:disabled) { opacity: .55; cursor: default; }
+.modes input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.callout { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.callout p { margin-bottom: 8px; }
+.callout > button { width: 100%; color: var(--accent); }
+.callout > .error { margin: 8px 0 0; }
+.task-state { font-weight: 600; }
+.task-state.ask { color: var(--accent); }
+#show-tab { margin: -4px 0 10px; }
+
 /* history */
+.run-goal, .run-lines li, #plan li, .error, .task-state, .confirm span { overflow-wrap: anywhere; }
+.run-goal { margin: 0 0 4px; }
 .runs { list-style: none; margin: 0 0 10px; padding: 0; }
 .runs > li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .run-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
@@ -211,12 +241,12 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .result.stopped { color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
 .run-lines { margin: 0 0 6px; padding-left: 20px; font-size: 12px; color: var(--muted); }
 .run-lines li.done { color: var(--fg); }
-.run-foot { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; }
-.run-foot .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12px; }
+.run-foot .muted { flex: 1 0 100%; overflow-wrap: anywhere; }
 .run-foot button { font-size: 12px; padding: 2px 8px; }
 
 @media (prefers-color-scheme: dark) {
-  button:not(.primary, .danger, .mascot-btn, #templates-toggle):hover:enabled, .file:hover { background-color: var(--active); }
+  button:not(.primary, .danger, .mascot-btn, .link, #templates-toggle):hover:enabled, .file:hover { background-color: var(--active); }
   .primary { border-color: var(--line); }
   .primary:hover:enabled { background: #5a67d0; }
   .confirm { border-color: var(--line); }

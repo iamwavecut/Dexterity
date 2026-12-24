@@ -1,12 +1,11 @@
 // The Firefox sidebar owns the engine, capture and input queue for one visible tab.
 // The port pins commands to the original document, even across same-origin navigation.
 import { Session } from './session.js';
-import { scriptLine, keysOf } from './lines.js';
+import { DONE, scriptLine, keysOf } from './lines.js';
 import { pickDance } from './fun.js';
 import { addRun } from './data.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const success = /^(clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/;
 
 async function capture(tab, session, signal) {
   // One snapshot in flight. Drop it if the tab changed during capture.
@@ -16,8 +15,7 @@ async function capture(tab, session, signal) {
     if (signal.aborted || session.endedReason) return;
     if (!(await browser.tabs.get(tab.id)).active) throw new Error('The active tab changed.');
     const blob = await (await fetch(url)).blob();
-    const bitmap = await createImageBitmap(blob);
-    session.source.pushBitmap(bitmap, paint / 1000);
+    session.source.pushBitmap(await createImageBitmap(blob), paint / 1000);
     await pause(Math.max(0, 50 - (performance.now() - start)));
   }
 }
@@ -27,7 +25,7 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
   const controller = new AbortController();
   const stopped = controller.signal;
   const stop = reason => controller.abort(new Error(reason));
-  const cancel = () => stop('stopped by the user');
+  const cancel = () => stop(signal.reason instanceof DOMException ? 'stopped by the user' : signal.reason.message);
   const activate = info => {
     if (info.windowId === tab.windowId && info.tabId !== tab.id) stop('the active tab changed');
   };
@@ -50,7 +48,7 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     queue = job.catch(e => stop('failed: ' + e.message));
     return job;
   };
-  const record = { at: Date.now(), id: crypto.randomUUID(), title: tab.title, url: tab.url, lines: instructions.map(i => i.text), done: 0 };
+  const record = { at: Date.now(), id: crypto.randomUUID(), title: tab.title, url: tab.url?.split(/[?#]/)[0] ?? '', lines: instructions.map(i => i.text), done: 0 };
   let finish;
   const done = new Promise(resolve => { finish = resolve; });
   function send(msg) {
@@ -68,14 +66,14 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
         held = c;
         pointer = [c.x, c.y];
         overlay({ ...c, press, release });
-        await request({ kind: 'mouse', command: c });
+        await request({ kind: 'mouse', command: c, size: [session.width, session.height] });
       });
     } else if (msg.type === 'keys') {
       return enqueue(async () => {
         if (msg.action.kind === 'scroll') return request({ ...msg.action, x: pointer[0], y: pointer[1] });
-        for (const key of keysOf(msg.action)) {
+        for (const [i, key] of keysOf(msg.action).entries()) {
+          if (i) await pause(20);
           await request({ kind: 'key', key });
-          await pause(20);
         }
         return { ok: true };
       });
@@ -87,6 +85,8 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     }
   }
 
+  const aborted = new Promise((_, reject) => stopped.addEventListener('abort', () => reject(stopped.reason)));
+  aborted.catch(() => {});
   signal.throwIfAborted();
   signal.addEventListener('abort', cancel);
   stopped.addEventListener('abort', () => {
@@ -108,16 +108,19 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     stopped.throwIfAborted();
     port = browser.tabs.connect(tab.id, { name: 'dexterity-input', frameId: 0 });
     port.onDisconnect.addListener(() => stop('the page disconnected'));
+    let view = null; // the newest size of the page, when it changed
     port.onMessage.addListener(reply => {
+      if (reply.view) { view = reply.view; session?.resized(...view); return; }
       clearTimeout(pending?.timeout);
       if (reply.error) pending?.reject(new Error(reply.error));
       else pending?.resolve(reply);
       pending = null;
     });
-    const { width, height } = await request({ kind: 'view' });
+    let { width, height } = await request({ kind: 'view' });
     const needsModel = instructions.some(i => !scriptLine(i.text));
-    const engine = needsModel ? await getEngine() : null;
+    const engine = needsModel ? await Promise.race([getEngine(), aborted]) : null;
     stopped.throwIfAborted();
+    if (view) [width, height] = view;
     pointer = [Math.round(width / 2), Math.round(height / 2)];
     overlay({ mode: cursor, x: pointer[0], y: pointer[1], theme, size });
     session = new Session({ ...opts, capture: 'snapshot', width, height, start: pointer, preview: true }, engine, send);
@@ -125,7 +128,7 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     await session.start();
     reason = await done;
     // The last release may still be in the port queue. Stop must cancel queued typing.
-    if (!success.test(reason)) stop(reason);
+    if (!DONE.test(reason)) stop(reason);
     await queue;
     if (stopped.aborted) reason = stopped.reason.message;
   } catch (e) {
@@ -139,8 +142,8 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     clearTimeout(pending?.timeout);
     port?.disconnect();
   }
-  const ok = success.test(reason);
+  const ok = DONE.test(reason);
   const dance = ok ? await pickDance({ win: true }).catch(() => null) : null;
-  if (session) await addRun({ ...record, reason, done: ok ? record.lines.length : record.done }).catch(e => panel({ to: 'panel', type: 'log', text: e.message }));
+  if (session && !tab.incognito) await addRun({ ...record, reason, done: ok ? record.lines.length : record.done }).catch(e => panel({ to: 'panel', type: 'log', text: e.message }));
   panel({ to: 'panel', type: 'ended', reason, dance, failed: !ok });
 }

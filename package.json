@@ -1,10 +1,12 @@
 {
   "name": "dexterity",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "scripts": {},
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
   "devDependencies": {
     "@mlc-ai/web-llm": "^0.2.89",
     "@wllama/wllama": "^4.0.0",

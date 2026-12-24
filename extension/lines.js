@@ -13,6 +13,9 @@
 // the browser inserts the text, as with a real keyboard. A KeyboardEvent made in the page's script
 // inserts nothing.
 
+// The ends of a run whose last line went through (session.js, task.js).
+export const DONE = /^(goal reached|clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/;
+
 export const WHEEL_LINE_PX = 40;
 export const ALT = 1, CTRL = 2, META = 4, SHIFT = 8;
 

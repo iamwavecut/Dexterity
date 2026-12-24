@@ -1,0 +1,20 @@
+[
+  ["https://en.wikipedia.org/wiki/Chess", ["Open the article about the queen piece", "Log in", "Search for \"Magnus Carlsen\" and open the first result", "Open the talk page, then the page history"]],
+  ["https://ru.wikipedia.org/wiki/Шахматы", ["Открой статью о ферзе", "Найди \"Михаил Таль\" и открой обсуждение статьи", "Открой заглавную страницу", "Открой историю изменений, потом войди в аккаунт"]],
+  ["https://quotes.toscrape.com/", ["Open the next page", "Открой цитаты с тегом humor", "Log in", "Open the third quote's author page", "Открой страницу второго автора и вернись на главную"]],
+  ["https://books.toscrape.com/catalogue/category/books/music_14/index.html", ["Add the third book to the basket", "Открой раздел научной фантастики", "Open the fourth book, then go to the home page"]],
+  ["https://nodejs.org/api/", ["Open the file system documentation", "Открой документацию по потокам", "Open the second section of the list and then the index"]],
+  ["https://www.rust-lang.org/", ["Install Rust", "Открой страницу сообщества", "Switch the language to French"]],
+  ["https://go.dev/", ["Download Go", "Открой документацию", "Search for \"generics\" and open the second result"]],
+  ["https://lobste.rs/", ["Open the comments of the second story", "Открой поиск", "Open the third story", "Открой первую новость, потом её комментарии"]],
+  ["https://github.com/ggml-org/whisper.cpp", ["Open the discussions", "Открой список коммитов", "Star this repository", "Open the issues, search for \"metal\" and open the first issue"]],
+  ["https://www.postgresql.org/", ["Open the downloads page", "Открой новости", "Search for \"vacuum\""]],
+  ["https://www.w3.org/", ["Search for \"accessibility\"", "Открой раздел о членстве", "Open the second news item"]],
+  ["https://arxiv.org/list/cs.CL/recent", ["Open the PDF of the first paper", "Search for \"trellis quantization\"", "Open the abstract of the third paper"]],
+  ["https://www.gutenberg.org/", ["Open the list of most downloaded books", "Найди книгу \"Frankenstein\"", "Open the second book of the latest releases"]],
+  ["https://www.debian.org/", ["Download Debian", "Открой страницу новостей", "Open the installation manual, then the release notes"]],
+  ["https://sqlite.org/index.html", ["Open the download page", "Search for \"window functions\"", "Открой документацию, потом список SQL-команд"]],
+  ["https://www.kernel.org/", ["Download the latest stable kernel", "Открой раздел с документацией"]],
+  ["https://ru.wikipedia.org/wiki/Заглавная_страница", ["Открой случайную статью", "Найди \"Байкал\", открой статью и её историю", "Открой форум"]],
+  ["https://en.wikipedia.org/wiki/List_of_largest_lakes", ["Open the article about the third lake in the list", "Edit this page", "Switch to the Russian version"]]
+]

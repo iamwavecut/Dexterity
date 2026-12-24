@@ -15,30 +15,32 @@
 <main class="doc">
   <a class="home" href="./"><img src="favicon.svg" width="28" height="28" alt="">Dexterity</a>
   <h1>Privacy policy</h1>
-  <p class="date">Last changed on 13 December 2026. This policy covers Dexterity for Chrome and Firefox.</p>
+  <p class="date">Last changed on 24 December 2026. This policy covers Dexterity for Chrome and Firefox.</p>
 
-  <p class="say">Dexterity sends nothing about you or your tabs to anyone. It has no server, no account, no remote analytics and no ads. The model runs on your own GPU.</p>
+  <p class="say">Dexterity sends the developer nothing about you or your tabs. It has no server, no account, no remote analytics and no ads. The models run on your own GPU. Only if you turn on Chrome sync, Chrome copies your settings, lists and newest runs to your own Google account.</p>
 
   <h2>What the extension reads</h2>
   <ul>
-    <li><b>The frames of one tab.</b> For visual commands, the extension captures the tab you started it on and gives its frames to the Dexter-1 model on your GPU. The frames stay in memory while the run goes on. The extension does not save them and does not send them anywhere. It stops the capture when the run ends.</li>
-    <li><b>The lines you write.</b> The model reads your instructions together with the frames, on your computer.</li>
+    <li><b>The frames of one tab.</b> For visual commands and for goals, the extension captures the tab you started it on and gives its frames to the Dexter-1 model on your GPU. The frames stay in memory while the run goes on. The extension does not save them and does not send them anywhere. It stops the capture when the run ends.</li>
+    <li><b>The commands or the goal you write.</b> The models read them on your computer.</li>
+    <li><b>The controls and some text of the page, when you give a goal (Chrome).</b> The planner model gets the title and the address of the page, the first 500 characters of its text, and up to 120 buttons, links and fields with their names, addresses, states and values. When you select “I'll show you” in a question, the extension lists all controls of the page to find the one you click. Of a field that it recognises, by its type or its name, as one for a password, a card number or a one-time code it takes only the number of characters. This list stays in memory on your computer. Only the actions that the planner chose go into the run history (see below). When you give commands instead of a goal, the extension does not read the page like this.</li>
     <li><b>The address and the title of that tab,</b> for the run history (see below).</li>
   </ul>
 
   <h2>What it keeps, and where</h2>
   <p>All of it stays in your browser profile, in the extension's own storage:</p>
   <ul>
-    <li>the model weights (338 MB), after you download them;</li>
-    <li>your settings, the command lists you save and the text in the editor;</li>
-    <li>the run history, at most 300 runs: the time, the tab's address and title, your lines, how many of them finished, why the run ended, and its speed. You can turn the history off in Settings and clear it in the History tab;</li>
+    <li>the model weights, after you download them: 338 MB for Dexter-1 and, for goals, 892 MB for the planner;</li>
+    <li>your settings, the command lists you save, and the commands and the goal in the editor;</li>
+    <li>the run history, at most 300 runs: the time, the tab's address without its query, and its title, your commands, or your goal with the actions that the planner chose (the names of their controls, up to 40 characters of the text next to them, and the text typed), how many of them finished, why the run ended, and its speed. Dots stand in the place of a password or a card number that the extension finds in a goal, and of every text of a goal that went into a password field. A <code>Type</code> command that you write yourself is kept as it is. You can turn the history off in Settings and clear it in the History tab;</li>
     <li>a counter of finished runs that picks the mouse's dances.</li>
   </ul>
+  <p>Runs in a private window are not kept, and neither is what you write in its panel.</p>
   <p>The Performance chart stays in memory. It tracks local inference timing and weight sizes. It sends no telemetry.</p>
-  <p><b>Chrome sync is off by default.</b> If you turn it on in Settings, Chrome copies the settings, the saved lists and the newest 60 runs to <code>chrome.storage.sync</code>. Chrome keeps that in your Google account when Chrome sync is on, under Google's own privacy policy. Dexterity never sees or receives that copy.</p>
+  <p><b>Chrome sync is off by default.</b> If you turn it on in Settings, Chrome copies the settings, the saved lists and the newest 60 runs to <code>chrome.storage.sync</code>. The runs include the addresses and titles of the tabs, the goals and the typed text. Chrome keeps that in your Google account when Chrome sync is on, under Google's own privacy policy. Dexterity never sees or receives that copy.</p>
 
   <h2>Model downloads and manual update checks</h2>
-  <p>To get the model, the extension downloads one file from Hugging Face: <a href="https://huggingface.co/WaveCut/Dexterity">huggingface.co/WaveCut/Dexterity</a>. Hugging Face sees the request like any download, under <a href="https://huggingface.co/privacy">its privacy policy</a>. If you give another address or a local file instead, the extension uses that.</p>
+  <p>To get a model, the extension downloads one file per model from Hugging Face: <a href="https://huggingface.co/WaveCut/Dexterity">huggingface.co/WaveCut/Dexterity</a>. Hugging Face sees the request like any download, under <a href="https://huggingface.co/privacy">its privacy policy</a>. If you give another address or a local file instead, the extension uses that.</p>
   <p>For a manual installation, <b>Check for updates</b> requests the public list of Dexterity releases from GitHub. GitHub receives the request and your IP address under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">its privacy policy</a>. The extension compares versions locally. The request contains no tab data, commands or installed version. There are no background update checks by Dexterity.</p>
 
   <h2>Firefox permissions</h2>
@@ -46,15 +48,15 @@
 
   <h2>Chrome permissions</h2>
   <ul>
-    <li><b>debugger</b>: to move and click the mouse, type and scroll in the tab with real input events, and to capture its frames.</li>
+    <li><b>debugger</b>: to move and click the mouse, type and scroll in the tab with real input events, to make the tab ignore your own mouse and keyboard during a run, to keep it drawn while you look at another tab, to learn its size and when it loads a new page or shows a dialog, and to capture its frames when tab video is not available.</li>
     <li><b>tabCapture</b>, <b>offscreen</b>: to capture the tab as video and run the model in an offscreen page with WebGPU.</li>
-    <li><b>scripting</b>, <b>activeTab</b>, <b>host access to all sites</b>: to draw the mouse and the tinted edges over the page you run it on, on any site you choose.</li>
-    <li><b>tabs</b>, <b>sidePanel</b>: to know which tab the panel belongs to and to show the side panel.</li>
-    <li><b>storage</b>, <b>unlimitedStorage</b>: to keep the settings, the history and the 338 MB model.</li>
+    <li><b>scripting</b>, <b>activeTab</b>, <b>host access to all sites</b>: to know the address and the title of the tab, to draw the mouse and the tinted edges over the page you run it on, and for a goal to read its controls, to choose an option of a dropdown and to show you a question on it, on any site you choose.</li>
+    <li><b>sidePanel</b>: to show the side panel.</li>
+    <li><b>storage</b>, <b>unlimitedStorage</b>: to keep the settings, the history and the models (338 MB and 892 MB).</li>
   </ul>
 
   <h2>Deleting your data</h2>
-  <p>Settings has a button that deletes the model, and the History tab has one that clears the history, the synced runs included. Removing the extension deletes everything it stored in this browser. Turning sync off stops new copies but leaves the account's copy; to remove it, clear Chrome's synced data in your Google account.</p>
+  <p>Settings has a button that deletes the model and one that deletes the planner. The History tab has one that clears the history, the synced runs included. Removing the extension deletes everything it stored in this browser. Turning sync off stops new copies but leaves the account's copy; to remove it, clear Chrome's synced data in your Google account.</p>
 
   <h2>Contact</h2>
   <p>Ask in the <a href="https://github.com/iamwavecut/Dexterity/issues">issues of the source repository</a>, or write to the developer through the <a href="https://selit.ski/#contact">contact form on selit.ski</a>. Changes to this policy appear on this page and in the repository's history.</p>

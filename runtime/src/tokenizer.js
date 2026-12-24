@@ -20,6 +20,9 @@ function byteToUnicode() {
   return map;
 }
 
+// Text from outside (a page, a command): the special tokens of a prompt that are written in it stay text.
+export const plainText = s => s.replace(/<(?=\|\w+\|>|\/?(?:think|tool_call|tool_response)>)/g, '< ');
+
 export class Tokenizer {
   constructor({ vocab, merges, added = [] }) {
     this.ids = new Map(vocab.map((t, i) => [t, i]));
@@ -87,5 +90,21 @@ export class Tokenizer {
       rest = rest.slice(at + hit[1].length);
     }
     return out;
+  }
+
+  // Token ids, and how many of the first tokens lie before character `end` of the text as a whole. A
+  // token across that position does not count.
+  encodeSplit(text, end) {
+    const ids = this.encode(text), limit = this.encoder.encode(text.slice(0, end).normalize('NFC')).length;
+    const special = new Map(this.added);
+    this.tokens ??= new Map(Array.from(this.ids, ([token, id]) => [id, token]));
+    // A character of a vocabulary token stands for one byte.
+    let bytes = 0, count = 0;
+    for (const id of ids) {
+      bytes += special.has(id) ? this.encoder.encode(special.get(id)).length : this.tokens.get(id).length;
+      if (bytes > limit) break;
+      count++;
+    }
+    return { ids, count };
   }
 }

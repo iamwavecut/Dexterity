@@ -1,7 +1,7 @@
 // End-to-end test of the unpacked extension (dist/extension) on the synthetic scenes
 // (tests/scenes, targets from tools/scenes.mjs): weights into OPFS, model load, then one run per
 // task through the service worker; the click target is checked against the scene's target box.
-// Usage: node bench/extension-test.mjs [--weights .cache/model/dexter-tcq3.bin] [--tasks 0,5,9 | --chain 6+7,1+0]
+// Usage: node bench/extension-test.mjs [--weights .cache/model/dexter-tcq3-v2.bin] [--tasks 0,5,9 | --chain 6+7,1+0]
 //        [--capture cdp|tab] [--frames jpeg50|webp100|png] [--end release|status] [--cursor dexter|arrow|hidden]
 //        [--theme pink|blue|green|lilac|yellow] [--size 2.5] [--motion smooth|real] [--inference full|fast] [--lock on|off] [--video DIR]
 //        [--video-scale 1|2] [--dump DIR] [--max 30] [--headed] [--profile DIR] [--cb all|NAME,NAME]
@@ -21,6 +21,7 @@
 // example bench/keys-test.html); when the page has window.__report(), its answer goes to the result.
 // Env: CFT=browser binary, EXTRA_FLAGS='--flag --flag'.
 import { chromium } from 'playwright-core';
+import { chromeForTesting, unpackedId } from '../tools/chromium.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +34,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc;
 }, []));
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const weights = args.weights || '.cache/model/dexter-tcq3.bin';
+const weights = args.weights || '.cache/model/dexter-tcq3-v2.bin';
 const targets = args.canvas ? [] : JSON.parse(fs.readFileSync(path.join(root, '.cache/scenes/targets.json')));
 const tasks = (args.tasks ? String(args.tasks).split(',').map(Number) : targets.map((_, i) => i));
 // --scene NAME --text "a|b|c": one run of free lines on a scene, without targets (clicks only)
@@ -71,7 +72,7 @@ execFileSync('node', [path.join(root, 'tools/build_extension.mjs')], { stdio: ['
 const ext = path.join(root, 'dist/extension');
 // tab video needs the extension to be invoked on the tab (a click on its icon); the test cannot
 // click it, so the extension's id is allowlisted instead (an unpacked id is the hash of its path)
-const extId = [...crypto.createHash('sha256').update(fs.realpathSync(ext)).digest('hex').slice(0, 32)].map(h => String.fromCharCode(97 + parseInt(h, 16))).join('');
+const extId = unpackedId(ext);
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.bin': 'application/octet-stream', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
@@ -82,19 +83,6 @@ const server = http.createServer((req, res) => {
 }).listen(0);
 const base = `http://localhost:${server.address().port}`;
 
-// Branded Chrome ignores --load-extension; use Chrome for Testing (CFT=path, else the newest one in
-// the Playwright cache).
-function chromeForTesting() {
-  if (process.env.CFT) return process.env.CFT;
-  const cache = path.join(process.env.HOME, process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  for (const dir of fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => b.split('-')[1] - a.split('-')[1])) {
-    const mac = path.join(cache, dir, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    const candidates = [mac, mac.replace('-arm64', '-x64'), path.join(cache, dir, 'chrome-linux/chrome'), path.join(cache, dir, 'chrome-linux64/chrome'), path.join(cache, dir, 'chrome-win/chrome.exe')];
-    const found = candidates.find(f => fs.existsSync(f));
-    if (found) return found;
-  }
-  return undefined;
-}
 // A persistent profile keeps the service worker script of an earlier build and runs it even after
 // --load-extension of new files (the extension pages load from disk, the worker does not): its
 // store goes before each launch. The weights in OPFS stay.
@@ -121,17 +109,20 @@ panel.on('console', m => process.stderr.write(`[panel] ${m.text()}\n`));
 await panel.goto(`chrome-extension://${id}/panel.html`);
 
 const result = { weights, capture, frames, endRule, cursor, theme, size: mouseSize, motion, inference, lock, tasks: [] };
-// weights into OPFS (skipped when the stored file has the same size)
-const size = fs.statSync(path.join(root, weights)).size;
-result.store = await panel.evaluate(async ({ url, size }) => {
+// weights into OPFS (skipped when the same file is stored: two weights files can have the same size)
+const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, weights))).digest('hex');
+result.store = await panel.evaluate(async ({ url, sha }) => {
   const root = await navigator.storage.getDirectory();
-  try { if ((await (await root.getFileHandle('dexter.bin')).getFile()).size === size) return 'kept'; } catch {}
+  try {
+    const kept = await (await (await root.getFileHandle('dexter.bin')).getFile()).arrayBuffer();
+    if (Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', kept)), b => b.toString(16).padStart(2, '0')).join('') === sha) return 'kept';
+  } catch {}
   const t0 = performance.now();
   const response = await fetch(url);
   const handle = await root.getFileHandle('dexter.bin', { create: true });
   await response.body.pipeTo(await handle.createWritable());
   return `copied in ${Math.round(performance.now() - t0)} ms`;
-}, { url: `${base}/${weights}`, size });
+}, { url: `${base}/${weights}`, sha });
 result.load = await panel.evaluate(async () => {
   await chrome.runtime.sendMessage({ to: 'background', type: 'ensure-offscreen' });
   const t0 = performance.now();
@@ -155,7 +146,7 @@ if (args['check-unload']) {
   await panel.waitForSelector('#load:enabled');
   if ((await status()).loaded !== false) throw new Error('The engine is still loaded.');
   const after = await file();
-  if (after.bytes !== size || after.modified !== before.modified) throw new Error('Unload changed the weights file.');
+  if (after.bytes !== before.bytes || after.modified !== before.modified) throw new Error('Unload changed the weights file.');
   await panel.click('#load');
   await panel.waitForSelector('#unload:enabled', { timeout: 60000 });
   if (!(await status()).loaded) throw new Error('Reload failed.');
