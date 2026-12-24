@@ -34,6 +34,8 @@ import { HIDDEN, hideSecrets, ordinalOf, piecesOf, plainQuotes, secretsOf, split
 import { RISKY, risky } from './risk.js';
 
 const COMMIT = /^(save|submit|apply|confirm|done|ok|update|create|add|sign in|log in|search|send|invite|go)\b|^(сохран|примен|подтверд|готово|созда|добав|войти|найти|поиск|отправ)/i;
+// "… but do not save", "without sending", "не сохраняй": the planner then presses no Save button by its own rule.
+const KEEP_OFF = /(?<!\p{L})(?:do not|don['’]t|without|never|не|без)\s+(?:the\s+)?(?:sav|submit|send|press|click|post|publish|confirm|сохран|отправ|нажим|публик|подтвержд)/iu;
 const SAVE = /^(save|submit|apply|confirm|done|ok|update)\b|^(сохран|примен|подтверд|готово)/i;
 // The same deed in the goal and on a button.
 const DEEDS = [/\badd\b|добав|полож/i, /\bcreate\b|созда/i, /\binvite\b|приглас/i, /\b(sign|log) in\b|вой(ти|ди)/i, /\b(search|find)\b|поиск|най(ти|ди)/i];
@@ -47,17 +49,20 @@ const opens = part => ordinalOf(OPENS.exec(part)?.[1] ?? '') > 0 && !/['’]s\b|
 const deedOf = part => { const words = part.split(/\s+/), k = words.findIndex(w => ordinalOf(w) > 0); return words.filter((_, i) => k < 0 || (i !== k && i !== k + 1)).join(' '); };
 const TYPING = /^(type|enter|write|fill|введи|напиши|впиши|заполни)/i, UNSENT = ', but Enter did not send it';
 const MESSAGE = /message|comment|reply|chat|сообщен|коммент|ответ|чат/i;
-const DISMISS = /^[^\p{L}\p{N}]*(cancel|keep\b.*|no\b.*|not now|(?:maybe )?later|never ?mind|close|back|go back|dismiss|отмена|отменить|нет(?!\p{L}).*|не (?:сейчас|отмен|удал|отключ|закрыв|выход|покид|отпис).*|(?:don['’]?t|do not) (?:cancel|delete|remove|leave|end|close|unsubscribe)\b.*|позже|закрыть|назад|оставить(?! (заявк|отзыв|коммент|сообщен)).*)$/iu;
-// "Cancel the subscription?": beside "Keep it" or "No", Cancel is the button that does it.
-const CANCEL = /^[^\p{L}\p{N}]*(cancel|отмена|отменить)$/iu, KEEP = /^[^\p{L}\p{N}]*(keep|no|don['’]?t|do not|нет|не|оставить)(?!\p{L})/iu;
-const BACK = /^(close|back|go back|закрыть|назад)$/i;
+const CROSS = /^[×✕✖✗✘⨯xх]$/iu, CANCEL = /^[^\p{L}\p{N}]*(cancel|отмена|отменить)$/iu, BACK = /^(close|back|go back|закрыть|назад)$/i;
+const DISMISS = /^[^\p{L}\p{N}]*(cancel(?: \(.*\)| and (?:go back|close|return))?|keep\b.*|no\b.*|not now|(?:maybe )?later|never ?mind|stay|close(?: (?:this )?(?:window|dialog|modal|popup))?|back|go back|return|dismiss|(?:don['’]?t|do not) (?:cancel|delete|remove|leave|end|close|unsubscribe)\b.*|abbrechen|zurück|schließen|annuler|retour|fermer|cancelar|volver|voltar|cerrar|annulla|indietro|chiudi|anuluj|wróć|zamknij|annuleren|terug|sluiten|скасувати|закрити|отмена|отменить|нет(?!\p{L}).*|не (?:сейчас|отмен|удал|отключ|закрыв|выход|покид|отпис).*|позже|остаться|вернуться|закрыть(?: окно)?|назад|оставить(?! (заявк|отзыв|коммент|сообщен)).*)$/iu;
+const KEEP = /^[^\p{L}\p{N}]*(keep|no|don['’]?t|do not|нет|не|оставить)(?!\p{L})/iu;
 const PERSON = /not a robot|(you are|you're|you’re) (a )?human|не робот/i;
 // A page that is nothing but such a check.
 const CHALLENGE = /client challenge|just a moment|checking your browser|characters (that )?you (see|hear)|verify(ing)? (that )?you are (a )?human|один момент|символы с картинки|подтвердите, что вы (не робот|человек)/i;
-const COOKIES = /cookie|(?<!\p{L})куки/iu, PAID = /\bpay|\bpaga|su(?:b)?scri|\bab+on|\babo\b|wykup|подпис|оплат|купи|[$€£₽]/iu;
-// The site says that it uses cookies, or that it shares data with partners: no order of cookies, and no terms with a "Cookie Policy".
-const USES = /(?:\bus(?:e|es|ing)\b|\bstor(?:e|es|ing|age)\b|\b(?:accept|allow|reject|manage|necessary|essential|consent to|set)\b|использ|сохран|собира|принима|разреш|необходим|utilis|utilizz|utiliz|\busa|verwend|nutz|setzen|używa|korzyst)[^.!?]{0,120}(?:cookie|(?<!\p{L})куки|ciastecz)|(?:cookies?|(?<!\p{L})куки)[^.!?]{0,40}(?:settings|preferences|consent|help us|are used|to (?:improve|personali|analy|provide)|помога|нужны|использ)|\bstor(?:e|ing) and(?:\/or)? access|tracking technolog|\d\s+(?:partner|vendors|partenaires|socios)/iu;
+const WARNS = /[?？]|(?:can(?:no|')t|cannot) be (?:undone|recovered|restored|reversed|opened again)|permanent|irrevers|нельзя (?:будет )?(?:отменить|вернуть|восстановить)|необратим|безвозвратно|навсегда|rückgängig|unwiderruflich|endgültig|définiti|irréversible|deshacer|definitiv|nieodwracaln|незворотн/iu;
+const COOKIES = /cookie|(?<!\p{L})куки/iu;
+// The site speaks of its cookies, or of the partners that get the data: no order of cookies, and no terms with a "Cookie Policy".
+const USES = /\b(?:us(?:e|es|ing)|need|set|stor(?:e|es|ing|age)|accept|allow|reject|refuse|manage|choose|necessary|essential|optional|consent to|agree to|such as|technologies like)\b[^.!?]{0,120}\bcookies?\b|\bcookies?\b[^.!?]{0,40}\b(?:settings|preferences|consent|help us|are used|on (?:this|our) (?:site|website)|to (?:improve|personali|analy|provide|make))|(?:utilis|utilizz|utiliz|\busa|verwend|nutz|setzen|stock|dépos|używa|korzyst|использ|сохран|собира|принима|разреш|нужн|необходим|обработ|файл)[^.!?]{0,120}(?:cookie|(?<!\p{L})куки|ciastecz)|(?:cookies?|(?<!\p{L})куки)[^.!?]{0,40}(?:помога|нужн|использ|файл)|\bstor(?:e|ing) and(?:\/or)? access|tracking technolog|\d\s+(?:partner|vendors|partenaires|socios)/iu;
+const WINDOW = /accept|agree|allow|reject|refus|declin|deny|close|dismiss|setting|preference|banner|window|notice|pop-?up|при(?:м|н)|соглас|отклон|отказ|разреш|закр|настро|окн|баннер/iu; // "Reject the cookies", not "Find a recipe for cookies"
 const aboutCookies = view => USES.test(`${view.text} . ${view.controls.map(c => c.name).join(' . ')}`.replace(/cookies? (?:policy|notice|statement)|политик\p{L}* (?:использования )?(?:файлов )?(?:cookie|куки)/giu, ''));
+// A refusal that is more than one ("Reject and subscribe", "Decline for 2.99 €") goes to the person.
+const PAID = /\d|[$€£₽]|\bpay|\bpaga|su(?:b)?scri|\bab+on|\babo\b|wykup|подпис|оплат|купи|premium|\s(?:and|et|e|y|und|i|и|&)\s+(?!contin|clos|proceed|save|ferm|chiud|cerrar|weiter|schlie|zamk|продолж|закры|сохран)/iu;
 const REFUSE = /^(no,? )?(reject|refuse|decline|deny|disagree)\b|^((use|accept|allow|continue with) )?(only |just )?(strictly )?(necessary|essential|required)\b|^continue without\b|^no,? thank|^(отклон|отказ|запретить|не соглас|только (необходим|обязательн))|^(alle )?ablehnen\b|^(tout )?refuser\b|^rechazar\b|^rifiuta\b|^odrzuć/i;
 const PROMPT = /^\W*(select|choose|please|pick|any|выбер|укаж|не выбран)/i; // the first entry of many dropdowns
 
@@ -150,7 +155,7 @@ export class Planner {
     const left = this.parts.filter((_, k) => !this.doneParts.has(k));
     if (!open.length) return left.length || this.undone ? { ...stuck, ms, parts: p, top: [] } : { ...FINISH, by: 'parts', ms, parts: p, top: [] }; // "Your order is on its way", and no button
     // The model judges a part better than it finds the end in a long list of actions.
-    const save = this.#saveButtons(view), complete = this.sureParts.size === this.parts.length;
+    const save = this.#keepsOff() ? [] : this.#saveButtons(view), complete = this.sureParts.size === this.parts.length;
     const sending = complete ? open.filter(a => a.kind === 'click' && save.some(s => s.button === a.control)) : [];
     if (complete && this.undone) return { kind: 'stop', reason: `“${this.undone}” was not allowed`, ms, parts: p, top: [] };
     if (complete && !sending.length && !unsent) return await this.#enterAtEnd(view, signature, { ms, parts: p, top: [] }) ?? { ...FINISH, by: 'parts', ms, parts: p, top: [] };
@@ -210,13 +215,22 @@ export class Planner {
   #confirmation(view) {
     const { controls } = view;
     const buttonsOf = list => {
-      const leaves = c => /^(button|link)$/.test(c.role) && DISMISS.test(c.name) && (c.role === 'button' || !BACK.test(c.name));
-      const ways = list.filter(leaves), out = ways.some(c => KEEP.test(c.name)) ? ways.filter(c => !CANCEL.test(c.name)) : ways;
-      return { out, acts: list.filter(c => /^(button|link)$/.test(c.role) && (!DISMISS.test(c.name) || (ways.includes(c) && !out.includes(c)))), fields: list.some(c => c.value !== null) };
+      const presses = list.filter(c => /^(button|link)$/.test(c.role)), exit = c => CROSS.test(c.name) || DISMISS.test(c.name);
+      let out = presses.filter(c => exit(c) && (c.role === 'button' || !BACK.test(c.name))), acts = presses.filter(c => !exit(c));
+      // "Cancel the subscription?": beside "Keep it", "No" or nothing but another way out, Cancel is the button that does it.
+      const does = out.find(c => CANCEL.test(c.name)), others = out.filter(c => c !== does && !CROSS.test(c.name));
+      if (does && (others.some(c => KEEP.test(c.name)) || (others.length && !acts.some(c => c.role === 'button' && !c.loose)))) { out = out.filter(c => c !== does); acts = [does, ...acts]; }
+      return { out, acts, fields: list.some(c => c.value !== null) };
     };
     const boxes = view.dialog ? [controls] : (view.popups ?? []).map(is => controls.filter(c => is.includes(c.i)));
-    const confirms = new Set(boxes.map(buttonsOf).filter(b => b.out.length && !b.fields).flatMap(({ acts }) => { const real = acts.filter(c => !c.loose), buttons = list => list.filter(c => c.role === 'button'); return [acts, buttons(acts), real, buttons(real)].filter(list => list.length <= 2).flat(); }));
-    const { out, acts, fields } = buttonsOf(controls), dangers = acts.filter(c => risky(c) || confirms.has(c));
+    const confirms = new Set(boxes.map(buttonsOf).filter(b => !b.fields).flatMap(({ out, acts }) => {
+      // what is only drawn as a button ("Learn more") does not hide that the dialog has one or two real ones
+      const real = acts.filter(c => !c.loose), buttons = list => list.filter(c => c.role === 'button'), asks = buttons(real);
+      if (out.length) return [acts, buttons(acts), real, asks].filter(list => list.length <= 2).flat();
+      return view.dialog && WARNS.test(view.text) && (asks.length === 2 || asks.length === 3) ? asks : []; // a way out in other words: "Return", "I've changed my mind"
+    }));
+    const { out: ways, acts, fields } = buttonsOf(controls), named = ways.filter(c => !CROSS.test(c.name)), out = named.length ? named : ways; // "Cancel" is offered before a cross
+    const dangers = acts.filter(c => risky(c) || confirms.has(c));
     // a box in the dialog that the goal names is ticked first: the model does that
     const tick = controls.some(c => c.checked === false && related(c.name, this.goal));
     const alone = out.length === 1 && dangers.length === 1 && !fields && !tick && (view.dialog || controls.length <= 4);
@@ -231,12 +245,13 @@ export class Planner {
     return await this.choose([], view, what) === 'stop' ? { kind: 'stop', reason: 'stopped by the person' } : { kind: 'moved' };
   }
 
-  // A window about cookies in front of the page. A goal that speaks of cookies is the model's.
+  // A window about cookies in front of the page. A goal that says what to do with it is the model's.
   async #cookies(signature, view) {
     const over = c => this.seen.get(signature)?.has(clickOn(c).d) || this.times.get(this.#look(view))?.get(clickOn(c).d) >= TRIES;
-    const free = view.dialog && aboutCookies(view) && !COOKIES.test(this.goal) ? view.controls.filter(c => c.role === 'button' && !over(c)) : [];
-    if (!free.length || view.controls.some(c => c.role === 'textbox')) return null;
-    const refuse = free.find(c => REFUSE.test(c.name) && !PAID.test(c.name) && !RISKY.test(c.name));
+    const ours = COOKIES.test(this.goal) && WINDOW.test(this.goal);
+    const presses = view.dialog && !ours && aboutCookies(view) ? view.controls.filter(c => /^(button|link)$/.test(c.role) && !over(c)) : [], free = presses.filter(c => c.role === 'button');
+    const refuse = [...free, ...presses].find(c => REFUSE.test(c.name) && !PAID.test(c.name) && !RISKY.test(c.name));
+    if (!(refuse || free.length) || view.controls.some(c => c.role === 'textbox')) return null;
     if (refuse && !this.each) return this.#commit(signature, { ...clickOn(refuse), by: 'cookies', ms: 0 });
     if (!this.choose) return null;
     const picked = await this.#person([...new Set([refuse, ...free].filter(Boolean))].slice(0, 3).map(clickOn), view, 'cookies');
@@ -356,7 +371,9 @@ export class Planner {
   }
 
   // The goal seems reached, but a field holds a text that nothing has sent: the person decides on Enter.
+  #keepsOff() { return KEEP_OFF.test(this.goal.replace(/"[^"]*"/g, '')); }
   async #enterAtEnd(view, signature, info) {
+    if (this.#keepsOff()) return null;
     const x = this.#changes(view).find(({ u, c }) => u.text && c.line && !u.near?.some(name => COMMIT.test(name) || RISKY.test(name)));
     if (!x) return null;
     const yes = await this.approve(x.c.name, view, 'enter', x.c); // it throws when the page has moved, and the question comes again

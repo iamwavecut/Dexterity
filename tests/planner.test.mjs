@@ -487,6 +487,46 @@ test('a window about cookies gets its refusal, and without one the person decide
   for (const [goal, text] of [['Accept the cookies and open A', 'We use cookies'], ['Open A', 'Do you agree?']]) assert.equal((await new Planner(goal, { ask: model(() => 'Accept'), approve: () => true, choose: never }).next(box(['Accept', 'Reject', 'More', 'Help'], text))).control.name, 'Accept');
 });
 
+// Whether the person is asked before the planner presses `want` in this dialog.
+async function asksIn(text, want, controls) {
+  let asked = false;
+  const planner = new Planner('Go on', { ask: model(() => `"${want}"`), approve: async () => { asked = true; return false; }, choose: async () => { asked = true; return 'stop'; } });
+  await planner.next(view(controls, { dialog: true, text }));
+  return asked;
+}
+test('a dialog that decides something asks, whatever its way out is called', async () => {
+  const button = name => control('button', name), drawn = name => control('button', name, { loose: true });
+  for (const [text, want, ...controls] of [
+    ['End the call for everyone?', 'End for all', button('Leave it open'), button('End for all')],
+    ['Reset the board? All cards will be gone.', 'Reset', button('Undo that'), button('Reset')],
+    ['Cancel your booking? You get no refund.', 'Cancel', button('Cancel'), button('Keep booking')],
+    ['Close card? It cannot be opened again.', 'Continue', drawn('×'), drawn('Learn more'), drawn('Cancel'), drawn('Continue')],
+    ['Save changes?', "Don't save", drawn('×'), button('Cancel'), button("Don't save"), button('Save')],
+    ['Закрыть карту? Её нельзя открыть снова.', 'Продолжить', drawn('×'), drawn('Подробнее'), button('Отмена'), button('Продолжить')],
+  ]) assert.equal(await asksIn(text, want, controls), true, text);
+  assert.equal(await asksIn('New in this version: a dark mode.', 'Next', [button('Next'), button('More')]), false);
+});
+
+test('a refusal of cookies that costs money is left to the person', async () => {
+  const text = 'We use cookies to improve this site.';
+  for (const name of ['Decline and go ad-free', 'Reject and get Premium', 'Refuser et s’abonner', 'Ablehnen für 2,99 € im Monat']) assert.equal(await asksIn(text, 'none', [control('button', 'Accept'), control('button', name)]), true, name);
+  for (const name of ['Decline', 'Reject and close', 'Отклонить']) assert.equal(await asksIn(text, 'none', [control('button', 'Accept'), control('button', name)]), false, name);
+});
+
+test('names that delete, cancel or pay ask also with a price, an icon or in another language', async () => {
+  for (const name of ['Clear history', 'Clear cart', 'Block card', 'Shut down', 'Format disk', 'Disable 2FA', 'Release payment', 'Issue refund', 'Sign out everywhere', 'Get Premium', 'Отменить доставку', 'Отменить билет', 'Закрыть карту', 'Взять кредит', 'Расторгнуть договор', 'Завершить поездку', 'Order · $24.50', '🛒 Order', '🗑', 'Löschen', 'Zahlungspflichtig bestellen', 'Supprimer', 'Comprar', 'Usuń', 'Видалити']) assert.equal(await asks('button', name), true, name);
+  for (const name of ['Order history', 'Clear filters', 'Booking details', 'Refund policy', 'Information format', 'Turn off sound', 'Перевести на английский']) assert.equal(await asks('button', name), false, name);
+});
+
+test('"do not save" is no reason to press Save', async () => {
+  const form = value => view([control('textbox', 'Name', { value, form: true, saves: [1] }), control('button', 'Save')]);
+  for (const [goal, kind] of [['Type "Ana" into Name', 'click'], ['Type "Ana" into Name, but do not save', 'done']]) {
+    const planner = new Planner(goal, { ask: model(() => 'type "Ana"', () => planner.history.length > 0), approve: async () => true, choose: async () => 'stop' });
+    assert.equal((await planner.next(form(''))).kind, 'type');
+    assert.equal((await planner.next(form('Ana'))).kind, kind, goal);
+  }
+});
+
 test('what only the person can do waits for them once', async () => {
   const titles = [], choose = async (list, _, title) => { titles.push(title, list.length); return 0; }, links = [control('link', 'A', { far: true })];
   for (const page of [view(links, { covered: true }), view([control('textbox', 'Answer')], { title: 'Client Challenge' }), view([control('checkbox', "I'm not a robot", { checked: false })])]) {

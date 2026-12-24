@@ -10,7 +10,7 @@ Research prototype. **Settings → Model → Inference → Fast (experimental)**
 ## Install
 
 - [Chrome Web Store](https://chromewebstore.google.com/detail/ckcmmndmadbpgfglmnccdbdlhabndoml) · [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/). Store versions can differ from the latest ZIP.
-- Download [dexterity-0.3.0.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.3.0.zip) (3 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
+- Download [dexterity-0.3.1.zip](https://iamwavecut.github.io/Dexterity/download/dexterity-0.3.1.zip) (3 MB) and follow the [ZIP installation steps](https://iamwavecut.github.io/Dexterity/#zip).
   1. Open `chrome://extensions` and turn on Developer mode.
   2. Drag the ZIP onto that page. Chrome unpacks it and adds Dexterity.
 
@@ -80,7 +80,7 @@ In the Chromium build the Run tab also takes a goal in plain words, such as `Sea
 - Start on the page where the work begins, or name its address first: `Open wikipedia.org and find "Lake Baikal"`.
 - Give the exact text to type in quotes. The planner picks from a list and writes no text of its own. Without quotes it takes words of the goal.
 - When the planner is in doubt, a card on the page shows its best three actions. Pick one, or show the right place on the page.
-- A click on a control such as Delete, Pay or Send needs your permission every time, and so does a confirmation dialog. **Settings → Run → Goals: ask me before every action** asks for all of them.
+- A click on a control such as Delete, Pay or Send needs your permission every time, and so does a confirmation dialog. Dexterity knows such controls by their names: in English and Russian by a long list, in German, French, Spanish, Italian, Portuguese, Polish, Dutch and Ukrainian by the main words. Outside a dialog, a name that is not on the list does not ask. **Settings → Run → Goals: ask me before every action** asks for all of them.
 - A password goes only into a field for passwords. On another site than the one where the goal began it needs your permission. The history and the panel show dots in its place.
 - A cookie window that covers the page gets its button for refusal. When there is none, you decide.
 - When a check for robots or a window from another site covers the page, the run waits until you have answered it.
@@ -100,7 +100,7 @@ Chrome 135 or later with WebGPU is required, and about 0.5 GB of GPU memory. Goa
 
 ## Firefox sidebar
 
-Install [Dexterity from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/) in Firefox 140 or later on desktop, or load the [0.3.0 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.3.0.zip) temporarily. Goals are not in this build: the access to a page ends when the page changes. The model needs WebGPU: Firefox 141 on Windows, or Firefox 147 on a Mac with Apple silicon (145 on macOS 26).
+Install [Dexterity from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/) in Firefox 140 or later on desktop, or load the [0.3.1 ZIP](https://iamwavecut.github.io/Dexterity/download/dexterity-firefox-0.3.1.zip) temporarily. Goals are not in this build: the access to a page ends when the page changes. The model needs WebGPU: Firefox 141 on Windows, or Firefox 147 on a Mac with Apple silicon (145 on macOS 26).
 
 The Firefox sidebar uses the same WebGPU runtime and action player as Chromium. It captures the visible tab and sends simulated input to its main document. The toolbar button grants temporary access with `activeTab`. The `scripting` permission lets the extension run the cursor and input scripts on that page. It does not lock the tab or attach a debugger.
 

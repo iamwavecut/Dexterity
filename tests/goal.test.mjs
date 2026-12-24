@@ -124,3 +124,14 @@ test('an address at the start of a goal is opened first, a file name is none', (
     ['Open the site example.com', 'https://example.com/', ''], ['Open example.com, please.', 'https://example.com/', '']]) assert.deepEqual(leadingAddress(goal), { url, rest }, goal);
   for (const goal of ['Open README.md and read it', 'open example.com in a new tab', 'Open github.com settings', 'Open ana@example.com', 'Open main.py', 'Open St. Petersburg', 'Find example.com', 'open index.html', 'Open example.com.txt']) assert.equal(leadingAddress(goal), null, goal);
 });
+
+test('a list of steps on one line, and an address after a greeting', () => {
+  for (const goal of ['1. Search for cats. 2. Open the first result', '1) Search for cats; 2) open the first result', '- Search for cats\n- Open the first result']) assert.deepEqual(textsOf(splitGoal(plainQuotes(goal))[0]), ['cats'], goal);
+  for (const goal of ['1. Open wikipedia.org\n2. Find cats', 'Please, open wikipedia.org and find cats', 'Привет! Открой wikipedia.org и найди кошек']) assert.equal(leadingAddress(goal)?.url, 'https://wikipedia.org/', goal);
+});
+
+test('a password keeps the mark at its end, and a search for a PIN is a search', () => {
+  assert.deepEqual(secretsOf(plainQuotes('Change my password to Summer2026! and save')), ['Summer2026!']);
+  assert.deepEqual(secretsOf(plainQuotes('Смени пароль на Zima2026! и сохрани')), ['Zima2026!']);
+  assert.deepEqual(secretsOf(plainQuotes('Search for PIN 1234 meaning')), []);
+});

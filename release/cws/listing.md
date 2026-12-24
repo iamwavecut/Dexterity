@@ -1,6 +1,6 @@
-# Chrome Web Store listing: Dexterity 0.3.0
+# Chrome Web Store listing: Dexterity 0.3.1
 
-Package: `docs/download/dexterity-0.3.0.zip` (the contents of `dist/extension`, made by `node tools/build_extension.mjs`), the same file as in the GitHub release.
+Package: `docs/download/dexterity-0.3.1.zip` (the contents of `dist/extension`, made by `node tools/build_extension.mjs`), the same file as in the GitHub release.
 
 The package changes only the summary. Enter the description, the screenshots and the privacy practices by hand in the developer dashboard, or the store keeps the old ones.
 
