@@ -362,6 +362,16 @@ Two more reviews followed. Each finding was tried in a browser first, and most h
 - A goal ends when its address does not open. Before, it went on in the old page.
 - A number or a word that the goal calls so can be typed without quotes: "the status of order 204815". This came from the tasks that the rules had not seen ([planner.md](planner.md#goals-that-the-rules-had-not-seen)).
 
+A last check, with pages that the rules had not seen, led to version 0.3.1:
+
+- Confirmations whose way out has a name of its own ("Leave it open", "Undo that"), or whose buttons are only drawn. Of 24 dialogs that decide something, 0.3.0 asks in 5 and 0.3.1 in 21. Of 22 harmless dialogs 0.3.1 asks in 4, 0.3.0 in none.
+- Names that were not on the list ("Clear history", "Block card", "Отменить доставку"), and names with a price, a count or an icon ("Order · $24.50"). The main words are now also there in German, French, Spanish, Italian, Portuguese, Polish, Dutch and Ukrainian.
+- A refusal of cookies that costs money ("Reject and get Premium") goes to the person.
+- "Change my password to Summer2026! and save" lost the exclamation mark.
+- "Do not save" in a goal now keeps the planner from pressing Save by its own rule.
+- A numbered list on one line, and an address after a greeting, are read as such.
+- In 20,000 random runs with a scripted model, no risky button and no dialog went without a question. This test knows only the names that were put into it.
+
 `node bench/planner/drive.mjs all` runs the goal loop on all live tasks with the planner alone: Playwright clicks and types in the place of Dexter-1. It shows in a few minutes what a rule does to all tasks.
 
 npm shows a page that asks to verify that a person is there when the browser has no window. The planner answers no such page: it waits for the person, then ends the run. `live.mjs --headed` opens a window and waits for you.

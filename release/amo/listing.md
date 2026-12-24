@@ -1,5 +1,7 @@
 # Firefox Add-ons listing: Dexterity 0.3.0
 
+Version 0.3.1 changes only the rules for goals, which are not in the Firefox build, so Firefox Add-ons keeps 0.3.0.
+
 Page: https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/
 Package: `docs/download/dexterity-firefox-0.3.0.zip` (the contents of `dist/extension-firefox`, made by `node tools/build_extension.mjs --target firefox`), the same file as in the GitHub release.
 
