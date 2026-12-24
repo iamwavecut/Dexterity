@@ -1,9 +1,9 @@
-# Firefox Add-ons listing: Dexterity 0.3.0
+# Firefox Add-ons listing: Dexterity 0.3.2
 
-Version 0.3.1 changes only the rules for goals, which are not in the Firefox build, so Firefox Add-ons keeps 0.3.0.
+Firefox Add-ons had no 0.3.1: that version changes only the rules for goals, which are not in the Firefox build.
 
 Page: https://addons.mozilla.org/firefox/addon/dexterity-local-browser-agent/
-Package: `docs/download/dexterity-firefox-0.3.0.zip` (the contents of `dist/extension-firefox`, made by `node tools/build_extension.mjs --target firefox`), the same file as in the GitHub release.
+Package: `docs/download/dexterity-firefox-0.3.2.zip` (the contents of `dist/extension-firefox`, made by `node tools/build_extension.mjs --target firefox`), the same file as in the GitHub release.
 
 The package does not change the texts below. Enter them on the add-on's edit page.
 
@@ -34,21 +34,19 @@ Not affiliated with Steelman Labs or Mozilla. Dexter-1 is released under Apache 
 **Support:** https://github.com/iamwavecut/Dexterity/issues
 **Privacy policy:** https://iamwavecut.github.io/Dexterity/privacy.html
 
-**Release notes, 0.3.0:**
+**Release notes, 0.3.2:**
 
 ```text
-The weights now stay packed in GPU memory: 248 MB instead of 1203 MB. Settings → Model offers the new file; with the first file the old memory use stays.
-A step takes somewhat longer on GPUs with shader-f16.
-A change of the view size no longer ends a run, and Stop works while the model loads.
-A stopped download continues only into the same file.
-The sidebar says in words why a run did not start or why it ended.
-The history does not keep runs in private windows.
+A double click on Start no longer stops the run that it has started.
+A download that has begun goes on by itself when the server is busy for a moment.
+The sidebar says before it copies a weights file when the disk has no room for it.
+The history can be cleared also while it is off.
 ```
 
 **Notes to the reviewer:**
 
 ```text
-Source code: https://github.com/iamwavecut/Dexterity, tag v0.3.0. The JavaScript is not minified or bundled; the build copies it.
+Source code: https://github.com/iamwavecut/Dexterity, tag v0.3.2. The JavaScript is not minified or bundled; the build copies it.
 Build: Python 3.10 or later, Node 22 or later.
 1. Download processor/tokenizer.json from https://huggingface.co/SteelmanLabs/Dexter-1-0.8B into .cache/dexter-hf/processor/
 2. mkdir -p .cache/web && python3 tools/export_tokenizer.py .cache/web/tokenizer.json

@@ -169,7 +169,7 @@ const SHOTS_DEF = {
     const at = b => [px + (b[2][0] - 9) * s, py + (b[2][1] + b[2][3] / 2) * s];
     return `stage.style.background = CREAM;
       html('<h1 style="position:absolute;left:64px;top:70px;width:680px;font-size:64px;color:${NAVY}">No cloud.<br>No account.<br>No API key.</h1>');
-      html('<div class="sub" style="position:absolute;left:66px;top:300px;width:600px;font-size:22px;color:${NAVY}">The models download once, 338 MB and 892 MB for goals, and run on your GPU through WebGPU. The frames and the text of the tab stay on this computer.</div>');
+      html('<div class="sub" style="position:absolute;left:66px;top:300px;width:600px;font-size:22px;color:${NAVY}">The models download once, 338 MB and 892 MB for goals, and run on your GPU through WebGPU. The frames of the tab stay on this computer.</div>');
       const p = html('<img src="${img('onboarding', 'panel-download.png')}" style="position:absolute;left:${px}px;top:${py}px;width:${360 * s}px;height:${800 * s}px;border-radius:16px;box-shadow:0 30px 70px rgba(26,32,57,.28),0 0 0 1px rgba(26,32,57,.08)">');
       stage.appendChild(svg);
       note('Checks WebGPU first<small>0.5 GB of its memory, 1 GB more for goals</small>', 340, 470, ${JSON.stringify(at(gpu))}, 'dark');
@@ -200,7 +200,7 @@ const SHOTS_DEF = {
     const d = data('ask');
     return `stage.style.background = '${DEEP}';
       html('<h1 style="position:absolute;left:60px;top:42px;font-size:58px;color:${CREAM}">It asks before it deletes</h1>');
-      html('<div class="sub" style="position:absolute;left:62px;top:116px;width:1100px;font-size:22px;color:${PINK}">Also before it pays, sends or publishes, and when it is not sure what to click.</div>');
+      html('<div class="sub" style="position:absolute;left:62px;top:116px;width:1100px;font-size:22px;color:${PINK}">In a goal it also asks before Pay, Send or Publish, and when it is not sure what to click.</div>');
       windowAt({ x: 110, y: 172, w: 1060, page: '${img('ask', 'page-ask.png')}', panel: '${img('ask', 'panel-ask.png')}', view: ${JSON.stringify(d.view)}, panelW: ${d.panel[0]}, url: 'https://projects.example/alpha-service', icon: '${icon}' });
       stage.appendChild(svg);`;
   },

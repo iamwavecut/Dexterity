@@ -52,6 +52,7 @@ const READABLE = [
   [/^time limit/, 'The time limit of the line was reached. You can change it in Settings.'],
   [/failed to fetch|networkerror|^network error/i, 'There is no connection to the server. Try again when you are online.'],
   [/quota/i, 'There is not enough storage.'],
+  [/^HTTP \d+$/, 'The server could not send the file. Try again later.'],
   [/^the page changed/, 'The page changed, and Firefox gives access to one page at a time. Click the Dexterity toolbar button, then start the lines that are left.'],
   [/^the page did not respond/, 'The page did not respond. If it shows a message, answer it, then start again.'],
   [/the address did not open/, 'The address did not open. Check it, or open the page yourself.'],
@@ -251,7 +252,8 @@ async function checkMachine() {
   $('ob-download').textContent = `${part ? 'Resume the download' : 'Download'} (${mb(size(models) - part)}${part ? ' left' : ''})`;
   $('ob-download').disabled = !device.ok || !room;
   $('ob-again').hidden = device.ok && room;
-  if (!device.ok || !room) mood('facepalm');
+  updateControls(); // without WebGPU no other source either
+  if (!device.ok || !room) mood('facepalm'); else if (base === 'facepalm') mood('wait');
 }
 $('ob-again').onclick = checkMachine;
 $('ob-what').onchange = e => { api.storage.local.set({ what: e.target.value }); checkMachine(); };
@@ -314,7 +316,7 @@ async function onWeights(state) {
     if (sidebar || copied) await replaced(); // the offscreen document knows of its own downloads
   } else if (state.state === 'failed') {
     log(`${copied ? 'copy' : 'download'} failed: ${state.error}`);
-    errorOf(store, `${copied ? 'This file does not work: ' : 'The download stopped. '}${copied ? state.error : readable(state.error)}`);
+    errorOf(store, `${copied ? 'This file was not copied. ' : 'The download stopped. '}${readable(state.error)}`);
   }
   if (first && state.state === 'done') showApp();
   await weightsInfo();
@@ -325,25 +327,33 @@ async function onWeights(state) {
 let old = false;
 async function replaced() { if (running) old = true; else if (loaded || plannerInfo) await releaseEngine().catch(e => log(e.message)); }
 
+// Why `need` bytes do not fit on the disk, or ''.
+async function noRoom(need) {
+  const { quota, usage } = await checkStorage(), free = quota - usage;
+  return quota && free < need ? `Not enough storage: ${mb(free)} free, ${mb(need)} needed.` : '';
+}
 // The published file, or the one at another address.
 async function getFile(model, url = model.url) {
   const { store } = model;
   if (jobs.has(store)) return;
   errorOf(store, '');
-  if (!URL.canParse(url)) { errorOf(store, 'This is not a web address. It starts with https://.'); return; }
+  if (!/^https?:\/\/./i.test(url) || !URL.canParse(url)) { errorOf(store, 'This is not a web address. It starts with https://.'); return; }
   await navigator.storage.persist?.().catch(() => {}); // workers have no persist()
-  const disk = await checkStorage(), need = url === model.url ? model.bytes - await partial(model) : 0;
-  if (disk.quota && disk.quota - disk.usage < need) { errorOf(store, `Not enough storage: ${mb(disk.quota - disk.usage)} free, ${mb(need)} needed.`); return; }
+  const full = await noRoom(url === model.url ? model.bytes - await partial(model) : 0);
+  if (full) { errorOf(store, full); return; }
   try { await downloads.start(store, url, url === model.url); } catch (e) { errorOf(store, readable(e.message || e)); }
 }
 async function copy(model, file) {
   const { store } = model, stop = new AbortController();
   if (jobs.has(store)) return;
   copies.set(store, stop);
-  await navigator.storage.persist?.().catch(() => {});
   const show = state => onWeights({ store, ...state });
   show({ state: 'download', done: 0, total: file.size });
   try {
+    await navigator.storage.persist?.().catch(() => {});
+    const full = await noRoom(file.size - await partial(model));
+    if (full) throw new Error(full);
+    await downloads.stop(store); // the file takes the place of a download that failed
     await copyFile(file, { onProgress: (done, total) => show({ state: 'download', done, total }), signal: stop.signal }, model);
     show({ state: 'check' });
     show({ state: 'done', ...(await finish({ strict: false }, model)) });
@@ -362,13 +372,14 @@ for (const el of $$('.source')) {
 for (const a of $$('[data-base]')) a.href = MODELS[a.dataset.base].base;
 $('weights-update').onclick = () => getFile(MODEL);
 $('weights-ready').querySelector('button').onclick = () => { showTab('settings'); $('weights-update').focus(); };
-for (const b of $$('.planner-download')) b.onclick = () => getFile(PLANNER);
+// Without a choice the Run tab changes to goals: now, not when the file arrives and the person types there.
+for (const b of $$('.planner-download')) b.onclick = () => { if (!settings.mode) setMode('goal'); getFile(PLANNER); };
 
 let changingModel = false, hasWeights = false, hasPlanner = false;
 async function weightsInfo() {
-  const [w, p] = await Promise.all([stored(), sidebar ? null : stored(PLANNER)]), part = p || sidebar ? 0 : await partial(PLANNER);
+  const [w, p] = await Promise.all([stored(), sidebar ? null : stored(PLANNER)]), part = p || sidebar ? 0 : await partial(PLANNER), begun = w ? 0 : await partial();
   hasWeights = !!w; hasPlanner = !!p;
-  $('weights').textContent = w ? `${MODEL.name} · ${mb(w.bytes)} on disk` : 'No weights stored.';
+  $('weights').textContent = w ? `${MODEL.name} · ${mb(w.bytes)} on disk` : begun ? `${mb(begun)} of ${mb(MODEL.bytes)} downloaded. The download goes on from there.` : 'No weights stored.';
   $('weights').title = w ? `Stored ${new Date(w.at).toLocaleString()}` : '';
   $('weights-new').hidden = $('weights-ready').hidden = !isFirstFile(w);
   $('weights-update').textContent = `Update the weights (${mb(MODEL.bytes)})`;
@@ -632,7 +643,10 @@ function setRunning(on) {
   $('start').classList.toggle('stop', on);
 }
 const NO_PAGE = READABLE[0][1];
-$('start').onclick = async () => {
+let pressed = -Infinity;
+$('start').onclick = async e => {
+  if (e.detail > 1 && e.timeStamp - pressed < 600) return; // the second half of a double click would stop the run
+  pressed = e.timeStamp;
   if (running) {
     if (sidebar) firefoxRun?.abort(); else send({ to: 'background', type: 'stop' });
     return;
@@ -651,6 +665,7 @@ $('start').onclick = async () => {
   const url = tab.url || tab.pendingUrl; // unknown on a page that extensions may not see
   if (url && !/^(https?|file):/.test(url) && !(goal && leadingAddress(goal))) return refuse(NO_PAGE, null);
   lastSample = null; goalRun = !!goal;
+  $('preview').removeAttribute('src');
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
   taskState((goal && !(loaded && plannerInfo)) || (!goal && !loaded && !lines.every(scriptLine)) ? 'Loading the model…' : goal ? 'Looking at the page…' : '');
@@ -681,10 +696,10 @@ $('start').onclick = async () => {
 // ---------- History ----------
 const host = url => { try { return new URL(url).hostname || url; } catch { return url; } };
 async function renderHistory() {
-  const off = !settings.keepHistory, runs = off ? [] : await loadHistory();
+  const off = !settings.keepHistory, all = await loadHistory(), runs = off ? [] : all;
   $('history-off').hidden = !off;
   $('history-empty').hidden = off || runs.length > 0;
-  $('clear-history').hidden = !runs.length; $('clear-confirm').hidden = true;
+  $('clear-history').hidden = !all.length; $('clear-confirm').hidden = true;
   $('runs').replaceChildren(...runs.map(r => {
     const li = document.createElement('li');
     const ok = r.goal ? r.reason === 'goal reached' : r.done >= r.lines.length, stopped = !ok && /^stopped by the user/.test(r.reason);
@@ -699,7 +714,7 @@ async function renderHistory() {
     for (const [i, l] of r.lines.entries()) { const x = document.createElement('li'); x.textContent = l; if (i < r.done) x.className = 'done'; lines.append(x); }
     const foot = document.createElement('div'); foot.className = 'run-foot';
     const info = document.createElement('span'); info.className = 'muted';
-    info.textContent = [r.steps > 0 && `${r.steps} steps`, r.seconds != null && `${r.seconds} s`, !ok && r.reason && readable(r.reason.replace(/^goal not reached: /, ''))].filter(Boolean).join(' · ');
+    info.textContent = [r.steps > 0 && `${r.steps} step${r.steps === 1 ? '' : 's'}`, r.seconds != null && `${r.seconds} s`, !ok && r.reason && readable(r.reason.replace(/^goal not reached: /, ''))].filter(Boolean).join(' · ');
     foot.append(info);
     const button = (text, use) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = running; b.onclick = use; foot.append(b); };
     if (r.goal && !sidebar) button('Use this goal', async () => { showTab('run'); await setMode('goal'); $('goal').value = r.goal; keepGoal(); $('goal').focus(); });
@@ -789,7 +804,7 @@ function onPanelMessage(msg, again = false) {
     }
   }
 }
-api.runtime.onMessage.addListener(onPanelMessage);
+api.runtime.onMessage.addListener(msg => { onPanelMessage(msg); }); // the sender would count as `again`
 // the service worker writes the history; another browser's sync may change the data
 api.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local') return;

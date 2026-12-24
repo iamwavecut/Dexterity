@@ -125,6 +125,7 @@ export async function download(url, { onProgress = () => {}, signal, retryMs = R
       done = 0;
       res = await fetch(url, { signal });
     }
+    if (res.status === 429 || res.status >= 500) throw new TypeError(`HTTP ${res.status}`); // it can pass, as a broken connection does
     if (!res.ok) throw new Error(res.status === 404 ? 'no file at this address (HTTP 404)' : `HTTP ${res.status}`);
     const from = res.status === 206 ? done : 0, length = Number(res.headers.get('content-length')) || 0;
     const all = length ? from + length : published ? model.bytes : 0;
@@ -146,7 +147,8 @@ export async function download(url, { onProgress = () => {}, signal, retryMs = R
         const now = performance.now();
         if (now - shown >= PROGRESS_MS || done === total) { shown = now; onProgress(done, total, (done - start) / Math.max(0.001, (now - t0) / 1000)); }
       }
-    } finally { try { file.flush(); } catch { /* the disk is full */ } file.close(); } // what came is kept, for the next try
+      file.flush();
+    } finally { file.close(); } // what came is kept, for the next try
   }
 
   for (let tries = 0, before = -1; ;) {

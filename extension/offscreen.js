@@ -85,7 +85,7 @@ async function pursue(session, { goal, limit, from, each, lock }, ask, signal) {
   try {
     end = await runGoal({
       goal, limit, from, each, ask, page, signal, emit: (type, data) => toPanel(type, data), settle: () => call('settle'),
-      perform: (line, target, shown) => session.perform(line, { target, shown }),
+      perform: (line, target, shown, again) => session.perform(line, { target, shown, again }),
       pressed: () => { const p = press; press = null; return p; },
       person: (op, data) => person(op, data, lock, signal),
     });
@@ -135,7 +135,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === 'resized') { if (session?.opts.runId === msg.runId) session.resized(msg.width, msg.height); return; }
   if (msg.type === 'stop') { stopped = msg.runId; if (session?.opts.runId === msg.runId) session.end(msg.reason || 'stopped'); return; }
-  if (msg.type === 'status') { reply({ loaded: !!models.engine, running: !!session, info: models.engine?.info, sample: models.engine?.sample, planner: models.planner?.info, downloads: downloads.state }); return; }
+  if (msg.type === 'status') { reply({ loaded: !!models.engine, running: !!session, info: models.engine?.info, sample: models.engine?.sample, planner: models.planner?.info, downloads: downloads.state }); downloads.failed.clear(); return; } // a failure is told once
   if (msg.type === 'download') { downloads.start(msg.store, msg.url, msg.strict); reply({ ok: true }); return; }
   if (msg.type === 'download-stop') { downloads.stop(msg.store); reply({ ok: true }); return; }
   // Release the devices and all cached plans. Only the panel can delete the files.

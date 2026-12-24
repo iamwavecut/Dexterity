@@ -19,7 +19,7 @@ function area(max = Infinity, perItem = Infinity) {
 }
 const local = area(), sync = area(102400, 8192);
 globalThis.chrome = { storage: { local, sync } };
-const { addRun, clearHistory, loadHistory, loadSettings, pull, saveSettings, setSync } = await import('../extension/data.js');
+const { addRun, clearHistory, loadHistory, loadScenarios, loadSettings, pull, saveScenarios, saveSettings, setSync } = await import('../extension/data.js');
 beforeEach(() => { local.clear(); sync.clear(); });
 
 const run = (n, line = 'Click the "Далее" button', count = 12) => ({ id: `r${n}`, at: n, url: 'https://example.com/', title: 'Example', lines: Array(count).fill(line), done: count, reason: 'goal reached' });
@@ -53,6 +53,16 @@ test('a long run goes up shortened, and does not come back over the full one', a
   assert.deepEqual([here.lines.length, here.partial], [200, undefined]);
   await clearHistory();
   assert.deepEqual([await loadHistory(), Object.keys(await sync.get(null)).filter(k => k.startsWith('run:'))], [[], []]);
+});
+test('a list that is too long for the account stays here and does not hold back the others', async () => {
+  const lists = [{ name: 'long', lines: Array(300).fill('Click the "Next page" button at the bottom') }, { name: 'short', lines: ['Press Tab'] }];
+  await saveScenarios(lists);
+  await setSync(true);
+  assert.deepEqual(Object.keys(await sync.get(null)).filter(k => k.startsWith('list:')), ['list:short']);
+  await saveScenarios([...lists, { name: 'new', lines: ['Press Enter'] }]);
+  assert.deepEqual(Object.keys(await sync.get(null)).filter(k => k.startsWith('list:')), ['list:short', 'list:new']);
+  await pull();
+  assert.deepEqual((await loadScenarios()).map(s => s.name), ['long', 'short', 'new']);
 });
 test('without history nothing is kept', async () => {
   await saveSettings({ keepHistory: false });

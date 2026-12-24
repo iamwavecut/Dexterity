@@ -72,21 +72,29 @@
     return { BUTTON: 'button', SUMMARY: 'button', A: 'link' }[tag] ?? 'textbox';
   }
   const hrefOf = e => e.href?.baseVal ?? e.href ?? '';
+  // The text of a <label> holds the options of a list in it too.
+  const labelOf = e => { const l = e.labels?.[0]; return l?.querySelector('select') ? flatText(l, 100, 'select') : clean(l?.innerText); };
   const labelledBy = e => clean((e.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => (id && e.getRootNode().getElementById?.(id)?.textContent) || '').join(' '));
   // The words next to a field that has no label: of the nearest box around it without another field.
   const beside = e => { for (let n = up(e), k = 0; n && k < 4 && n.querySelectorAll(`${TEXT},select`).length < 2; n = up(n), k++) { const text = flatText(n, 100, QUERY); if (text) return text.length <= 60 ? text : ''; } return ''; };
   const wordsOf = id => (id?.length > 2 && id.length < 40 && /^[a-z]+(?:[ _-][a-z]+)*$/i.test(id) ? id.replace(/[ _-]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2') : ''); // "main-menu-trigger", "deleteButton"
+  const ownLabel = e => labelledBy(e) || clean(e.getAttribute('aria-label')) || labelOf(e) || clean(e.placeholder);
   function nameOf(e) {
-    const role = roleOf(e), label = labelledBy(e) || clean(e.getAttribute('aria-label')) || clean(e.labels?.[0]?.innerText) || clean(e.placeholder);
+    const role = roleOf(e), label = ownLabel(e);
     if (role === 'textbox') return (label || clean(e.getAttribute('aria-placeholder') || e.querySelector('[data-placeholder]')?.dataset.placeholder || e.dataset.placeholder || e.title) || (e.matches(TEXT) && beside(e)) || clean([e.name, e.id].find(n => /^[a-z][a-z _-]{1,30}$/i.test(n ?? '')))).slice(0, 80);
     if (role === 'dropdown') return (label || clean(e.title) || beside(e) || clean(e.name || e.id)).slice(0, 80);
-    const value = role === 'button' && e.tagName === 'INPUT' && e.type !== 'password' ? clean(e.value) : ''; // the value of a <button> is not on the page
+    // The value of a <button> is not on the page. What a read-only field shows is its name, but not a code or a card number.
+    const value = role === 'button' && e.tagName === 'INPUT' && e.type !== 'password' && !(e.readOnly && (isSecret(e, label || clean(e.title || e.name)) || secretName(beside(e)))) ? clean(e.value) : '';
     if (e.readOnly) return [label || clean(e.title || e.name), value].filter(Boolean).join(': ').slice(0, 80);
     return (label || textOf(e) || value || clean(e.title || e.querySelector('img[alt]')?.alt || e.querySelector('svg title')?.textContent || e.querySelector('[aria-label]')?.getAttribute('aria-label') || e.alt)
       || (e.matches(TICK) ? clean(e.nextSibling?.textContent || e.parentElement?.innerText) : '') || (e.matches('input[type=submit],input[type=image]') ? (e.parentElement.matches('form,fieldset,td,body') || e.parentElement.querySelector(`${TEXT},select`) ? '' : textOf(e.parentElement)) || 'Submit' : '') || (role === 'button' ? wordsOf(e.dataset.testid) || wordsOf(e.id) || wordsOf(e.tagName === 'BUTTON' ? e.value : '') : '')).slice(0, 80);
   }
-  // A field whose text nobody should see: by its type, its autocomplete word or its name.
-  const isSecret = (e, name) => e.type === 'password' || /password|one-time-code|cc-(number|csc)/.test(e.autocomplete ?? '') || /passw|passcode|passphrase|парол|\bpin\b|пин.?код|\bcv[vc]2?\b|card number|номер карты|one.time code/i.test(name);
+  // A field whose text nobody should see: by its type, its autocomplete word or its name. Not by help in its
+  // label ("Username Forgot your password?") or next to it, and never one for an address or a search.
+  const CODE = /\bpin\b|пин.?код|\bcv[vc]2?\b|card.?number|номер карты|one.time code/i, PASSWORD = /passw|passcode|passphrase|парол/i, HELP = /\b(forgot|lost|reset|no|without)\b.*|(забыли|сброс|без ).*/i;
+  const secretName = name => CODE.test(name) || PASSWORD.test(name.replace(HELP, ''));
+  const isSecret = (e, name) => e.type === 'password' || /password|one-time-code|cc-(number|csc)/.test(e.autocomplete ?? '')
+    || (secretName(name) && !/^(email|url)$/.test(e.type) && !searches(e) && (ownLabel(e) !== '' || name !== beside(e)));
   // The button that Enter in a field presses, also while it is disabled: its name, or null.
   const sends = e => { const b = [...(e.form?.elements ?? [])].find(x => x.matches('button:not([type=button],[type=reset]),input[type=submit]')) ?? e.form?.querySelector('input[type=image]'); return b ? nameOf(b) : null; };
   // A field for a search, also when only the box around it says so.
@@ -121,11 +129,13 @@
   const kindOf = e => `${e.tagName} ${[...e.classList].filter(c => !/(^|[-_])(odd|even|first|last|active|selected|current|alt|open|closed|read|unread|visited|checked|done|completed?|finished|resolved|focus(ed)?|hover|\d+)$/i.test(c)).join(' ')}`;
 
   // Elements with the hand cursor that their parents do not have, a name, and no listed control in, around
-  // or behind them (the label of a checkbox). Prices often have the hand too.
+  // or behind them (the label of a checkbox). Prices often have the hand too. A field that nobody sees does
+  // not count: a list that the page draws itself has one in its box. A clear <select> over the box does: it
+  // takes the press and opens a list of the browser.
   const PRICE = /^[^\p{L}]*[$€£₽¥][^\p{L}]*$|^[\d\s.,]+\s?(руб|zł|usd|eur)\.?$/iu;
   function looseOf(page, real, visible) {
     const around = new Set(), found = new Set();
-    for (const e of real) for (let n = up(e); n && !around.has(n); n = up(n)) around.add(n);
+    for (const e of real) if (visible(e) || !(e.matches(TEXT) || (e.localName === 'select' && boxOf(e).width < 8))) for (let n = up(e); n && !around.has(n); n = up(n)) around.add(n);
     const hands = new Set(page.filter(e => getComputedStyle(e).cursor === 'pointer')), covers = l => l?.type === 'file' || (real.has(l) && visible(l));
     for (const e of page) {
       if (around.has(e) || !(e.matches(SORTED) || (hands.has(e) && !hands.has(up(e)))) || e.matches(OFF) || (e.localName === 'label' && covers(e.control))) continue;
@@ -157,7 +167,8 @@
     // A box that scrolls by itself (a long menu): what is out of its view comes with the wheel, as the page does.
     const turns = memo(n => { if (n.scrollHeight <= n.clientHeight + 8 || !/auto|scroll|overlay/.test(getComputedStyle(n).overflowY)) return false; const r = n.getBoundingClientRect(); return r.top < innerHeight - 4 && r.bottom > 4; });
     const roller = memo(n => (!n || n === document.body || n === document.documentElement ? null : turns(n) ? n : roller(up(n))));
-    const cut = e => { const n = roller(up(e)), r = n?.getBoundingClientRect(), y = box(e).top + box(e).height / 2; return !!n && (y < r.top || y > r.bottom); };
+    // Its border and its scroll bar are no part of its view, and a point on the very edge hits what is behind it.
+    const cut = e => { const n = roller(up(e)), r = n?.getBoundingClientRect(), y = box(e).top + box(e).height / 2; return !!n && (y < r.top + n.clientTop + 1 || y > r.bottom - (n.offsetHeight - n.clientTop - n.clientHeight) - 1); };
     const inView = memo(e => box(e).top < innerHeight - 4 && box(e).bottom > 4 && !cut(e));
     const below = e => whole || (box(e).top < innerHeight * reach - 4 && box(e).bottom > 4);
     const above = e => box(e).bottom <= 4 && box(e).bottom > -innerHeight * (reach - 1);
@@ -246,7 +257,7 @@
     const near = memo(n => textOf(n).slice(0, 70));
     const controls = nodes.map((e, i) => {
       const r = box(e), place = position(e), text = place ? near(place[2]) : '', ticks = /checkbox|radio|switch/.test(raw(e) || role(e));
-      const options = role(e) === 'dropdown' ? [...e.options].filter(o => !o.disabled).map(o => clean(o.text)) : null, password = role(e) === 'textbox' && isSecret(e, name(e) === beside(e) ? '' : name(e));
+      const options = role(e) === 'dropdown' ? [...e.options].filter(o => !o.disabled).map(o => clean(o.text)) : null, password = role(e) === 'textbox' && isSecret(e, name(e));
       const value = options ? clean(e.selectedOptions[0]?.text) : role(e) !== 'textbox' ? null : password ? '•'.repeat((e.value ?? e.innerText).length) : clean(e.value ?? e.innerText);
       return { i, role: role(e), name: name(e) || (whole ? 'icon' : ''), loose: loose.has(e) || e.localName === 'summary', href: hrefOf(e), line: e.tagName === 'INPUT', password, sends: role(e) === 'textbox' ? sends(e) : null, search: role(e) === 'textbox' && searches(e), below: r.top > innerHeight - 8, far: !inView(e) && !popups.some(d => within(d, e)),
         exact: role(e) === 'textbox' && EXACT.test(e.type) ? e.type : null, filled: filled.get(e)?.value === e.value ? filled.get(e)?.text : null,
@@ -316,18 +327,23 @@
   // a link or a form in this tab (the run controls only this tab). strict: the person allowed this very
   // control, so it must still have its name when it is pressed.
   const textNear = e => clean(up(up(e) ?? e)?.innerText).slice(0, 200);
+  // What a run has changed on links and forms goes back at its end, by arm(-1, true). After a press it is too
+  // early: Enter can still send the form.
+  const changed = [];
+  const change = (e, key, value) => { const old = e.getAttribute(key), put = v => (v === null ? e.removeAttribute(key) : e.setAttribute(key, v)); changed.push(() => put(old)); put(value); };
   // aim: the box that the run presses in; a press outside it is the person's own (the tab may be unlocked).
   function arm(i, strict = false, aim = null) {
     const e = nodes[i];
     keyed = null;
     astray = false; // a wrong press without a click (a disabled button) must not swallow the person's next key
     armed = e ? { e, box: boxOf(e), tag: e.tagName, name: nameOf(e), near: textNear(e), strict, aim } : null;
+    if (!e && strict) for (const back of changed.splice(0).reverse()) back();
     if (!e) return;
     const base = document.querySelector('base[target]')?.target, frames = [...document.querySelectorAll('iframe,frame')].map(f => f.name);
     const leaves = target => !!target && !/^_(self|parent|top)$/i.test(target) && !frames.includes(target);
     const link = e.closest('a[href],area[href]'), form = e.form;
-    if (link && leaves(link.getAttribute('target') || base)) link.setAttribute('target', '_self');
-    if (form && leaves(e.getAttribute('formtarget') || form.getAttribute('target') || base)) { e.removeAttribute('formtarget'); form.setAttribute('target', '_self'); }
+    if (link && leaves(link.getAttribute('target') || base)) change(link, 'target', '_self');
+    if (form && leaves(e.getAttribute('formtarget') || form.getAttribute('target') || base)) { change(e, 'formtarget', null); change(form, 'target', '_self'); }
   }
   // The control that a press at (x, y) uses: the armed one, another one or none (-1). It is the armed one
   // when the innermost control there is this one, or a part of it (its checkbox, a button in a link) that
@@ -337,7 +353,7 @@
     const { e, box, tag, name, near, strict } = target, own = nodes.indexOf(e), copy = n => !e.isConnected && loose.has(e) && n.tagName === tag && textOf(n) === name;
     const inner = path.find(n => n.matches?.(QUERY) || loose.has(n) || copy(n));
     if (!e.isConnected) return inner && inner.tagName === tag && (copy(inner) || nameOf(inner) === name) && textNear(inner) === near && at(box, x, y) ? own : nodes.indexOf(inner);
-    const part = inner && inner !== e && within(e, inner) && (inner.matches(TICK) || ['', name].includes(nameOf(inner)));
+    const part = inner && inner !== e && within(e, inner) && (inner.matches(TICK) || (loose.has(e) && inner.matches(`${TEXT},select`) && !shown(inner)) || ['', name].includes(nameOf(inner)));
     if ((!inner || inner === e || part || within(inner, e)) && takes(e, x, y) && !(strict && nameOf(e) !== name)) return own;
     return inner === e ? -1 : nodes.indexOf(inner);
   }
@@ -542,7 +558,7 @@
     }).filter(Boolean);
     ui.on('scroll', place, { capture: true, passive: true });
     const middle = () => { const e = document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find(e => e !== ui.host); return e && (fixedBox(e) ?? e); }, lid = middle(); // the box, not a turning spinner in it
-    ui.show(() => !marks.length || marks.some(m => m.e.isConnected), () => { if (cover && middle() !== lid) ui.finish('moved'); else place(); });
+    ui.show(() => !marks.length || marks.some(m => m.e.isConnected), () => { if (cover && middle() !== lid && !observe().covered) ui.finish('moved'); else place(); }); // a spinner beside the window changes too
     // The corner that hides the fewest options, again when the view changes its size (the side panel opens).
     const put = () => {
       const boxes = place(), { width, height } = card.getBoundingClientRect(), corners = [[innerWidth - width - 24, innerHeight - height - 24], [24, innerHeight - height - 24], [innerWidth - width - 24, 24], [24, 24]];

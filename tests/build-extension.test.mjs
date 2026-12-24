@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 test('one version everywhere, and no more permissions than the store texts explain', () => {
   const read = name => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')), chrome = read('extension/manifest.json'), { version } = read('package.json');
   assert.deepEqual([chrome.version, read('extension/manifest.firefox.json').version, read('package-lock.json').version, read('package-lock.json').packages[''].version], Array(4).fill(version));
-  assert.deepEqual(chrome.permissions, ['tabCapture', 'offscreen', 'debugger', 'storage', 'unlimitedStorage', 'sidePanel', 'scripting', 'activeTab']);
+  assert.deepEqual(chrome.permissions, ['tabCapture', 'offscreen', 'debugger', 'storage', 'unlimitedStorage', 'sidePanel', 'scripting']);
   assert.ok(chrome.description.length <= 132); // the limit of the Chrome Web Store
 });
 

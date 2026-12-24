@@ -14,7 +14,7 @@ export class Downloads {
     this.tell(store, { state: 'wait' });
     this.next();
   }
-  stop(store) { this.tell(store, { state: 'stopped' }); }
+  stop(store) { this.failed.delete(store); this.tell(store, { state: 'stopped' }); }
   next() {
     const [store, job] = this.jobs.entries().next().value ?? [];
     if (!job || job.worker) return;
