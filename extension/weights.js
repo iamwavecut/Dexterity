@@ -56,7 +56,7 @@ export const mb = bytes => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `$
 // Where browsers have no WebGPU yet (github.com/gpuweb/gpuweb/wiki/Implementation-Status, December 2026).
 async function gpuHint() {
   const platform = navigator.userAgentData?.platform ?? '';
-  if (/firefox/i.test(navigator.userAgent)) return 'Firefox has WebGPU on Windows and on Macs with Apple silicon.';
+  if (/firefox/i.test(navigator.userAgent)) return 'Firefox has WebGPU on Windows from version 141 and on Macs with Apple silicon from version 147.';
   if (platform === 'Linux') return 'On Linux, Chrome has WebGPU for Intel Gen12 or later and for NVIDIA on Wayland; other GPUs need start options (see the README).';
   if (platform === 'Windows' && (await navigator.userAgentData.getHighEntropyValues(['architecture']).catch(() => ({}))).architecture === 'arm') return 'On Windows ARM computers, turn on chrome://flags/#enable-unsafe-webgpu.';
   return 'Turn on graphics acceleration in the browser settings and restart the browser.';
@@ -69,6 +69,13 @@ export async function checkDevice() {
   const info = adapter.info || {};
   const f16 = adapter.features.has('shader-f16');
   return { ok: true, adapter: info.description || [info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU', f16, needMB: f16 ? 500 : 600 };
+}
+
+// A model on a lost GPU device (driver reset, sleep) is gone, and a run without memory cannot go on:
+// both get the reason. The working memory is taken at the first step, after the checks of the load.
+export function watchDevice({ gpu: { device } }, lost, noMemory) {
+  device.lost?.then(({ reason }) => { if (reason !== 'destroyed') lost('failed: the GPU was reset. Start again.'); });
+  device.addEventListener?.('uncapturederror', ({ error }) => { if (error.constructor.name === 'GPUOutOfMemoryError') noMemory('failed: not enough GPU memory. Close other tabs that use the GPU.'); });
 }
 
 // Free and used storage of this origin (bytes); whether the browser keeps it under storage pressure.
@@ -97,7 +104,7 @@ async function drop(dir, names) {
 const dropParts = (dir, model, keep) => drop(dir, name => name.startsWith(`${model.store}.`) && name !== keep);
 // Remove what a copy that broke off left behind, and the parts of releases before 0.3.0 without a hash.
 export async function sweep() {
-  await drop(await root(), name => Object.keys(MODELS).some(store => name.startsWith(`${store}.`) && (name.endsWith('.crswap') || name === `${store}.part`))).catch(() => {});
+  await root().then(dir => drop(dir, name => Object.keys(MODELS).some(store => name.startsWith(`${store}.`) && (name.endsWith('.crswap') || name === `${store}.part`)))).catch(() => {}); // Firefox has no storage in private windows
 }
 
 // Download `url` into OPFS (in a worker). onProgress(done, total, bytesPerSecond). A download that

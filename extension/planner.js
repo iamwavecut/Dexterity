@@ -36,29 +36,53 @@ import { RISKY, risky } from './risk.js';
 const COMMIT = /^(save|submit|apply|confirm|done|ok|update|create|add|sign in|log in|search|send|invite|go)\b|^(сохран|примен|подтверд|готово|созда|добав|войти|найти|поиск|отправ)/i;
 const SAVE = /^(save|submit|apply|confirm|done|ok|update)\b|^(сохран|примен|подтверд|готово)/i;
 // The same deed in the goal and on a button.
-const DEEDS = [/\badd\b|добав/i, /\bcreate\b|созда/i, /\binvite\b|приглас/i, /\b(sign|log) in\b|вой(ти|ди)/i, /\b(search|find)\b|поиск|най(ти|ди)/i];
+const DEEDS = [/\badd\b|добав|полож/i, /\bcreate\b|созда/i, /\binvite\b|приглас/i, /\b(sign|log) in\b|вой(ти|ди)/i, /\b(search|find)\b|поиск|най(ти|ди)/i];
+const deed = (goal, name) => DEEDS.some(d => d.test(goal) && d.test(name));
 const SEARCH = /(?<!\p{L})(search|поиск\p{L}*)(?!\p{L})|^(find|look up|найти|искать|ищите)(?!\p{L})/iu, GO = /^(go|ok)\b/i;
+const MENU = /\b(menu|tab|sidebar|navigation|categor\w*)\b|меню|вкладк|раздел|категори/i; // "the second tab"
+// "Open the second book", but not "open the reviews of the second book".
+const OPENS = /^(?:(?:please|and|then|пожалуйста|и|потом|затем)\s+)*(?:open|go to|visit|show|view|read|(?:click|tap|press)(?: on)?|select|choose|pick|(?:открой|покажи|прочитай|выбери)(?:те)?|(?:перейди|зайди|нажми)(?:те)?(?: на| к| в)?)\s+(?:the\s+)?(?=(\S+))/iu;
+const opens = part => ordinalOf(OPENS.exec(part)?.[1] ?? '') > 0 && !/['’]s\b|\sof\s/.test(part);
+// "Add to the basket", of "add the second book to the basket".
+const deedOf = part => { const words = part.split(/\s+/), k = words.findIndex(w => ordinalOf(w) > 0); return words.filter((_, i) => k < 0 || (i !== k && i !== k + 1)).join(' '); };
+const TYPING = /^(type|enter|write|fill|введи|напиши|впиши|заполни)/i, UNSENT = ', but Enter did not send it';
 const MESSAGE = /message|comment|reply|chat|сообщен|коммент|ответ|чат/i;
-const DISMISS = /^(cancel|keep\b.*|no\b.*|not now|close|back|go back|dismiss|отмена|нет(?!\p{L}).*|закрыть|назад|оставить(?! (заявк|отзыв|коммент|сообщен)).*)$/iu, BACK = /^(close|back|go back|закрыть|назад)$/i;
+const DISMISS = /^[^\p{L}\p{N}]*(cancel|keep\b.*|no\b.*|not now|(?:maybe )?later|never ?mind|close|back|go back|dismiss|отмена|отменить|нет(?!\p{L}).*|не (?:сейчас|отмен|удал|отключ|закрыв|выход|покид|отпис).*|(?:don['’]?t|do not) (?:cancel|delete|remove|leave|end|close|unsubscribe)\b.*|позже|закрыть|назад|оставить(?! (заявк|отзыв|коммент|сообщен)).*)$/iu;
+// "Cancel the subscription?": beside "Keep it" or "No", Cancel is the button that does it.
+const CANCEL = /^[^\p{L}\p{N}]*(cancel|отмена|отменить)$/iu, KEEP = /^[^\p{L}\p{N}]*(keep|no|don['’]?t|do not|нет|не|оставить)(?!\p{L})/iu;
+const BACK = /^(close|back|go back|закрыть|назад)$/i;
 const PERSON = /not a robot|(you are|you're|you’re) (a )?human|не робот/i;
 // A page that is nothing but such a check.
 const CHALLENGE = /client challenge|just a moment|checking your browser|characters (that )?you (see|hear)|verify(ing)? (that )?you are (a )?human|один момент|символы с картинки|подтвердите, что вы (не робот|человек)/i;
-const COOKIES = /cookie|куки/i, NOTICE = /cookie|куки|consent/i, PAID = /\bpay|subscri|\babo\b|подпис|оплат/i;
+const COOKIES = /cookie|(?<!\p{L})куки/iu, PAID = /\bpay|\bpaga|su(?:b)?scri|\bab+on|\babo\b|wykup|подпис|оплат|купи|[$€£₽]/iu;
+// The site says that it uses cookies, or that it shares data with partners: no order of cookies, and no terms with a "Cookie Policy".
+const USES = /(?:\bus(?:e|es|ing)\b|\bstor(?:e|es|ing|age)\b|\b(?:accept|allow|reject|manage|necessary|essential|consent to|set)\b|использ|сохран|собира|принима|разреш|необходим|utilis|utilizz|utiliz|\busa|verwend|nutz|setzen|używa|korzyst)[^.!?]{0,120}(?:cookie|(?<!\p{L})куки|ciastecz)|(?:cookies?|(?<!\p{L})куки)[^.!?]{0,40}(?:settings|preferences|consent|help us|are used|to (?:improve|personali|analy|provide)|помога|нужны|использ)|\bstor(?:e|ing) and(?:\/or)? access|tracking technolog|\d\s+(?:partner|vendors|partenaires|socios)/iu;
+const aboutCookies = view => USES.test(`${view.text} . ${view.controls.map(c => c.name).join(' . ')}`.replace(/cookies? (?:policy|notice|statement)|политик\p{L}* (?:использования )?(?:файлов )?(?:cookie|куки)/giu, ''));
 const REFUSE = /^(no,? )?(reject|refuse|decline|deny|disagree)\b|^((use|accept|allow|continue with) )?(only |just )?(strictly )?(necessary|essential|required)\b|^continue without\b|^no,? thank|^(отклон|отказ|запретить|не соглас|только (необходим|обязательн))|^(alle )?ablehnen\b|^(tout )?refuser\b|^rechazar\b|^rifiuta\b|^odrzuć/i;
 const PROMPT = /^\W*(select|choose|please|pick|any|выбер|укаж|не выбран)/i; // the first entry of many dropdowns
 
 // Words that two texts share, whatever their endings: "Москву" and "Москва", "price" and "Price: Low to High".
 const stems = s => (s.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map(w => w.slice(0, Math.max(4, w.length - 2)));
+const covers = (words, name) => { const all = stems(words), own = stems(name); return own.length > 0 && own.every(x => all.some(y => x.startsWith(y) || y.startsWith(x))); };
 const related = (a, b) => { const other = stems(b); return stems(a).some(x => other.some(y => x.startsWith(y) || y.startsWith(x))); };
 
 // ---------- The page in the words of the model ----------
 const label = c => `${c.role} "${c.name}"`;
 // A page number says more than its place among the arrows around it.
 const NUMBER = /^\d{1,4}$/, nth = c => (NUMBER.test(c.name) ? Number(c.name) : c.position?.[0]);
-const place = c => label(c) + (c.position && !NUMBER.test(c.name) ? `, item ${c.position[0]} of ${c.position[1]}` : '') + (c.around ? ` ("${c.around}")` : '');
+// A link "More" or "›" at the end of a list does not say what it does.
+const turns = c => c.next && c.role === 'link' && !c.aside && !/next|show|see|view|след|показать/i.test(c.name);
+const place = c => label(c) + (turns(c) ? ' (next page)' : '') + (c.position && !NUMBER.test(c.name) ? `, item ${c.position[0]} of ${c.position[1]}` : '') + (c.around ? ` ("${c.around}")` : '');
 const describe = c => place(c) + (c.current ? ' [current]' : '') + (c.checked === null ? '' : c.checked ? ' [on]' : ' [off]') + (c.value === null ? '' : ` [value: "${c.value.length > 100 ? `${c.value.slice(0, 100)}…` : c.value}"]`);
 const clickOn = c => ({ kind: 'click', control: c, d: `click ${describe(c)}` });
 const FINISH = { kind: 'done', d: 'nothing more to do: the goal is already fully reached' };
+// An action in the history: as done, or (tried = 1) as it was meant.
+const VERBS = { scroll: ['scrolled', 'scroll'], enter: ['pressed', 'press'], select: ['chose', 'choose'], type: ['typed', 'type'], click: ['clicked', 'click'] };
+function story({ kind, control: c, enter }, text, tried = 0) {
+  const what = { scroll: () => 'down', enter: () => `Enter in ${label(c)}`, select: () => `"${text}" in ${label(c)}`, type: () => `"${text}" into ${label(c)}${enter ? ` and ${VERBS.enter[tried]} Enter` : ''}`,
+    click: () => `${label(c)}${turns(c) ? ' (next page)' : ''}${c.position && !NUMBER.test(c.name) ? `, item ${c.position[0]} of ${c.position[1]}` : ''}${c.around && !c.around.startsWith(c.name) ? ` ("${c.around}")` : ''}` };
+  return `${VERBS[kind][tried]} ${what[kind]()}`;
+}
 // What the person and the history see of an action: no passwords.
 export const said = a => (a.secret ? a.d.replace(`"${a.text}"`, `"${HIDDEN}"`) : a.d);
 const pageOf = view => view.url.split('#')[0];
@@ -68,12 +92,12 @@ const siteOf = view => { try { const { origin, host } = new URL(view.url); retur
 export const signatureOf = view => view.url.replace(/[?#]+$/, '') + view.text + view.controls.map(describe).join('|');
 
 // A question takes at most 256 options, and its time grows with its text. Of a very long list the controls
-// in the view stay first (`far`: the others); scrolling brings the rest. The estimate is in tokens.
+// in the view stay first (`far`: the others), and the one for the next page; scrolling brings the rest. The estimate is in tokens.
 const MAX_OPTIONS = 250, MAX_TOKENS = 3000;
 const tokens = s => 4 + [...s].reduce((n, ch) => n + (/[\u0000-\u024f]/.test(ch) ? 0.3 : /[\u0400-\u04ff]/.test(ch) ? 0.35 : 0.75), 0);
 function shorten(list) {
   let sum = 0, count = 0;
-  const near = [...list].sort((a, b) => !!a.control?.far - !!b.control?.far);
+  const late = a => !!a.control?.far && !a.control.next, near = [...list].sort((a, b) => late(a) - late(b));
   const keep = new Set(near.filter(a => !a.control || (++count <= MAX_OPTIONS && (sum += tokens(a.d)) <= MAX_TOKENS)));
   return list.filter(a => keep.has(a));
 }
@@ -81,9 +105,9 @@ const SHORT_LIST = 12; // options of a dropdown that are all offered
 const REPEATS = 5, TRIES = 2; // one action on a page that only changes its text; one password in one field
 
 export class Planner {
-  constructor(goal, { ask, approve, choose = null, scroll = false, each = false, threshold = 0.5, doubt = 0.2, tie = 0.6, certain = 0.75, ticks = 0.3, clear = 0.7, leap = 0.8 }) {
+  constructor(goal, { ask, approve, choose = null, scroll = false, each = false, threshold = 0.5, doubt = 0.25, tie = 0.6, certain = 0.75, ticks = 0.3, clear = 0.7, leap = 0.8 }) {
     goal = plainQuotes(goal);
-    Object.assign(this, { goal, ask, approve, choose, scroll, each, threshold, doubt, tie, certain, ticks, clear, leap, parts: splitGoal(goal), secrets: secretsOf(goal), texts: textsOf(hideSecrets(goal)).filter(t => t !== HIDDEN), pieces: piecesOf(hideSecrets(goal)) });
+    Object.assign(this, { goal, ask, approve, choose, scroll, each, threshold, doubt, tie, certain, ticks, clear, leap, parts: splitGoal(goal), secrets: secretsOf(goal), texts: textsOf(hideSecrets(goal)).filter(t => !t.includes(HIDDEN)), pieces: piecesOf(hideSecrets(goal)).map(list => list.filter(t => !t.includes(HIDDEN))).filter(list => list.length) });
     Object.assign(this, { history: [], refused: new Set(), doneParts: new Set(), sureParts: new Set(), seen: new Map(), times: new Map(), retried: new Set(), unsaved: [], typed: new Map(), ticked: new Map(), placed: new Set(), sites: new Set() });
   }
 
@@ -104,6 +128,7 @@ export class Planner {
       if (!a.control) return a;
       this.asked = { signature, out: [danger, dismiss].map(c => clickOn(c).d) };
       this.denied = a.control === danger ? null : danger.name;
+      this.undone = this.denied && this.last?.approved ? this.denied : null; // the click that opened the dialog has done nothing
       return this.#commit(signature, { ...a, ms: 0 });
     }
     const actions = controls.filter(c => !(c.checked && PERSON.test(c.name))).flatMap(c => this.#actionsFor(c, view));
@@ -112,20 +137,32 @@ export class Planner {
     const open = actions.filter(a => !this.refused.has(a.d) && !this.seen.get(signature)?.has(a.d) && !this.asked?.out.includes(a.d) && !this.#isSet(a));
     const stuck = { kind: 'stop', reason: 'nothing left to try' };
     if (!open.length && !this.history.length) return stuck;
-    const numbers = controls.filter(c => NUMBER.test(c.name)), paged = numbers.length < 20 && numbers.find(c => c.current); // more of them are a calendar
-    const state = `Page: ${view.title}\nPage text: ${view.text}\nForm fields: ${controls.filter(c => c.value !== null || c.checked !== null).map(describe).join('; ') || 'none'}${paged ? `\nNow open: page ${paged.name}` : ''}\nActions already done:\n${this.history.map((h, k) => `${k + 1}. ${h}`).join('\n') || 'none'}`;
+    // A search that nothing has sent has found nothing yet, whatever the model says: its part takes one more
+    // action, often a button or one of the suggestions below the field. Later the history forgets the hitch.
+    const now = this.parts.find((_, k) => !this.doneParts.has(k)) ?? this.goal, waits = this.#changes(view).filter(({ u, c }) => u.text && !u.seen && (c.search || SEARCH.test(c.name)));
+    const unsent = TYPING.test(now) ? null : waits[0]?.u;
+    if (unsent) unsent.seen = true;
+    this.history = this.history.map((h, k) => (h.endsWith(UNSENT) && !this.unsaved.some(u => u.line === k) ? h.slice(0, -UNSENT.length) : h));
+    const numbers = controls.filter(c => NUMBER.test(c.name)), paged = numbers.length < 20 && numbers.find(c => c.current), sorted = controls.filter(c => c.sorted); // more of them are a calendar
+    const state = `Page: ${view.title}\nPage text: ${view.text}\nForm fields: ${controls.filter(c => c.value !== null || c.checked !== null).map(describe).join('; ') || 'none'}${paged ? `\nNow open: page ${paged.name}` : ''}${sorted.length ? `\nSorted by: ${sorted.map(c => `${c.name}${c.sorted === 'yes' ? '' : ` (${c.sorted})`}`).join(', ')}` : ''}\nActions already done:\n${this.history.map((h, k) => `${k + 1}. ${h}`).join('\n') || 'none'}`;
     // First what is done, then what to do: the choice needs the current list of parts.
-    let { ms, p } = await this.#check(state, view);
+    let { ms, p } = await this.#check(state, view, !!unsent);
     const left = this.parts.filter((_, k) => !this.doneParts.has(k));
-    if (!open.length) return left.length ? { ...stuck, ms, parts: p, top: [] } : { ...FINISH, by: 'parts', ms, parts: p, top: [] }; // "Your order is on its way", and no button
+    if (!open.length) return left.length || this.undone ? { ...stuck, ms, parts: p, top: [] } : { ...FINISH, by: 'parts', ms, parts: p, top: [] }; // "Your order is on its way", and no button
     // The model judges a part better than it finds the end in a long list of actions.
     const save = this.#saveButtons(view), complete = this.sureParts.size === this.parts.length;
     const sending = complete ? open.filter(a => a.kind === 'click' && save.some(s => s.button === a.control)) : [];
-    if (complete && !sending.length) return await this.#enterAtEnd(view, signature, { ms, parts: p, top: [] }) ?? { ...FINISH, by: 'parts', ms, parts: p, top: [] };
-    // "The second book": of the lists with three or more entries, only their second entries are offered.
+    if (complete && this.undone) return { kind: 'stop', reason: `“${this.undone}” was not allowed`, ms, parts: p, top: [] };
+    if (complete && !sending.length && !unsent) return await this.#enterAtEnd(view, signature, { ms, parts: p, top: [] }) ?? { ...FINISH, by: 'parts', ms, parts: p, top: [] };
+    // "The second book": of the lists with three or more entries, only their second entries are offered, and
+    // of these the ones in the content, not in a menu beside it, and the ones that say what to do with it
+    // ("add the second book to the basket": the button "Add to basket", not the link to the book).
     const part = this.parts.length > 1 ? left[0] ?? '' : this.goal, ordinal = this.placed.has(part) ? 0 : ordinalOf(part), named = c => ordinalOf(c.name) > 0 && this.#names(c.name);
-    const inPlace = a => !ordinal || !a.control?.position || a.control.position[1] < 3 || nth(a.control) === ordinal || named(a.control);
-    const placed = open.filter(inPlace), all = [...(sending.length ? sending : shorten(placed.length ? placed : open)), FINISH];
+    const listed = a => a.control?.position?.[1] > 2, second = a => listed(a) && nth(a.control) === ordinal;
+    const content = ordinal && !MENU.test(part) && open.some(a => second(a) && !a.control.aside);
+    const meant = open.filter(a => second(a) && !(content && a.control.aside)), task = deedOf(part), told = meant.filter(a => covers(task, a.control.name) || deed(task, a.control.name));
+    const inPlace = a => !ordinal || !listed(a) || named(a.control) || (told.length ? told : meant).includes(a);
+    const placed = open.filter(inPlace), all = [...(sending.length ? sending : shorten(placed.length ? placed : open)), ...(unsent ? [] : [FINISH])];
     const instructions = `The user's goal: ${this.goal}.${this.parts.length > 1 && left.length ? ` Its parts in order: ${this.parts.map((t, k) => `${k + 1}) ${t} (${this.doneParts.has(k) ? 'done' : t === left[0] ? 'do this now' : 'later'})`).join('; ')}.` : ''} Which action should be done next?`;
     const reply = await this.ask(state, { next: { type: 'choice', instructions, criteria: Object.fromEntries(all.map((a, k) => [String(k), a.d])) } });
     ms += reply.ms;
@@ -146,14 +183,16 @@ export class Planner {
       const idle = this.last?.approved && this.last.signature === signature, over = this.times.get(this.#look(view))?.get(best.d) >= REPEATS;
       // every part is rather done than not, but not for certain, and nothing else is clear
       const nearly = allParts && !complete && this.doneParts.size > 0 && ranked[0].kind !== 'done' && ranked[0].p < this.clear;
-      if (sure < this.doubt || tied || missing || idle || over || nearly || (this.each && best.kind !== 'done')) {
+      // a form is not sent with a text that did not arrive
+      const gap = this.unfilled && best.kind === 'click' && COMMIT.test(best.control.name);
+      if (sure < this.doubt || tied || missing || idle || over || nearly || gap || (this.each && best.kind !== 'done')) {
         const pool = this.history.length || ranked[0].kind === 'done' ? ranked : ranked.filter(a => a.kind !== 'done');
         const picked = await this.#person([...new Set([...(nearly ? pool.filter(a => a.kind === 'done') : []), ...pool.slice(0, 2), best, ...pool])].slice(0, 3), view);
         if (!picked.control && picked.kind !== 'scroll') return { ...picked, ...info };
         return await this.#mayType(picked, view) ? this.#commit(signature, { ...picked, ...info }) : this.next(view);
       }
     }
-    if (best.kind === 'done') return this.denied ? { kind: 'stop', reason: `“${this.denied}” was not allowed`, ...info } : await this.#enterAtEnd(view, signature, info) ?? { ...best, ...info };
+    if (best.kind === 'done') return this.denied && (this.undone || left.length) ? { kind: 'stop', reason: `“${this.denied}” was not allowed`, ...info } : await this.#enterAtEnd(view, signature, info) ?? { ...best, ...info };
     if (sure < this.doubt) return { kind: 'stop', reason: `not sure what to do next (${said(best)}, ${Math.round(best.p * 100)}%)`, ...info };
     if (best.kind === 'enter' || (best.kind === 'click' ? needsApproval(best.control) : best.kind === 'select' && RISKY.test(best.text))) {
       const name = best.kind === 'select' ? best.text : best.control.name;
@@ -172,7 +211,8 @@ export class Planner {
     const { controls } = view;
     const buttonsOf = list => {
       const leaves = c => /^(button|link)$/.test(c.role) && DISMISS.test(c.name) && (c.role === 'button' || !BACK.test(c.name));
-      return { out: list.filter(leaves), acts: list.filter(c => /^(button|link)$/.test(c.role) && !DISMISS.test(c.name)), fields: list.some(c => c.value !== null) };
+      const ways = list.filter(leaves), out = ways.some(c => KEEP.test(c.name)) ? ways.filter(c => !CANCEL.test(c.name)) : ways;
+      return { out, acts: list.filter(c => /^(button|link)$/.test(c.role) && (!DISMISS.test(c.name) || (ways.includes(c) && !out.includes(c)))), fields: list.some(c => c.value !== null) };
     };
     const boxes = view.dialog ? [controls] : (view.popups ?? []).map(is => controls.filter(c => is.includes(c.i)));
     const confirms = new Set(boxes.map(buttonsOf).filter(b => b.out.length && !b.fields).flatMap(({ acts }) => { const real = acts.filter(c => !c.loose), buttons = list => list.filter(c => c.role === 'button'); return [acts, buttons(acts), real, buttons(real)].filter(list => list.length <= 2).flat(); }));
@@ -193,9 +233,10 @@ export class Planner {
 
   // A window about cookies in front of the page. A goal that speaks of cookies is the model's.
   async #cookies(signature, view) {
-    const free = view.dialog && NOTICE.test(view.text) && !NOTICE.test(this.goal) ? view.controls.filter(c => c.role === 'button' && !this.seen.get(signature)?.has(clickOn(c).d)) : [];
+    const over = c => this.seen.get(signature)?.has(clickOn(c).d) || this.times.get(this.#look(view))?.get(clickOn(c).d) >= TRIES;
+    const free = view.dialog && aboutCookies(view) && !COOKIES.test(this.goal) ? view.controls.filter(c => c.role === 'button' && !over(c)) : [];
     if (!free.length || view.controls.some(c => c.role === 'textbox')) return null;
-    const refuse = COOKIES.test(view.text) && free.find(c => REFUSE.test(c.name) && !PAID.test(c.name));
+    const refuse = free.find(c => REFUSE.test(c.name) && !PAID.test(c.name) && !RISKY.test(c.name));
     if (refuse && !this.each) return this.#commit(signature, { ...clickOn(refuse), by: 'cookies', ms: 0 });
     if (!this.choose) return null;
     const picked = await this.#person([...new Set([refuse, ...free].filter(Boolean))].slice(0, 3).map(clickOn), view, 'cookies');
@@ -224,18 +265,20 @@ export class Planner {
   }
 
   // Asks about each part of the goal whether it is done. Of a box that the last action has switched, as the
-  // page shows, the model is seldom sure, but it is below `ticks` when more is to be done.
-  async #check(state, view) {
+  // page shows, the model is seldom sure, but it is below `ticks` when more is to be done. The same is true of
+  // "open the first book" when the click on that entry has opened another page.
+  async #check(state, view, unsent) {
     const p = {}, checks = {};
     if (this.history.length) for (const [k, part] of this.parts.entries()) if (!this.sureParts.has(k)) checks[k] = { type: 'noul', instructions: `The user's goal: ${this.goal}. One part of it: ${part}. Do the actions already done include this part?` };
     if (!Object.keys(checks).length) return { ms: 0, p };
     const reply = await this.ask(state, checks), next = this.parts.findIndex((_, k) => !this.doneParts.has(k)); // the last action was for this part
-    const { kind, control } = this.last?.action ?? {}, switched = kind === 'click' && control.checked !== null && view.controls.some(c => place(c) === place(control) && c.checked === !control.checked);
+    const { kind, control, took } = this.last?.action ?? {}, opened = took && opens(took) && this.last.url !== view.url, switched = kind === 'click' && control.checked !== null && view.controls.some(c => place(c) === place(control) && c.checked === !control.checked);
     for (const k of Object.keys(checks).map(Number)) {
       p[k] = reply.answers[k].noul;
-      const box = k === next && switched, enough = box ? this.ticks : this.doneParts.has(k) || k === next ? this.threshold : this.leap;
+      if (k === next && unsent) continue;
+      const seen = k === next && (switched || opened), enough = seen ? this.ticks : this.doneParts.has(k) || k === next ? this.threshold : this.leap;
       this.doneParts[p[k] > enough ? 'add' : 'delete'](k);
-      if (p[k] > (box ? enough : Math.max(enough, this.certain))) this.sureParts.add(k); // the others are asked again after the next action
+      if (p[k] > (seen ? enough : Math.max(enough, this.certain))) this.sureParts.add(k); // the others are asked again after the next action
     }
     return { ms: reply.ms, p };
   }
@@ -269,6 +312,7 @@ export class Planner {
   // its length, so the planner remembers what it typed there.
   #holds(c, text) {
     if (!c.value) return false;
+    if (c.filled === text) return true; // a date in the form that the field keeps
     if (c.password) return this.typed.get(this.#field(c))?.text === text && c.value.length === text.length;
     return bare(c.value) === bare(text);
   }
@@ -306,7 +350,7 @@ export class Planner {
     for (const { u, c } of this.#changes(view)) {
       const near = view.controls.filter(b => b.role === 'button' && (c.saves?.includes(b.i) ?? true));
       u.near = near.map(b => b.name);
-      for (const button of near) if ((c.form || c.role === 'textbox' ? COMMIT : SAVE).test(button.name)) found.set(button, { button, certain: found.get(button)?.certain || c.form || SAVE.test(button.name) || DEEDS.some(d => d.test(button.name) && d.test(this.goal.replace(/"[^"]*"/g, ''))) });
+      for (const button of near) if ((c.form || c.role === 'textbox' ? COMMIT : SAVE).test(button.name)) found.set(button, { button, certain: found.get(button)?.certain || c.form || SAVE.test(button.name) || deed(this.goal.replace(/"[^"]*"/g, ''), button.name) });
     }
     return [...found.values()];
   }
@@ -315,8 +359,9 @@ export class Planner {
   async #enterAtEnd(view, signature, info) {
     const x = this.#changes(view).find(({ u, c }) => u.text && c.line && !u.near?.some(name => COMMIT.test(name) || RISKY.test(name)));
     if (!x) return null;
+    const yes = await this.approve(x.c.name, view, 'enter', x.c); // it throws when the page has moved, and the question comes again
     this.unsaved = this.unsaved.filter(u => u !== x.u);
-    if (!await this.approve(x.c.name, view, 'enter', x.c)) return null;
+    if (!yes) return null;
     return this.#commit(signature, { kind: 'enter', control: x.c, by: 'person', approved: true, d: `press Enter in ${label(x.c)}`, ...info });
   }
 
@@ -335,19 +380,22 @@ export class Planner {
     const look = this.#look(this.view), times = this.times.get(look) ?? new Map();
     this.times.set(look, times.set(action.d, (times.get(action.d) ?? 0) + 1));
     // A click that misses has saved nothing (failed).
-    this.last = { signature, d: action.d, approved: action.approved, unsaved: action.kind === 'click' ? this.unsaved : null, action };
+    this.last = { signature, url: this.view.url, d: action.d, approved: action.approved, unsaved: action.kind === 'click' ? this.unsaved : null, action };
     return this.#take(action);
   }
 
   // The caller could not perform the last action: note it in the history and offer the action once more.
+  // "clicked … (the click missed)" would still sound done to the model.
   failed(note) {
-    this.history[this.history.length - 1] += ` (${note})`;
     if (!this.last) return;
     const { signature, d, unsaved, action } = this.last;
+    this.history[this.history.length - 1] = /^Enter did/.test(note) ? story({ ...action, enter: false }, action.text) + UNSENT : `tried to ${story(action, action.text, 1)}, but ${note}`;
     this.last.approved = false; this.asked = null;
     if (action.took) this.placed.delete(action.took);
     if (unsaved) this.unsaved = unsaved;
-    if (action.kind === 'type' && action.enter) this.#change(action); // typed, but not sent
+    if (action.kind === 'type') { // typed, but not sent; or not even there
+      if (action.enter) { this.#change(action); this.unsaved.at(-1).line = this.history.length - 1; } else this.unfilled = true;
+    }
     if (this.retried.has(signature + d)) return;
     this.retried.add(signature + d);
     this.seen.get(signature).delete(d);
@@ -356,18 +404,18 @@ export class Planner {
   #change({ control: c, text }) { this.unsaved = [...this.unsaved, { url: pageOf(this.view), role: c.role, name: c.name, text }]; }
 
   #take(action) {
+    if (action.kind === 'type' || action.by === 'person') this.unfilled = false;
     const c = action.control, part = this.parts.length > 1 ? this.parts.find((_, k) => !this.doneParts.has(k)) ?? '' : this.goal;
     if (action.kind === 'click' && c.checked !== null) this.ticked.set(place(c), !c.checked);
     // "the second book" is found: on its own page the place means nothing more
-    if (action.kind === 'click' && c.position?.[1] > 2 && nth(c) === ordinalOf(part) && !this.placed.has(part)) { this.placed.add(part); action.took = part; }
+    if (action.kind === 'click' && (!c.aside || MENU.test(part)) && c.position?.[1] > 2 && nth(c) === ordinalOf(part) && !this.placed.has(part)) { this.placed.add(part); action.took = part; }
     if (action.kind === 'enter') this.unsaved = this.unsaved.filter(u => u.name !== c.name);
     else if (action.kind === 'type' || action.kind === 'select' || c?.checked != null) {
       if (!action.enter) this.#change(action);
       if (action.secret) this.typed.set(this.#field(c), { text: action.text, times: (this.typed.get(this.#field(c))?.times ?? 0) + 1 });
     } else if (c && COMMIT.test(c.name)) this.unsaved = this.unsaved.filter(u => u.near && !u.near.includes(c.name));
-    const did = text => (action.kind === 'scroll' ? 'scrolled down' : action.kind === 'enter' ? `pressed Enter in ${label(c)}` : action.kind === 'select' ? `chose "${action.text}" in ${label(c)}` : action.kind === 'type' ? `typed "${text}" into ${label(c)}${action.enter ? ' and pressed Enter' : ''}` : `clicked ${label(c)}${c.position && !NUMBER.test(c.name) ? `, item ${c.position[0]} of ${c.position[1]}` : ''}${c.around && !c.around.startsWith(c.name) ? ` ("${c.around}")` : ''}`);
-    this.history.push(did(action.text));
-    action.did = did(action.secret ? HIDDEN : action.text);
+    this.history.push(story(action, action.text));
+    action.did = story(action, action.secret ? HIDDEN : action.text);
     return action;
   }
 }

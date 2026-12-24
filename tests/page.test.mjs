@@ -309,4 +309,97 @@ it('a note that repeats in a text says what it is about', async () => {
   const { controls } = await (await open(`<p>The summit was reached by <a href="/g">Frederick Gardiner</a>${note(1)} and by Horace Walker${note(2)}.</p><ul><li><a href="/x">File</a></li><li><a href="/y">File</a></li></ul>`)).look();
   assert.deepEqual(controls.filter(c => c.name !== 'Frederick Gardiner').map(c => [c.name, c.around]), [['[en]', 'was reached by Frederick Gardiner'], ['[en]', 'Gardiner[en] and by Horace Walker'], ['File', ''], ['File', '']]);
 });
+
+it('the control for the next page is listed, however long the page is', async () => {
+  const rows = Array.from({ length: 80 }, (_, i) => `<p style="height:60px"><a href="/${i}">Story ${i}</a></p>`).join('');
+  const { controls } = await (await open(`${rows}<a href="/next">More</a> <a href="/about">About</a>`)).look({ limit: 20 });
+  assert.deepEqual([controls.length, controls.at(-1).name, controls.at(-1).far], [20, 'More', true]);
+});
+
+it('says which page of a list is open, how a table is sorted, and what is beside the content', async () => {
+  const { look } = await open(`<nav><ul><li><a href="/a">News</a></li><li><a href="/b">Sport</a></li></ul></nav>
+    <table><tr><th aria-sort="ascending"><button>Age</button></th><th class="headerSortDown"><button>Name</button></th><th aria-sort="none"><button>City</button></th></tr></table>
+    <ul><li class="page"><a href="?1">1</a></li><li class="page active"><a href="?2">2</a></li><li class="page"><a href="?3" aria-current="false">3</a></li></ul><button role="link" aria-current="page">Home</button><button aria-current="date">24</button>`);
+  const { controls } = await look();
+  assert.deepEqual(controls.filter(c => c.current).map(c => c.name), ['2', 'Home']);
+  assert.deepEqual(controls.filter(c => c.sorted).map(c => [c.name, c.sorted]), [['Age', 'ascending'], ['Name', 'yes']]);
+  assert.deepEqual(controls.filter(c => c.aside).map(c => c.name), ['News', 'Sport']);
+  assert.deepEqual(named({ controls }, '2').position, [2, 3]);
+});
+
+it('an entry and the link in it are one choice', async () => {
+  const { controls } = await (await open('<ul role="listbox"><li role="option"><a href="/en">English</a></li><li role="option"><a href="/de">Deutsch</a></li><li role="option">Polski</li></ul>')).look();
+  assert.deepEqual(controls.map(c => [c.role, c.name]), [['link', 'English'], ['link', 'Deutsch'], ['option', 'Polski']]);
+});
+
+it('controls that look alike take the heading above them', async () => {
+  const { controls } = await (await open(`<nav><h3>react@19</h3><ul><li><a href="/r/hooks">Hooks</a></li><li><a href="/r/apis">APIs</a></li></ul><h3>react-dom@19</h3><ul><li><a href="/d/hooks">Hooks</a></li><li><a href="/d/server">Server</a></li></ul></nav>
+    <h2>Notes</h2><button>Edit</button> <button>Edit</button>`)).look();
+  assert.deepEqual(controls.map(c => [c.name, c.around]), [['Hooks', 'react@19'], ['APIs', ''], ['Hooks', 'react-dom@19'], ['Server', ''], ['Edit', ''], ['Edit', '']]);
+});
+
+it('a button without a name takes the words of its id', async () => {
+  const { controls } = await (await open('<button data-testid="deleteButton"><svg width="20" height="20"></svg></button><button id="main-menu"><svg width="20" height="20"></svg></button>')).look();
+  assert.deepEqual(controls.map(c => c.name), ['delete Button', 'main menu']);
+});
+
+it('a date, a time or a number goes in as the text says, and what can be read in two ways stays out', async () => {
+  const { page, look } = await open('<label>Date <input type="date"></label><label>Time <input type="time"></label><label>Both <input type="datetime-local"></label><label>Month <input type="month"></label><label>Amount <input type="number" step="any"></label>');
+  await look();
+  const fill = (i, text) => page.evaluate(([i, text]) => [DexterityPage.fill(i, text), DexterityPage.element(i).value, DexterityPage.holds(i, text)], [i, text]);
+  for (const [i, text, value] of [[0, '2027-01-15', '2027-01-15'], [0, '15.01.2027', '2027-01-15'], [0, '1/15/2027', '2027-01-15'], [0, '15 января 2027 г.', '2027-01-15'], [0, 'January 15th, 2027', '2027-01-15'], [0, '15. März 2027', '2027-03-15'],
+    [1, '2:30 pm', '14:30'], [1, '12:05 AM', '00:05'], [2, '15 января 2027 в 14:30', '2027-01-15T14:30'], [3, 'март 2027', '2027-03'], [4, '1 250,50', '1250.50'], [4, '1.250,50', '1250.50'], [4, '12,5', '12.5'], [4, '-5', '-5']]) assert.deepEqual([text, ...await fill(i, text)], [text, true, value, true]);
+  await page.evaluate(() => { DexterityPage.element(0).value = ''; });
+  for (const text of ['01/02/2027', 'tomorrow', '2027-02-30']) assert.deepEqual([text, ...await fill(0, text)], [text, false, '', false]);
+  await fill(0, '15.01.2027');
+  assert.deepEqual((await look()).controls.map(c => [c.exact, c.filled])[0], ['date', '15.01.2027']); // the planner hears that the text is in it
+});
+
+it('a code in boxes of one character is there when all boxes hold it', async () => {
+  const { page, look } = await open(`<form>${'<input maxlength="1" aria-label="Digit">'.repeat(6)}</form>`);
+  await look();
+  const holds = values => page.evaluate(values => { [...document.querySelectorAll('input')].forEach((e, k) => { e.value = values[k] ?? ''; }); return DexterityPage.holds(0, '482-913'); }, values);
+  assert.deepEqual([await holds('482913'), await holds('442913'), await holds('4')], [true, false, false]);
+});
+
+it('a password reaches only its field, and a text no button, also when the page moves the focus', async () => {
+  const { page, look } = await open('<input id="u" aria-label="User"><input id="p" type="password" aria-label="Password"><button id="b">Join</button>');
+  await look();
+  const type = async (i, secret, focus, text) => {
+    await page.evaluate(([i, secret, focus]) => { document.querySelectorAll('input').forEach(e => { e.value = ''; }); DexterityPage.guard(i, secret); document.getElementById(focus).focus(); }, [i, secret, focus]);
+    await page.keyboard.type(text);
+    return page.evaluate(() => [DexterityPage.guard(-1), u.value, p.value, clicked.length]);
+  };
+  assert.deepEqual(await type(1, true, 'p', 'hunter2'), [false, '', 'hunter2', 0]);
+  assert.deepEqual(await type(1, true, 'u', 'hunter2'), [true, '', '', 0]);
+  assert.deepEqual(await type(0, false, 'b', 'a b'), [true, '', '', 0]);
+  await page.focus('#u'); await page.keyboard.type('own'); // the person's keys after the run
+  assert.equal(await page.evaluate(() => u.value), 'own');
+});
+
+it('what the open suggestions of the last field cover is still there for the next text', async () => {
+  const { page, look } = await open('<input aria-label="City" aria-controls="list"><ul id="list" role="listbox" style="position:absolute;top:30px;left:0;width:400px;height:200px;background:#fff;margin:0"><li role="option">Paris, France</li></ul><p style="margin-top:60px"><input aria-label="Guests"></p>');
+  await page.focus('input');
+  assert.ok(named(await look(), 'Guests'));
+  await page.evaluate(() => DexterityPage.leave());
+  assert.equal(named(await look(), 'Guests'), undefined); // covered by something else
+});
+
+it('one entry with a number, a long menu that scrolls and a form without a name do not stop the reader', async () => {
+  const rows = Array.from({ length: 40 }, (_, k) => `<li><a href="/${k}">Entry ${k}</a></li>`).join('');
+  const { look } = await open(`<nav style="position:fixed;top:0;left:0;width:200px;height:300px;overflow-y:auto"><ul>${rows}</ul></nav><main style="margin-left:220px"><li value="10" style="cursor:pointer">10 rows</li><form>12 roses, 49 € <input type="submit"></form>
+    <table><tr><td>Ann</td><td><button name="edit" value="17" title="Edit"></button><button name="delete" value="17" title="Delete"></button></td></tr><tr><td>Bo</td><td><button name="edit" value="18" title="Edit"></button><button name="delete" value="18" title="Delete"></button></td></tr></table></main>`);
+  const view = await look();
+  assert.equal(view.controls.filter(c => c.name.startsWith('Entry')).length, 40);
+  assert.ok(named(view, '10 rows') && named(view, 'Submit'));
+  assert.deepEqual(view.controls.filter(c => c.name === 'Delete').map(c => [c.position, c.around]), [[[1, 2], 'Ann'], [[2, 2], 'Bo']]);
+});
+
+it('a press outside the box of the run is the person\'s own and goes through', async () => {
+  const { page, look } = await open('<button style="position:absolute;left:0;top:0;width:100px;height:40px">Menu</button><button style="position:absolute;left:300px;top:0;width:100px;height:40px">Add</button>');
+  await look();
+  await page.evaluate(() => DexterityPage.arm(1, false, [300, 0, 100, 40]));
+  await page.mouse.click(50, 20); await page.mouse.click(350, 20);
+  assert.deepEqual(await page.evaluate(() => [presses, clicked.length]), [[1], 2]);
+});
 });

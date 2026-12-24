@@ -33,7 +33,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html');
   if (!model) {
     res.end(`<!doctype html><meta charset="utf-8">
-      <form><input id="email" autofocus><a href="#">Help</a><input type="password"><button>Submit</button></form>
+      <a id="next" href="/next">Next</a><form><input id="email" autofocus><a href="#">Help</a><input type="password"><button>Submit</button></form>
       <div contenteditable id="editor" style="height:30px"></div>
       <div id="box" style="position:fixed;left:40px;top:125px;width:300px;height:125px;overflow:auto">
         <div style="height:1200px">Drag here</div>
@@ -59,7 +59,8 @@ const server = http.createServer((req, res) => {
 // Append to the temporary copy of panel.js. Use the actual Start and Stop buttons.
 async function exercise(url, model) {
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const results = [];
+  const results = [], [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const inPage = async func => (await browser.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func }))[0].result;
   async function run(text, interrupt) {
     const n = globalThis.events.length;
     const start = document.querySelector('#start');
@@ -93,8 +94,17 @@ async function exercise(url, model) {
         bars: document.querySelectorAll('#perf-bars span').length });
     } else {
       await run('Press Enter\nPress Tab\nPress Tab\nType "Редактор"\nDrag from (75, 150) to (250, 170)\nScroll down 5');
+      // another size of the view does not end the run
+      await run('Wait 1 s\nPress Tab', () => browser.windows.update(tab.windowId, { height: 800 }));
     }
     await run('Wait 5 s\nType "wrong tab"', () => browser.tabs.create({ url: 'about:blank' }));
+    results.push({ page: await inPage(() => [document.body.dataset.typed, document.querySelector('[type=password]').value, clicks,
+      document.querySelector('#editor')?.textContent, document.body.dataset.drag, document.querySelector('#box')?.scrollTop, scrollY]) });
+    if (!model) { // Enter on a link or in a form ends the last line, though it opens another page
+      await browser.tabs.update(tab.id, { active: true });
+      await inPage(() => document.querySelector('#next').focus());
+      await run('Press Enter');
+    }
   } catch (e) { results.push({ error: String(e) }); }
   await fetch(url, { method: 'POST', mode: 'no-cors', body: JSON.stringify(results) });
 }
@@ -152,7 +162,6 @@ try {
   console.log('Firefox', session.capabilities.browserVersion);
   await ask('Addon:Install', { path: ext, temporary: true });
   await ask('WebDriver:Navigate', { url });
-  const original = (await ask('WebDriver:GetWindowHandle')).value;
   await ask('Marionette:SetContext', { value: 'chrome' });
   await exec("document.querySelector('keyset[id*=dexterity] key').doCommand();");
   await ask('Marionette:SetContext', { value: 'content' });
@@ -162,9 +171,9 @@ try {
   assert.equal(report[0].reason, 'typed');
   assert.equal(report[0].frames, 0);
   assert.equal(report[1].reason, 'stopped by the user');
-  assert.equal(report.at(-1).reason, 'the active tab changed');
-  await ask('WebDriver:SwitchToWindow', { handle: original });
-  const [email, password, clicks] = await exec("return [document.body.dataset.typed, document.querySelector('[type=password]').value, window.clicks]");
+  assert.ok(!report.some(r => r.error), report.find(r => r.error)?.error);
+  const last = report.findIndex(r => r.page), [email, password, clicks, ...controls] = report[last].page;
+  assert.equal(report[last - 1].reason, 'the active tab changed');
   assert.equal(password, 'testing');
   assert.equal(email, model ? 'dexter@example.com' : 'Привет 😀');
   if (model) {
@@ -176,8 +185,8 @@ try {
     assert.deepEqual(clicks, ['you@example.com']);
   } else {
     assert.deepEqual(clicks, ['submit']);
-    const controls = await exec("return [document.querySelector('#editor').textContent, document.body.dataset.drag, document.querySelector('#box').scrollTop, scrollY]");
     assert.deepEqual(controls, ['Редактор', 'yes', 200, 0]);
+    assert.deepEqual([report[3].reason, report.at(-1).reason], ['key pressed', 'key pressed']);
   }
   console.log('Firefox sidebar passed');
 } finally {

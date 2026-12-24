@@ -84,9 +84,9 @@ async function fit(context, page, w, h) {
   await s.detach();
 }
 async function openPanel(context, worker, h) {
-  const wait = context.waitForEvent('page', p => p.url().endsWith('/panel.html'));
   await worker.evaluate(url => chrome.windows.create({ url, type: 'normal', width: 400, height: 900 }), `chrome-extension://${extId}/panel.html`);
-  const panel = await wait;
+  let panel; // a new page has its address a little later
+  for (const end = Date.now() + 60000; !(panel = context.pages().find(p => p.url().endsWith('/panel.html')));) { if (Date.now() > end) throw new Error('the panel did not open'); await new Promise(r => setTimeout(r, 100)); }
   await panel.waitForLoadState();
   await fit(context, panel, PANEL_W, h);
   // a window is at least 500 px wide: the panel's view is emulated at PANEL_W, as a side panel

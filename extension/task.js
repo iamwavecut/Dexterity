@@ -15,6 +15,8 @@ const LOOK_TRIES = 20, LOOK_MS = 500; // a page can fire its load event before i
 const CHANGE_MS = 2000, APPROVED_MS = 10000; // how long an action may take to show on the page; an order takes longer
 const BUSY_MS = 5000, COVER_MS = 1500; // how long to wait for a page that says it loads or is covered, and for one control
 const LOADING = /(?:loading|загрузк[аи]|загружа\p{L}*)\s*(?:…|\.{2,})/iu;
+// On a Mac, Ctrl+A is the start of the line in many editors (CodeMirror, ProseMirror).
+const SELECT_ALL = /mac/i.test(globalThis.navigator?.platform ?? '') ? 'Press Cmd+A' : 'Press Ctrl+A';
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const wordsOnly = name => name.replace(/\d+/g, '');
 
@@ -113,6 +115,7 @@ export async function runGoal({ goal, ask, page, perform, pressed, person, settl
     const inView = at => { const bottom = at.box[1] + at.box[3], y = at.box[1] + at.box[3] / 2; return y >= 10 && (y <= at.view[1] - 40 || bottom <= at.view[1]); };
     let at = await onPage('locate', c.i);
     if (a.kind === 'select') return !at ? 'the option was not there' : changed(at) ? 'the control changed' : await onPage('select', c.i, a.text) ? null : 'the option was not there';
+    if (a.kind === 'type' && c.exact && !(c.exact === 'number' && /^\d+$/.test(a.text))) return !at ? 'the control was not reachable' : changed(at) ? 'the control changed' : await onPage('fill', c.i, a.text) ? null : 'the field did not take this text: it may be unclear, such as 01/02/2027';
     if (at && !inView(at)) {
       const off = Math.round(at.box[1] + at.box[3] / 2 - at.view[1] / 2);
       await guard(perform(`Scroll ${off > 0 ? 'down' : 'up'} ${Math.abs(off)} px`));
@@ -120,14 +123,16 @@ export async function runGoal({ goal, ask, page, perform, pressed, person, settl
       at = await onPage('locate', c.i);
       if (at && !inView(at)) { at = await onPage('locate', c.i, true); await guard(pause(300)); } // the wheel turned another box
     }
-    // Something can lie over it for a moment (a menu that closes), or for good (a window of another site).
+    // Something can lie over it for a moment (a menu that closes, the suggestions of the last field), or for good
+    // (a window of another site); or a box that scrolls by itself has it out of its view.
+    if (at?.covered) { await onPage('leave'); at = await onPage('locate', c.i, true); await guard(pause(300)); }
     for (const from = performance.now(); at?.covered && performance.now() - from < COVER_MS;) { await guard(pause(250)); at = await onPage('locate', c.i); }
     if (!at) return 'the control was not reachable';
     if (changed(at)) return 'the control changed';
     if (at.covered) return 'something covers the control';
     let made, press;
     for (let tries = 3; ; tries--) {
-      await onPage('arm', c.i, !!a.approved);
+      await onPage('arm', c.i, !!a.approved, at.box);
       pressed();
       made = await guard(perform(words(c, controls), at.box));
       await onPage('arm', -1).catch(e => { if (!(e instanceof Gone)) throw e; }); // the next press can be the person's
@@ -150,9 +155,12 @@ export async function runGoal({ goal, ask, page, perform, pressed, person, settl
     if (a.kind === 'enter') { await guard(perform('Press Enter')); return null; }
     if (a.kind !== 'type') return null;
     if (a.secret) emit('secret', { text: a.text });
-    if (c.value) await guard(perform('Press Ctrl+A'));
+    await onPage('guard', c.i, !!a.secret);
+    if (c.value) await guard(perform(SELECT_ALL));
     await guard(perform(`Type "${a.text}"`, null, a.secret ? `Type "${HIDDEN}"` : undefined));
-    if (a.enter) { await guard(perform('Press Enter')); return await sent(rest(view)) ? null : 'Enter did nothing: the text is typed but not sent'; }
+    if (a.enter) await guard(perform('Press Enter'));
+    if (await onPage('guard', -1).catch(e => { if (e instanceof Gone) return false; throw e; })) return 'the page moved the focus out of the field';
+    if (a.enter) return await sent(rest(view)) ? null : 'Enter did nothing: the text is typed but not sent';
     return await onPage('holds', c.i, a.text).catch(e => { if (e instanceof Gone) return true; throw e; }) ? null : 'the text did not arrive';
   }
 

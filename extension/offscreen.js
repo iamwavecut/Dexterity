@@ -3,7 +3,7 @@ import { Session } from './session.js';
 import { Downloads } from './downloads.js';
 import { createEngine, createPlanner } from './engine.js';
 import { STOPPED, runGoal } from './task.js';
-import { MODEL } from './weights.js';
+import { MODEL, watchDevice } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const post = msg => api.runtime.sendMessage(msg).catch(() => {});
 const toPanel = (type, data = {}) => post({ to: 'panel', type, ...data });
@@ -12,27 +12,22 @@ const log = text => { console.log(text); toPanel('log', { text }); };
 let session = null;
 let stopped = null; // the id of the run that ended last, so that a late 'run' message starts nothing
 
-// The two models: loaded when a run needs them, kept until the person unloads them. A model on a lost
-// GPU device (driver reset, sleep, no memory) is gone: end the run, load it anew next time.
+// The two models: loaded when a run needs them, kept until the person unloads them.
 const models = { engine: null, planner: null }, loading = { engine: null, planner: null };
 const create = { engine: createEngine, planner: createPlanner };
 async function load(name) {
   if (models[name]) return models[name];
   loading[name] ??= create[name](toPanel);
   try {
-    const model = await loading[name], { device } = model.gpu;
+    const model = await loading[name], end = reason => session?.end(reason);
     if (models[name] === model) return model;
     models[name] = model;
-    device.lost?.then(({ reason }) => {
-      if (reason === 'destroyed' || models[name] !== model) return;
+    watchDevice(model, reason => {
+      if (models[name] !== model) return;
       models[name] = null;
       toPanel('unloaded', { model: name });
-      session?.end('failed: the GPU was reset. Start again.');
-    });
-    // the working memory is taken at the first step, after the checks of the load
-    device.addEventListener?.('uncapturederror', ({ error }) => {
-      if (error.constructor.name === 'GPUOutOfMemoryError') session?.end('failed: not enough GPU memory. Close other tabs that use the GPU.');
-    });
+      end(reason);
+    }, end);
     return model;
   } finally { loading[name] = null; }
 }
@@ -67,7 +62,7 @@ async function person(op, data, lock, signal) {
   try {
     const answer = new Promise(resolve => { question = { id, resolve, port: null }; });
     signal.addEventListener('abort', stopped);
-    await page(op, { id, ...data }).catch(() => question.resolve('moved'));
+    await page(op, { id, locked: lock, ...data }).catch(() => question.resolve('moved'));
     return await answer;
   } finally {
     signal.removeEventListener('abort', stopped);

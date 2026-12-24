@@ -11,7 +11,7 @@ import { DANCES } from './fun.js';
 import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
 import { HIDDEN, hideSecrets, leadingAddress } from './goal.js';
 import { ACTIVE, Downloads } from './downloads.js';
-import { MODEL, PLANNER, MODELS, isFirstFile, mb, checkDevice, checkStorage, stored, partial, copyFile, finish, remove, sweep } from './weights.js';
+import { MODEL, PLANNER, MODELS, isFirstFile, mb, checkDevice, watchDevice, checkStorage, stored, partial, copyFile, finish, remove, sweep } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const sidebar = !!api.runtime.getManifest().sidebar_action;
 let engineInfo = null, lastSample = null, plannerInfo = null; // what is in the GPU memory
@@ -52,6 +52,8 @@ const READABLE = [
   [/^time limit/, 'The time limit of the line was reached. You can change it in Settings.'],
   [/failed to fetch|networkerror|^network error/i, 'There is no connection to the server. Try again when you are online.'],
   [/quota/i, 'There is not enough storage.'],
+  [/^the page changed/, 'The page changed, and Firefox gives access to one page at a time. Click the Dexterity toolbar button, then start the lines that are left.'],
+  [/^the page did not respond/, 'The page did not respond. If it shows a message, answer it, then start again.'],
 ];
 function readable(reason) {
   const text = READABLE.find(([test]) => test.test(reason))?.[1] ?? String(reason).replace(/^((start|step) )?failed: /, '');
@@ -412,7 +414,8 @@ async function loadModel() {
   try {
     if (sidebar) {
       const { createEngine } = await import('./engine.js');
-      localEngine = await createEngine((type, data) => onPanelMessage({ to: 'panel', type, ...data }));
+      const engine = localEngine = await createEngine((type, data) => onPanelMessage({ to: 'panel', type, ...data })), end = reason => firefoxRun?.abort(new Error(reason));
+      watchDevice(engine, reason => { if (localEngine === engine) { localEngine = null; setLoaded(false); end(reason); } }, end);
     } else await offscreen('load');
     // An engine that was there answers without another loaded event.
     if (!loaded) setLoaded(true);
@@ -636,7 +639,7 @@ $('start').onclick = async () => {
   if (running || changingModel) return;
   if (!tab) return refuse('Open a web page first.', null);
   const url = tab.url || tab.pendingUrl; // unknown on a page that extensions may not see
-  if (!sidebar && url && !/^(https?|file):/.test(url) && !(goal && leadingAddress(goal))) return refuse(NO_PAGE, null);
+  if (url && !/^(https?|file):/.test(url) && !(goal && leadingAddress(goal))) return refuse(NO_PAGE, null);
   lastSample = null; goalRun = !!goal;
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
@@ -803,6 +806,7 @@ setupUpdates(api, $('updates'));
     $('model-source').open = !(await weightsInfo());
     showApp();
     device = await checkDevice();
+    if (isPrivate && !(await navigator.storage.getDirectory().catch(() => null))) device = { ok: false, why: 'Firefox keeps no files of add-ons in private windows, so the model works only in a normal window.' };
     if (!device.ok) { $('sidebar-note').append(` ${device.why} Without it, only lines such as Type, Press and Scroll work.`); updateControls(); }
     return;
   }

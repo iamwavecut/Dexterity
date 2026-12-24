@@ -187,7 +187,7 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
   run('Cancel on the debugging bar takes the overlay off and keeps the history', async t => {
     // the tint at the left edge, and the place above the button where the mouse waits
     const look = () => Promise.all([{ x: 0, y: 300, width: 60, height: 200 }, { x: 700, y: 100, width: 280, height: 98 }].map(async clip => (await t.page.screenshot({ clip })).toString('base64')));
-    const until = async (ok, what) => { let now; for (const t0 = performance.now(); performance.now() - t0 < 5000; await sleep(100)) if (ok(now = await look())) return; assert.fail(`${what}: ${now.map((x, i) => x === before[i])}`); };
+    const until = async (ok, what) => { let now; for (const t0 = performance.now(); performance.now() - t0 < 5000; await sleep(100)) { now = await look().catch(() => now); if (now && ok(now)) return; } assert.fail(`${what}: ${now?.map((x, i) => x === before[i])}`); }; // a screenshot can fail while the view changes its size
     const before = await look();
     await t.lines(['Click the "One" button', 'Wait 20 s']);
     await t.page.waitForFunction(() => hits.length === 1);

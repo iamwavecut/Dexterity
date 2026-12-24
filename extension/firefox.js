@@ -16,7 +16,6 @@ async function capture(tab, session, signal) {
     if (!(await browser.tabs.get(tab.id)).active) throw new Error('The active tab changed.');
     const blob = await (await fetch(url)).blob();
     session.source.pushBitmap(await createImageBitmap(blob), paint / 1000);
-    if (session.source.odd) throw new Error('The size of the tab changed.');
     await pause(Math.max(0, 50 - (performance.now() - start)));
   }
 }
@@ -26,7 +25,7 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
   const controller = new AbortController();
   const stopped = controller.signal;
   const stop = reason => controller.abort(new Error(reason));
-  const cancel = () => stop('stopped by the user');
+  const cancel = () => stop(signal.reason instanceof DOMException ? 'stopped by the user' : signal.reason.message);
   const activate = info => {
     if (info.windowId === tab.windowId && info.tabId !== tab.id) stop('the active tab changed');
   };
@@ -67,14 +66,14 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
         held = c;
         pointer = [c.x, c.y];
         overlay({ ...c, press, release });
-        await request({ kind: 'mouse', command: c });
+        await request({ kind: 'mouse', command: c, size: [session.width, session.height] });
       });
     } else if (msg.type === 'keys') {
       return enqueue(async () => {
         if (msg.action.kind === 'scroll') return request({ ...msg.action, x: pointer[0], y: pointer[1] });
-        for (const key of keysOf(msg.action)) {
+        for (const [i, key] of keysOf(msg.action).entries()) {
+          if (i) await pause(20);
           await request({ kind: 'key', key });
-          await pause(20);
         }
         return { ok: true };
       });
@@ -86,6 +85,8 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     }
   }
 
+  const aborted = new Promise((_, reject) => stopped.addEventListener('abort', () => reject(stopped.reason)));
+  aborted.catch(() => {});
   signal.throwIfAborted();
   signal.addEventListener('abort', cancel);
   stopped.addEventListener('abort', () => {
@@ -107,16 +108,19 @@ export async function runFirefox(tab, opts, getEngine, panel, signal) {
     stopped.throwIfAborted();
     port = browser.tabs.connect(tab.id, { name: 'dexterity-input', frameId: 0 });
     port.onDisconnect.addListener(() => stop('the page disconnected'));
+    let view = null; // the newest size of the page, when it changed
     port.onMessage.addListener(reply => {
+      if (reply.view) { view = reply.view; session?.resized(...view); return; }
       clearTimeout(pending?.timeout);
       if (reply.error) pending?.reject(new Error(reply.error));
       else pending?.resolve(reply);
       pending = null;
     });
-    const { width, height } = await request({ kind: 'view' });
+    let { width, height } = await request({ kind: 'view' });
     const needsModel = instructions.some(i => !scriptLine(i.text));
-    const engine = needsModel ? await getEngine() : null;
+    const engine = needsModel ? await Promise.race([getEngine(), aborted]) : null;
     stopped.throwIfAborted();
+    if (view) [width, height] = view;
     pointer = [Math.round(width / 2), Math.round(height / 2)];
     overlay({ mode: cursor, x: pointer[0], y: pointer[1], theme, size });
     session = new Session({ ...opts, capture: 'snapshot', width, height, start: pointer, preview: true }, engine, send);

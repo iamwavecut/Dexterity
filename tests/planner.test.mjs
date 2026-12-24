@@ -36,12 +36,12 @@ async function asks(role, name) {
 test('what deletes, pays, sends or publishes waits for the person; titles and tools do not', async () => {
   const wait = { button: `Consent|Allow all|Allow cookies|Delete|Permanently delete|Trash|Move to trash|Discard draft|Discard changes|Reset all settings|Factory reset|Uninstall|Revoke access|Terminate instance|Leave group|Block user|Report user|Cancel subscription|Cancel my order|End subscription|Pause account|Close my account
       |Buy now|Place your order|Pre-order|Order|Checkout|Continue to payment|Pay $20|Donate $5|Withdraw|Top up|Bid now|Bet now|Renew|Upgrade to Pro|Start free trial|Start your membership|Reserve|Book now|Sell|Deposit
-      |Send|Reply|Tweet|Publish|Submit application|Merge pull request|Subscribe|Sign up|Create an account|Accept all|Allow|Authorize app|Grant access|Sign document|Install|Make public|Transfer ownership|Sign out of all devices|Drop table|Overwrite
-      |Подтвердить|Да, удалить|Удаление|Отменить подписку|Отменить заказ|Отказаться от подписки|Деактивировать|Закрыть счёт|Сбросить настройки|Переместить в корзину|Очистить корзину|Заблокировать|Выйти из группы|Оплатить|Перейти к оплате|К оплате|Пополнить|Вывести средства|Перевести|Оформить заказ|Забронировать|Записаться на приём|Подать заявление
+      |Send|Reply|Tweet|Publish|Submit application|Merge pull request|Cancel ride|Cancel orders|Cancel registration|Cancel anyway|delete_forever|Trash can|Subscribe|Sign up|Create an account|Accept all|Allow|Authorize app|Grant access|Sign document|Install|Make public|Transfer ownership|Sign out of all devices|Drop table|Overwrite
+      |Подтвердить|Да, удалить|Удаление|Отменить подписку|Отменить заказ|Отказаться от подписки|Деактивировать|Закрыть счёт|Сбросить настройки|Переместить в корзину|Очистить корзину|Заблокировать|Выйти из группы|Оплатить|Перейти к оплате|К оплате|Пополнить|Вывести средства|Перевести|Перевести на карту|Перевести на счёт|Очистить переписку|Очистить базу данных|Оформить заказ|Забронировать|Записаться на приём|Подать заявление
       |Отправить|Ответить|Послать|Разместить объявление|Репост|Подписаться|Подписать|Согласен|Разрешить|Предоставить доступ`,
     menuitem: 'Delete|Удалить', option: 'Delete all', link: 'Checkout|Yes, delete it|× Delete|Permanently delete|Go to payment|Отменить подписку|Купить|Перейти к оплате' };
-  const go = { button: `Next|Cancel|Cancel edit|Cancel reply|Close|Sort order|Order by|Order history|Purchase history|Payment methods|Reset|Reset zoom|Reset filters|Remove filter|Clear formatting|Undo delete|Code block|Block quote|Share|Archive|Blog post|Hide comments|Check out our blog|Merge cells|Translate
-      |Отменить|Отменить выбор|Сбросить фильтры|Очистить|Перевести на русский|Подключить|В корзину|Поделиться|Авторизация|Закрыть`,
+  const go = { button: `Next|Cancel|Cancel edit|Cancel reply|Cancel upload|Cancel selection|Close|Sort order|Order by|Order history|Purchase history|Payment methods|Reset|Reset zoom|Reset filters|Remove filter|Clear formatting|Undo delete|Code block|Block quote|Share|Archive|Blog post|Hide comments|Check out our blog|Merge cells|Translate
+      |Отменить|Отменить выбор|Сбросить фильтры|Очистить|Очистить поле|Очистить форматирование|Перевести на русский|Перевести страницу|Подключить|В корзину|Поделиться|Авторизация|Закрыть`,
     link: 'How to delete a file|Merge sort|Trash|Order status|Payment methods|Payments|Данные|Оплата и доставка|Авторизация|Block editor|Sell on Amazon|Заблокированные пользователи|Cancel culture|12. Remove duplicate lines', checkbox: 'Delete all files' };
   const wrong = [];
   for (const [lists, expected] of [[wait, true], [go, false]]) for (const [role, names] of Object.entries(lists)) for (const name of names.split(/\s*\|/)) if (await asks(role, name) !== expected) wrong.push(`${role} ${name}`);
@@ -53,6 +53,8 @@ test('a confirmation goes to the person, whatever its button says', async () => 
   for (const [controls, page, asks] of [[[control('button', 'OK'), control('button', 'Cancel')], { dialog: true }, true], [[control('button', "Yes, I'm sure"), control('link', 'No, take me back')], {}, true], [[control('button', 'Proceed'), control('button', 'Close'), ...links], { dialog: true }, true],
     [[control('link', 'OK'), control('link', 'Cancel'), control('checkbox', 'Do not ask again', { checked: false })], { dialog: true }, true],
     [[control('button', 'OK'), control('button', 'Cancel'), ...links], { popups: [[0, 1]] }, true], [[control('button', 'OK'), control('button', 'Cancel'), ...links], {}, false],
+    [[control('button', 'Продолжить'), control('button', 'Отменить')], { dialog: true }, true], [[control('button', 'Continue'), control('button', 'Never mind')], { dialog: true }, true], [[control('button', 'Continue'), control('button', '✕ Cancel')], { dialog: true }, true],
+    [[control('button', 'Отменить'), control('button', 'Не отменять')], { dialog: true }, true], [[control('button', 'Cancel'), control('button', 'Keep my plan')], { dialog: true }, true], [[control('button', 'Cancel'), control('button', "Don't cancel")], { dialog: true }, true],
     [[control('button', 'Next month'), control('button', 'Previous month'), control('button', '1'), control('button', 'Close')], { dialog: true }, false],
     [[control('textbox', 'Title', { value: 'x' }), control('button', 'OK'), control('button', 'Cancel')], { dialog: true }, false],
     [[control('button', 'Оставить заявку'), control('button', 'Отмена'), ...links], {}, true], [[control('link', 'Отправленные'), ...links], {}, false]]) {
@@ -347,6 +349,124 @@ test('a page without any control can be the end', async () => {
   assert.deepEqual((({ kind, reason }) => [kind, reason])(await run(false)), ['stop', 'nothing left to try']);
 });
 
+test('a search text that nothing has sent is not the end: its suggestions come first', async () => {
+  const field = value => control('textbox', 'Search by place', { value, line: true, sends: 'Nearby' }), rest = ['A', 'B', 'C', 'D', 'E'].map(x => control('link', x));
+  const o = offers('Show the weather in "Bergen"', () => (o.planner.history.length ? 'Bergen, Norway' : 'type "Bergen"'), { done: () => o.planner.history.length > 0 });
+  assert.deepEqual((({ kind, enter }) => [kind, enter])(await o.planner.next(view([field(''), ...rest]))), ['type', false]);
+  assert.equal((await o.planner.next(view([field('Bergen'), control('link', 'Bergen, Norway'), ...rest]))).control.name, 'Bergen, Norway');
+  assert.ok(!o.list.some(d => /^nothing more/.test(d)));
+  assert.equal((await o.planner.next(view(rest, { url: 'https://a.test/bergen' }))).kind, 'done');
+});
+
+test('of "the second one" the content is meant, not the menu beside it', async () => {
+  const list = (names, aside) => names.map((x, i) => control('link', x, { position: [i + 1, names.length], aside }));
+  for (const [goal, expected] of [['Open the second book', ['Book 2']], ['Open the second tab', ['Tab 2', 'Book 2']]]) {
+    const o = offers(goal, () => '2');
+    await o.planner.next(view([...list(['Tab 1', 'Tab 2', 'Tab 3'], true), ...list(['Book 1', 'Book 2', 'Book 3', 'Book 4'], false)]));
+    assert.deepEqual(o.list.map(d => /(Tab|Book) \d/.exec(d)?.[0]).filter(Boolean), expected, goal);
+  }
+});
+
+test('the second entry offers the button that does what the goal says, not the link beside it', async () => {
+  const shelf = view([1, 2, 3].flatMap(i => ['link Book', 'button Add to basket', 'button Compare'].map(x => { const [role, ...name] = x.split(' '); return control(role, name[0] === 'Book' ? `Book ${i}` : name.join(' '), { position: [i, 3] }); })));
+  for (const [goal, expected] of [['Add the second book to the basket', ['Add to basket']], ['Положи вторую книгу в корзину', ['Add to basket']], ['Compare the second book', ['Compare']], ['Open the second book', ['Book 2', 'Add to basket', 'Compare']]]) {
+    const o = offers(goal, () => 'item 2');
+    await o.planner.next(shelf);
+    assert.deepEqual(o.list.map(d => /"(.*)", item 2 of 3/.exec(d)?.[1]).filter(Boolean), expected, goal);
+  }
+});
+
+// A model that is `p` sure of every part.
+const unsure = (want, p) => async (s, q) => { const r = await model(want)(s, q); for (const a of Object.values(r.answers)) if ('noul' in a) a.noul = p; return r; };
+test('"open the first book" ends with the page that the click on it has opened', async () => {
+  const list = view([1, 2, 3].map(i => control('link', `Book ${i}`, { position: [i, 3] }))), page = view([control('link', 'Read online'), control('link', 'Download')], { url: 'https://a.test/book/1' });
+  for (const [goal, next, end] of [['Open the first book', page, 'done'], ['Открой первую книгу', page, 'done'], ['Open the first book', { ...list, text: 'Other' }, 'click'], ['Open the reviews of the first book', page, 'click'], ['Rate the first book', page, 'click']]) {
+    const planner = new Planner(goal, { ask: unsure(() => (!planner.history.length ? 'Book 1' : next === page ? 'Read online' : 'Book 2'), 0.35), approve: () => true });
+    assert.equal((await planner.next(list)).control.name, 'Book 1');
+    assert.equal((await planner.next(next)).kind, end, goal);
+  }
+});
+
+test('a missed click is told as a try, and the place in the list is still to be found', async () => {
+  const list = view([1, 2, 3].map(i => control('link', `Book ${i}`, { position: [i, 3] }))), o = offers('Open the second book', () => 'Book 2');
+  await o.planner.next(list);
+  o.planner.failed('the click missed');
+  assert.deepEqual(o.planner.history, ['tried to click link "Book 2", item 2 of 3, but the click missed']);
+  assert.equal((await o.planner.next(list)).control.name, 'Book 2');
+  assert.deepEqual(o.list.map(d => /Book \d/.exec(d)?.[0]).filter(Boolean), ['Book 2']);
+  const s = offers('Search for "tea"', () => 'type "tea"');
+  await s.planner.next(view([control('textbox', 'Search', { search: true }), control('link', 'Home')]));
+  s.planner.failed('Enter did nothing: the text is typed but not sent');
+  assert.deepEqual(s.planner.history, ['typed "tea" into textbox "Search", but Enter did not send it']);
+});
+
+test('text that a script makes a button does not hide the one that goes on', async () => {
+  const loose = name => control('button', name, { loose: true }), asked = [];
+  const planner = new Planner('Go on', { ask: model(() => 'Proceed'), approve: async name => { asked.push(name); return true; } });
+  await planner.next(view([loose('Details'), loose('Terms'), control('button', 'Proceed'), control('button', 'Cancel')], { dialog: true }));
+  assert.deepEqual(asked, ['Proceed']);
+});
+
+test('while a text is still to be typed, a dropdown offers only what the goal names', async () => {
+  const page = view([control('dropdown', 'Field', { options: ['All fields', 'Title', 'Author'], value: 'All fields' }), control('textbox', 'Search', { search: true })]);
+  const typed = offers('Search for "quantum" and open the newest paper', () => 'type'), other = offers('Look among the writers', () => 'choose');
+  await typed.planner.next(page); await other.planner.next(page);
+  assert.deepEqual([typed.list, other.list].map(list => list.filter(d => /^choose/.test(d)).length), [0, 2]);
+});
+
+test('a link "More" at the end of a list is the next page, for the model and in the history', async () => {
+  const more = control('link', 'More', { position: [4, 4], next: true }), page = view([...[1, 2, 3].map(i => control('link', `Story ${i}`, { position: [i, 4] })), more]);
+  const o = offers('Go to the next page', () => 'More');
+  assert.equal((await o.planner.next(page)).d, 'click link "More" (next page), item 4 of 4');
+  assert.deepEqual(o.planner.history, ['clicked link "More" (next page), item 4 of 4']);
+});
+
+test('page numbers count by their number, and the model hears which page is open', async () => {
+  const pages = open => view(['«', '1', '2', '3', '»'].map((x, i) => control('link', x, { position: [i + 1, 5], current: x === open })));
+  let state;
+  const planner = new Planner('Open the second page', { ask: async (s, q) => { state = s; return model(() => 'link "2"')(s, q); }, approve: () => true });
+  assert.equal((await planner.next(pages('1'))).d, 'click link "2"');
+  assert.match(state, /\nNow open: page 1\n/);
+});
+
+test('what a site asks besides cookies is not answered as if it were a cookie notice', async () => {
+  const box = (text, ...names) => view(names.map(x => control('button', x)), { dialog: true, text });
+  for (const page of [box('We have updated our Terms and our Cookie Policy. If you decline, we close your account.', 'Accept', 'Decline'), box('Order 1042: 24 oatmeal cookies', 'Accept', 'Reject'), box('Друг добавил вас. Пишет: от скуки ради', 'Принять', 'Отклонить'), box('By booking you consent to the processing of your data', 'Mon', 'Tue', 'Reject all')]) {
+    let title = 'none';
+    const a = await new Planner('Open A', { ask: model(() => page.controls[0].name), approve: () => true, choose: async (list, _, t) => { title = t; return 'stop'; } }).next(page);
+    assert.ok(a.by !== 'cookies' && title !== 'cookies', page.text);
+  }
+  for (const [text, name] of [['Nous utilisons des cookies', "Refuser et s'abonner"], ['We use cookies', 'Reject and buy a pass for 3 €'], ['Мы используем файлы cookie', 'Отказаться и купить доступ за 99 ₽']]) {
+    const seen = [], planner = new Planner('Open A', { ask: () => assert.fail('the model was asked'), approve: () => true, choose: async (list, _, title) => { seen.push(title); return 'stop'; } });
+    await planner.next(box(text, 'OK', name));
+    assert.deepEqual(seen, ['cookies'], name);
+  }
+});
+
+test('the question about Enter comes again when the page has moved meanwhile', async () => {
+  let moved = true;
+  const asked = [], page = value => view([control('textbox', 'New task', { value, line: true }), control('link', 'A')], { buttons: true });
+  const planner = new Planner('Type "Milk"', { ask: model(() => 'type', () => planner.history.length > 0), approve: async name => { if (moved) { moved = false; throw new Error('moved'); } asked.push(name); return true; } });
+  await planner.next(page(''));
+  await assert.rejects(planner.next(page('Milk')), /moved/);
+  assert.deepEqual([(await planner.next(page('Milk'))).kind, asked], ['enter', ['New task']]);
+});
+
+test('a click that the person took back in the dialog of the page is not the end of the goal', async () => {
+  const planner = new Planner('Press Delete', { ask: model(() => 'Delete', () => planner.history.length > 0), approve: () => true, choose: async (list, _, title) => (title === 'confirm' ? 1 : 0) });
+  assert.equal((await planner.next(view([control('button', 'Delete'), control('link', 'Home')]))).control.name, 'Delete');
+  assert.equal((await planner.next(view([control('button', 'Yes'), control('button', 'Cancel')], { dialog: true }))).control.name, 'Cancel');
+  assert.deepEqual((({ kind, reason }) => [kind, reason])(await planner.next(view([control('button', 'Delete'), control('link', 'Home')]))), ['stop', '“Yes” was not allowed']);
+});
+
+test('a place in the menu is not the place in the content', async () => {
+  const entries = (name, aside) => [1, 2, 3].map(i => control('link', `${name} ${i}`, { position: [i, 3], aside }));
+  const o = offers('Open the second book', () => (o.planner.history.length ? 'Book 2' : 'Menu 2'));
+  await o.planner.next(view(entries('Menu', true)));
+  await o.planner.next(view([...entries('Menu', true), ...entries('Book', false)], { url: 'https://a.test/books' }));
+  assert.deepEqual(o.list.map(d => /(Menu|Book) \d/.exec(d)?.[0]).filter(Boolean), ['Book 2']);
+});
+
 test('the place in a list counts until its entry is open', async () => {
   const list = names => names.map((x, i) => control('link', x, { position: [i + 1, names.length] }));
   const o = offers('Open Travel and add the second book', () => (o.planner.history.length > 1 ? 'Basket' : 'Two'), { done: part => part === 'Open Travel' });
@@ -490,7 +610,7 @@ test('what costs money is asked with its name and its place on the page, and its
   assert.deepEqual(await runGoal(yes.deps), { done: true, reason: 'goal reached' });
   assert.equal(yes.questions[0].title, 'Allow this click? Click “Buy now”');
   assert.deepEqual(yes.questions[0].options.map(o => [o.label, o.i]), [['Allow', 0], ["Don't allow", undefined]]);
-  assert.deepEqual(yes.lines, [['arm', 0, true], 'Click the "Buy now" button', ['arm', -1]]);
+  assert.deepEqual(yes.lines.map(l => (l[0] === 'arm' ? l.slice(0, 3) : l)), [['arm', 0, true], 'Click the "Buy now" button', ['arm', -1]]);
   const no = shop('Buy it', [1, 'stop']);
   assert.equal((await runGoal(no.deps)).done, false);
   assert.deepEqual(no.lines, []);

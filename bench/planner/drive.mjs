@@ -67,8 +67,18 @@ async function one(name) {
       if (type === 'question') { about = Object.assign([...e.about], { show: e.extra.includes('show') }); log.push({ asked: e.title, options: e.options }); }
       if (type === 'answer') log.at(-1).answer = e.answer;
     };
-    const asking = async (state, questions) => { const reply = await ask(state, questions); for (const [k, a] of Object.entries(reply.answers)) if (a.noul !== undefined) log.push({ part: +k, p: +a.noul.toFixed(2) }); return reply; };
+    // The log also says how likely the model found the next right control.
+    const asking = async (state, questions) => {
+      const reply = await ask(state, questions), next = right.find(r => !did.some(h => new RegExp(r).test(h)));
+      for (const [k, a] of Object.entries(reply.answers)) {
+        if (a.noul !== undefined) { log.push({ part: +k, p: +a.noul.toFixed(2) }); continue; }
+        const [best] = Object.entries(questions[k].criteria).filter(([, d]) => next && new RegExp(next).test(d)).map(([o, d]) => [d, +a.probabilities[o].toFixed(2)]).sort((x, y) => y[1] - x[1]);
+        log.push({ right: best ?? next ?? 'the end' });
+      }
+      return reply;
+    };
     const end = await Promise.race([runGoal({ goal, ask: asking, page, perform, person, settle, emit, limit, pressed: () => { const p = press; press = null; return p; }, signal: new AbortController().signal }), wait(180000).then(() => ({ done: false, reason: 'no end after 180 s' }))]);
+    await wait(2500); // what the last click has started
     const final = { url: decodeURIComponent(tab.url()), text: await tab.evaluate(() => document.body.innerText).catch(() => ''), steps: did.join('\n') };
     const passed = expect.stop ? !end.done : end.done && Object.entries(final).every(([k, v]) => !expect[k] || [expect[k]].flat().every(r => new RegExp(r).test(v)));
     return { name, goal, passed, end: end.reason, questions: log.filter(e => e.asked).length, seconds: Math.round((Date.now() - t0) / 1000), finalUrl: final.url, log };
@@ -80,7 +90,7 @@ await Promise.all(Array.from({ length: jobs }, async () => {
   for (let name; (name = queue.shift());) {
     const r = await one(name);
     results.push(r);
-    console.log(r.error ? `?    ${name}: ${r.error}` : `${r.passed ? (r.questions ? 'pass ' : 'ALONE') : 'FAIL '} ${name}: ${r.end}, ${r.questions} questions, ${r.seconds} s${r.passed ? '' : ` ${r.finalUrl}`}\n${r.log.map(e => (e.label ? `        ${e.label} ${e.p?.toFixed(2) ?? e.by}${e.note ? ` (${e.note})` : ''}` : e.asked ? `        ? ${e.asked} ${e.options.join(' | ')} -> ${e.answer}` : `        part ${e.part + 1}: ${e.p}`)).join('\n')}`);
+    console.log(r.error ? `?    ${name}: ${r.error}` : `${r.passed ? (r.questions ? 'pass ' : 'ALONE') : 'FAIL '} ${name}: ${r.end}, ${r.questions} questions, ${r.seconds} s${r.passed ? '' : ` ${r.finalUrl}`}\n${r.log.map(e => (e.label ? `        ${e.label} ${e.p?.toFixed(2) ?? e.by}${e.note ? ` (${e.note})` : ''}` : e.asked ? `        ? ${e.asked} ${e.options.join(' | ')} -> ${e.answer}` : e.right ? `        right: ${[e.right].flat().join(' ')}` : `        part ${e.part + 1}: ${e.p}`)).join('\n')}`);
   }
 }));
 const ran = results.filter(r => !r.error), passed = ran.filter(r => r.passed);

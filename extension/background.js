@@ -475,7 +475,8 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'mouse' && r) { applyMouse(msg.command); return; }
   if (['keys', 'page', 'settle', 'lock', 'recapture'].includes(msg.type)) {
     if (!r || r.ending) { reply({ ok: false, error: 'no run' }); return; }
-    return answer(msg.type === 'keys' ? runLine(msg.action) : msg.type === 'page' ? pageCall(r, msg.op, msg.args) : msg.type === 'settle' ? settle(r)
+    // The page answers after the presses before it: the guard of a press goes only when the press has come.
+    return answer(msg.type === 'keys' ? runLine(msg.action) : msg.type === 'page' ? r.queue.then(() => pageCall(r, msg.op, msg.args)) : msg.type === 'settle' ? settle(r)
       : msg.type === 'lock' ? setLock(r, msg.on) : openCapture(r, msg.width, msg.height, msg.capture));
   }
   // a Wait or Dance line: the mouse stands up at the pointer from `from` to `until` (epoch ms)

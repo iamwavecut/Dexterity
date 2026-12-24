@@ -18,16 +18,18 @@ export const RISKY = new RegExp(any(
     'завершить (?:заказ|покупку|оформление|оплату|бронирование)', 'подключить (?:тариф|подписку|услугу)', 'предоставить доступ')), 'iu');
 // These words commit something on a button, but a link with them is mostly a title.
 const RISKY_BUTTON = new RegExp(any(
-  latin('confirm', 'accept', 'agree', 'subscribe', 'merge', 'reply', 'comment', 'reserve', 'register', 'sign up', `create ${MY}account`, 'empty \\w+', 'clear all', 'authori[sz]e', 'approve', 'unlink', 'sell', 'deposit',
+  latin('cancel \\w+', 'confirm', 'accept', 'agree', 'subscribe', 'merge', 'reply', 'comment', 'reserve', 'register', 'sign up', `create ${MY}account`, 'empty \\w+', 'clear all', 'authori[sz]e', 'approve', 'unlink', 'sell', 'deposit',
     '(?:allow|grant) access', 'consent', 'allow (?:all|cookies|selection)', 'report (?:user|spam|abuse)', `sign ${MY}(?:document|contract|petition|agreement)`),
-  '^(?:allow|grant|order|pre-?order(?: now)?|block(?: user)?|trash|upgrade|discard|leave|install|vote|bet|trade|swap|rent|book|tweet|repost|retweet|call now|apply now|easy apply|go live|give now|redeem|claim|overwrite|replace all|deploy|roll ?back|force push)$',
-  'очистить (?:корзин|истори|вс[её]|данн|к[эе]ш|список|чат|папк)', 'ответить', 'перевести', 'подписаться', 'комментировать', 'оставить (?:заявк|отзыв|коммент|сообщен)', 'принять', 'принима', 'соглас', 'соглаша', 'зарегистр',
+  '^(?:allow|grant|order|pre-?order(?: now)?|block(?: user)?|trash(?: can| icon| bin)?|upgrade|discard|leave|install|vote|bet|trade|swap|rent|book|tweet|repost|retweet|call now|apply now|easy apply|go live|give now|redeem|claim|overwrite|replace all|deploy|roll ?back|force push)$',
+  'очистить \\p{L}+', 'ответить', 'перевести', 'подписаться', 'комментировать', 'оставить (?:заявк|отзыв|коммент|сообщен)', 'принять', 'принима', 'соглас', 'соглаша', 'зарегистр',
   'бронирова', 'разрешить', 'авторизовать', 'одобрить', 'удалени[ея]', 'продать', 'подписать(?!ся)', '^(?:к )?оплат[ае]$', 'заводск', '^перевод (?:средств|денег)', '^(?:репост|проголосовать|голосовать|позвонить|обменять|пожаловаться|отписка)$', '^вызвать'), 'iu');
 // Whole names with such a word that change nothing of value. "Delete" is never one of them.
 const HARMLESS = new RegExp(`^(?:${any('(?:clear|remove|reset) (?:all |the )?(?:\\w+ )?(?:filters?|search|zoom|sorting|selection)', '(?:clear (?:all )?|remove )formatting', 'undo(?: .*)?', '(?:purchase|pay|payment|order) (?:history|dates?|stubs?|methods?|status|details)',
-  'purchase orders?', 'publish(?:ed|ing)? date', '(?:blog|new|next|previous) posts?', 'read (?:the )?(?:full )?post', 'check ?out (?:our|this) .*', 'hide comments?', 'sort by .*', 'cancel (?:search|reply|comment|edit(?:ing)?)', 'submit search', 'merge cells',
-  '(?:очистить|сбросить|убрать|снять) (?:все )?(?:фильтры?|поиск|выделение)', 'перевести (?:на|страниц|текст|стать|сообщ|коммент|описан).*')})$`, 'iu');
+  'purchase orders?', 'publish(?:ed|ing)? date', '(?:blog|new|next|previous) posts?', 'read (?:the )?(?:full )?post', 'check ?out (?:our|this) .*', 'hide comments?', 'sort by .*', 'cancel (?:search|reply|comment|edit(?:ing)?|upload|download|selection|changes)', 'submit search', 'merge cells',
+  '(?:очистить|сбросить|убрать|снять) (?:все )?(?:фильтры?|поиск|выделение|пол[ея]|форматирование)', 'перевести (?:на \\p{L}+кий|страниц|текст|стать|сообщ|коммент|описан).*')})$`, 'iu');
 // A button or a menu entry is risky by any word of its name, a link only by its first one: links are
 // titles too ("How to delete a file"). An icon before the word does not count.
 const first = name => name.replace(/^[^\p{L}\p{N}"“„«‘']+/u, '').replace(/^permanently /i, '');
-export const risky = c => !HARMLESS.test(first(c.name)) && (/^(button|menuitem|option)$/.test(c.role) ? RISKY.test(c.name) || RISKY_BUTTON.test(c.name) : c.role === 'link' && first(c.name).search(RISKY) === 0);
+// "delete_forever" of an icon font, a soft hyphen in a long word.
+const words = name => name.replace(/[\u00ad\u200b]/g, '').replace(/_/g, ' ');
+export const risky = c => { const name = words(c.name); return !HARMLESS.test(first(name)) && (/^(button|menuitem|option)$/.test(c.role) ? RISKY.test(name) || RISKY_BUTTON.test(name) : c.role === 'link' && first(name).search(RISKY) === 0); };
