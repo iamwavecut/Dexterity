@@ -265,18 +265,24 @@ describe('a run of the extension', { concurrency: Number(process.env.JOBS || 4) 
   }
 
   run('a size that changes in the middle of a line starts the line again', async t => {
-    await t.panel.evaluate(() => { chrome.runtime.onMessage.addListener(m => { if (m.type === 'instruction') globalThis.seen = (globalThis.seen ?? 0) + 1; }); });
+    await t.fake({ hold: true });
     await t.lines(['Click the "One" button'], { motion: 'smooth' });
+    await t.until(() => events.some(e => e.type === 'instruction'));
     await t.resize(1400);
+    await t.until(() => events.some(e => /^the view is/.test(e.text)));
+    await t.fake({ hold: false });
     await t.ended(20000);
     assert.deepEqual([await t.reason(), await t.hits()], ['clicked (button released)', ['One']]);
   });
 
   run('a click of a goal that the size interrupts stays one line of it', async t => {
     await t.panel.evaluate(() => { globalThis.seen = 0; chrome.runtime.onMessage.addListener(m => { if (m.type === 'instruction') seen++; }); });
+    await t.fake({ hold: true });
     await t.goal('press One', { motion: 'smooth' });
     await t.until(() => seen === 1);
     await t.resize(1400);
+    await t.until(() => seen === 2);
+    await t.fake({ hold: false });
     await t.ended(20000);
     assert.deepEqual([await t.reason(), await t.hits(), await t.panel.evaluate(() => seen)], ['goal reached', ['One'], 2]);
     const [entry] = await t.history();

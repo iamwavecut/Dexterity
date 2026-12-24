@@ -381,7 +381,7 @@ async function finish(r, reason) {
     await within(r.queue, 1000); // the last release of a button
     const locked = r.lock;
     r.lock = false; // what is still in the queue must not lock the tab again
-    if (record.goal) await within(pageCall(r, 'arm', [-1]), 500); // the next press is the person's
+    if (record.goal) await within(pageCall(r, 'arm', [-1, true]), 500); // the next press is the person's
     if (locked) await within(cdp(r, 'Input.setIgnoreInputEvents', { ignore: false }), 500);
     for (const name of ['left', 'right']) if (r.mouse[name]) await within(cdp(r, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: 0, y: 0, button: name, buttons: 0, clickCount: 1 }), 500);
     if (r.casting) await within(cdp(r, 'Page.stopScreencast'), 500);

@@ -84,14 +84,17 @@
     if (role === 'textbox') return (label || clean(e.getAttribute('aria-placeholder') || e.querySelector('[data-placeholder]')?.dataset.placeholder || e.dataset.placeholder || e.title) || (e.matches(TEXT) && beside(e)) || clean([e.name, e.id].find(n => /^[a-z][a-z _-]{1,30}$/i.test(n ?? '')))).slice(0, 80);
     if (role === 'dropdown') return (label || clean(e.title) || beside(e) || clean(e.name || e.id)).slice(0, 80);
     // The value of a <button> is not on the page. What a read-only field shows is its name, but not a code or a card number.
-    const value = role === 'button' && e.tagName === 'INPUT' && e.type !== 'password' && !(e.readOnly && isSecret(e, label || clean(e.title || e.name))) ? clean(e.value) : '';
+    const value = role === 'button' && e.tagName === 'INPUT' && e.type !== 'password' && !(e.readOnly && (isSecret(e, label || clean(e.title || e.name)) || secretName(beside(e)))) ? clean(e.value) : '';
     if (e.readOnly) return [label || clean(e.title || e.name), value].filter(Boolean).join(': ').slice(0, 80);
     return (label || textOf(e) || value || clean(e.title || e.querySelector('img[alt]')?.alt || e.querySelector('svg title')?.textContent || e.querySelector('[aria-label]')?.getAttribute('aria-label') || e.alt)
       || (e.matches(TICK) ? clean(e.nextSibling?.textContent || e.parentElement?.innerText) : '') || (e.matches('input[type=submit],input[type=image]') ? (e.parentElement.matches('form,fieldset,td,body') || e.parentElement.querySelector(`${TEXT},select`) ? '' : textOf(e.parentElement)) || 'Submit' : '') || (role === 'button' ? wordsOf(e.dataset.testid) || wordsOf(e.id) || wordsOf(e.tagName === 'BUTTON' ? e.value : '') : '')).slice(0, 80);
   }
-  // A field whose text nobody should see: by its type, its autocomplete word or its name, but not by words
-  // that only stand next to it ("Forgot your password?"), and never one for an address.
-  const isSecret = (e, name) => e.type === 'password' || /password|one-time-code|cc-(number|csc)/.test(e.autocomplete ?? '') || (/passw|passcode|passphrase|парол|\bpin\b|пин.?код|\bcv[vc]2?\b|card number|номер карты|one.time code/i.test(name) && !/^(email|url)$/.test(e.type) && (ownLabel(e) !== '' || name !== beside(e)));
+  // A field whose text nobody should see: by its type, its autocomplete word or its name. Not by help in its
+  // label ("Username Forgot your password?") or next to it, and never one for an address or a search.
+  const CODE = /\bpin\b|пин.?код|\bcv[vc]2?\b|card.?number|номер карты|one.time code/i, PASSWORD = /passw|passcode|passphrase|парол/i, HELP = /\b(forgot|lost|reset|no|without)\b.*|(забыли|сброс|без ).*/i;
+  const secretName = name => CODE.test(name) || PASSWORD.test(name.replace(HELP, ''));
+  const isSecret = (e, name) => e.type === 'password' || /password|one-time-code|cc-(number|csc)/.test(e.autocomplete ?? '')
+    || (secretName(name) && !/^(email|url)$/.test(e.type) && !searches(e) && (ownLabel(e) !== '' || name !== beside(e)));
   // The button that Enter in a field presses, also while it is disabled: its name, or null.
   const sends = e => { const b = [...(e.form?.elements ?? [])].find(x => x.matches('button:not([type=button],[type=reset]),input[type=submit]')) ?? e.form?.querySelector('input[type=image]'); return b ? nameOf(b) : null; };
   // A field for a search, also when only the box around it says so.
@@ -127,11 +130,12 @@
 
   // Elements with the hand cursor that their parents do not have, a name, and no listed control in, around
   // or behind them (the label of a checkbox). Prices often have the hand too. A field that nobody sees does
-  // not count: a list that the page draws itself has one in its box.
+  // not count: a list that the page draws itself has one in its box. A clear <select> over the box does: it
+  // takes the press and opens a list of the browser.
   const PRICE = /^[^\p{L}]*[$€£₽¥][^\p{L}]*$|^[\d\s.,]+\s?(руб|zł|usd|eur)\.?$/iu;
   function looseOf(page, real, visible) {
     const around = new Set(), found = new Set();
-    for (const e of real) if (visible(e) || !e.matches('input,select,textarea')) for (let n = up(e); n && !around.has(n); n = up(n)) around.add(n);
+    for (const e of real) if (visible(e) || !(e.matches(TEXT) || (e.localName === 'select' && boxOf(e).width < 8))) for (let n = up(e); n && !around.has(n); n = up(n)) around.add(n);
     const hands = new Set(page.filter(e => getComputedStyle(e).cursor === 'pointer')), covers = l => l?.type === 'file' || (real.has(l) && visible(l));
     for (const e of page) {
       if (around.has(e) || !(e.matches(SORTED) || (hands.has(e) && !hands.has(up(e)))) || e.matches(OFF) || (e.localName === 'label' && covers(e.control))) continue;
@@ -323,9 +327,8 @@
   // a link or a form in this tab (the run controls only this tab). strict: the person allowed this very
   // control, so it must still have its name when it is pressed.
   const textNear = e => clean(up(up(e) ?? e)?.innerText).slice(0, 200);
-  // What a run has changed on links and forms goes back at its end: an arm(-1) without a press since the last
-  // arm(). The one right after a press is too early, because Enter can still send the form.
-  let used = false;
+  // What a run has changed on links and forms goes back at its end, by arm(-1, true). After a press it is too
+  // early: Enter can still send the form.
   const changed = [];
   const change = (e, key, value) => { const old = e.getAttribute(key), put = v => (v === null ? e.removeAttribute(key) : e.setAttribute(key, v)); changed.push(() => put(old)); put(value); };
   // aim: the box that the run presses in; a press outside it is the person's own (the tab may be unlocked).
@@ -334,8 +337,7 @@
     keyed = null;
     astray = false; // a wrong press without a click (a disabled button) must not swallow the person's next key
     armed = e ? { e, box: boxOf(e), tag: e.tagName, name: nameOf(e), near: textNear(e), strict, aim } : null;
-    if (!e && !used) for (const back of changed.splice(0)) back();
-    used = false;
+    if (!e && strict) for (const back of changed.splice(0).reverse()) back();
     if (!e) return;
     const base = document.querySelector('base[target]')?.target, frames = [...document.querySelectorAll('iframe,frame')].map(f => f.name);
     const leaves = target => !!target && !/^_(self|parent|top)$/i.test(target) && !frames.includes(target);
@@ -364,7 +366,6 @@
     if (target?.aim && !at({ left: ax - 1, top: ay - 1, right: ax + aw + 1, bottom: ay + ah + 1 }, e.clientX, e.clientY)) return;
     armed = null;
     if (!target) return;
-    used = true;
     const i = pressedBy(target, e.composedPath(), e.clientX, e.clientY);
     astray = i !== nodes.indexOf(target.e);
     api?.runtime?.sendMessage({ to: 'offscreen', type: 'press', x: e.clientX, y: e.clientY, i }).catch(() => {});

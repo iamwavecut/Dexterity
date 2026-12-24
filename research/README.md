@@ -380,8 +380,8 @@ Version 0.3.2 fixes the small errors that the same check found:
 - The icon says "!" for every goal that ends early, also when its click opened a new tab.
 - A download goes on after an answer 429 or 5xx, as after a broken connection. One saved list above 8 KB no longer keeps the other lists from the account.
 - The planner did not see a dropdown that the page draws around an invisible field, and at 31 of 261 scroll positions of a tall dialog it missed the field at the edge. The name of a field in a label with a list held all options of the list.
-- A card number stood in the list of controls when the field was read-only or had its label around it. It is hidden there now, as in other fields for secrets.
-- A link that a run keeps in its tab gets its own target back at the end.
+- A card number stood in the list of controls when the field was read-only or had its label around it. It is hidden there now, as in other fields for secrets. Help in a label ("Username. Forgot your password?") does not make a field a secret one.
+- A link that a run keeps in its tab gets its own target back at the end of the run.
 - The Chrome package no longer asks for `activeTab`. With access to all sites the click on the icon is enough for the video of the tab; `tests/run.test.mjs` checks it.
 
 `node bench/planner/drive.mjs all` runs the goal loop on all live tasks with the planner alone: Playwright clicks and types in the place of Dexter-1. It shows in a few minutes what a rule does to all tasks.

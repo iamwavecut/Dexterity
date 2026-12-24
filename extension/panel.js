@@ -351,7 +351,7 @@ async function copy(model, file) {
   show({ state: 'download', done: 0, total: file.size });
   try {
     await navigator.storage.persist?.().catch(() => {});
-    const full = await noRoom(file.size);
+    const full = await noRoom(file.size - await partial(model));
     if (full) throw new Error(full);
     await downloads.stop(store); // the file takes the place of a download that failed
     await copyFile(file, { onProgress: (done, total) => show({ state: 'download', done, total }), signal: stop.signal }, model);
@@ -643,8 +643,10 @@ function setRunning(on) {
   $('start').classList.toggle('stop', on);
 }
 const NO_PAGE = READABLE[0][1];
+let pressed = -Infinity;
 $('start').onclick = async e => {
-  if (e.detail > 1) return; // the second half of a double click would stop the run
+  if (e.detail > 1 && e.timeStamp - pressed < 600) return; // the second half of a double click would stop the run
+  pressed = e.timeStamp;
   if (running) {
     if (sidebar) firefoxRun?.abort(); else send({ to: 'background', type: 'stop' });
     return;
@@ -663,6 +665,7 @@ $('start').onclick = async e => {
   const url = tab.url || tab.pendingUrl; // unknown on a page that extensions may not see
   if (url && !/^(https?|file):/.test(url) && !(goal && leadingAddress(goal))) return refuse(NO_PAGE, null);
   lastSample = null; goalRun = !!goal;
+  $('preview').removeAttribute('src');
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
   taskState((goal && !(loaded && plannerInfo)) || (!goal && !loaded && !lines.every(scriptLine)) ? 'Loading the model…' : goal ? 'Looking at the page…' : '');

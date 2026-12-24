@@ -6,8 +6,9 @@ import { Session } from './session.js';
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 // draw: compose the frames on the GPU, as for the model (a software GPU, as on CI, cannot do that 30 times a
-// second); noTab: the tab video does not start; noVideo: the GPU takes no video frame.
-const set = { loadMs: 0, error: null, draw: false, noTab: false, noVideo: false };
+// second); noTab: the tab video does not start; noVideo: the GPU takes no video frame; hold: the model gives no
+// answer, so no press can come.
+const set = { loadMs: 0, error: null, draw: false, noTab: false, noVideo: false, hold: false };
 chrome.runtime.onMessage.addListener((msg, _, reply) => { if (msg.to === 'fake') { Object.assign(set, msg.set); reply('set'); } });
 const media = navigator.mediaDevices, open = media.getUserMedia;
 media.getUserMedia = (...args) => (set.noTab ? Promise.reject(new Error('Timeout starting video source')) : open.apply(media, args));
@@ -59,7 +60,7 @@ Session.prototype.startCapture = function start() { if (!set.draw) this.source.r
 Session.prototype.launch = async function launch() {
   const { turn } = this;
   this.inflight = true;
-  await pause(100);
+  do await pause(100); while (set.hold);
   let box = this.opts.target;
   if (!box) {
     const name = /"(.*?)"/.exec(this.current.text)?.[1], page = (op, ...args) => this.post({ to: 'background', type: 'page', op, args });

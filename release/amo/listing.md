@@ -38,7 +38,7 @@ Not affiliated with Steelman Labs or Mozilla. Dexter-1 is released under Apache 
 
 ```text
 A double click on Start no longer stops the run that it has started.
-A download goes on by itself when the server is busy for a moment.
+A download that has begun goes on by itself when the server is busy for a moment.
 The sidebar says before it copies a weights file when the disk has no room for it.
 The history can be cleared also while it is off.
 ```

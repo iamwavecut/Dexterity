@@ -405,12 +405,12 @@ it('a press outside the box of the run is the person\'s own and goes through', a
 });
 
 it('what a run has changed on a link or a form goes back at its end, not before Enter', async () => {
-  const { page, look } = await open('<a id="a" href="#a" target="_blank">Open</a><form id="f" target="other"><input id="q" aria-label="Query"><button id="s" formtarget="_blank">Send it</button></form>'), view = await look();
+  const { page, look } = await open('<a id="a" href="#a" target="_blank">Open</a><form id="f" target="other"><input id="q" aria-label="Query"><button id="s" formtarget="_blank">Send it</button><button id="d" formtarget="_blank">Draft</button></form>'), view = await look();
   const targets = () => page.evaluate(() => { const [a, f, s] = ['a', 'f', 's'].map(id => document.getElementById(id)); return [a.target, f.target, s.getAttribute('formtarget')]; });
   await page.evaluate(() => addEventListener('submit', e => e.preventDefault()));
-  for (const [name, id] of [['Open', 'a'], ['Send it', 's'], ['Query', 'q']]) { await page.evaluate(i => DexterityPage.arm(i), named(view, name).i); await page.click(`#${id}`); await page.evaluate(() => DexterityPage.arm(-1)); }
+  for (const [name, id] of [['Open', 'a'], ['Send it', 's'], ['Draft', 'd'], ['Query', 'q']]) { await page.evaluate(i => DexterityPage.arm(i), named(view, name).i); await page.click(`#${id}`); await page.evaluate(() => DexterityPage.arm(-1)); }
   assert.deepEqual(await targets(), ['_self', '_self', null]);
-  await page.evaluate(() => DexterityPage.arm(-1)); // the end of the run
+  await page.evaluate(() => DexterityPage.arm(-1, true)); // the end of the run
   assert.deepEqual(await targets(), ['_blank', 'other', '_blank']);
 });
 
@@ -433,6 +433,11 @@ it('a list that the page draws around a field that nobody sees is listed and can
   assert.deepEqual(await page.evaluate(() => [presses, clicked]), [[0], ['city']]);
 });
 
+it('a box with choices of the browser that nobody sees is no button', async () => {
+  const { look } = await open('<div style="position:relative;cursor:pointer;width:200px;height:32px"><select style="position:absolute;inset:0;width:100%;opacity:0"><option>Paris</option><option>Oslo</option></select>Rome</div><div style="cursor:pointer"><input type="radio" name="r" style="position:absolute;left:-9999px">Yes <input type="radio" name="r" style="position:absolute;left:-9999px">No</div><div style="cursor:pointer"><select style="display:none"><option>M</option></select>Choose a size</div>');
+  assert.deepEqual((await look()).controls.map(c => `${c.role} ${c.name}`), ['button Choose a size']);
+});
+
 it('a field on the edge of a dialog that scrolls is listed', async () => {
   const { page } = await open(`<dialog style="height:300px;overflow:auto">${Array.from({ length: 10 }, (_, k) => `<p style="margin:0;height:60px"><input aria-label="Field ${k}" style="height:30px"></p>`).join('')}</dialog><script>document.querySelector('dialog').showModal()</script>`);
   assert.deepEqual(await page.evaluate(() => Array.from({ length: 60 }, (_, top) => { document.querySelector('dialog').scrollTop = top; return DexterityPage.observe().controls.length; }).filter(n => n !== 10)), []);
@@ -446,6 +451,8 @@ it('the name of a field does not hold the options of a list in its label', async
 it('a read-only field with a secret does not show it in its name', async () => {
   const { look } = await open('<label>Card number <input readonly value="4111 1111 1111 1111"></label><input readonly aria-label="Code" autocomplete="one-time-code" value="493817"><label>Date <input readonly value="24 December"></label><form><input type="submit" name="password_reset" value="Reset password"></form>');
   assert.deepEqual((await look()).controls.map(c => c.name), ['Card number', 'Code', 'Date: 24 December', 'Reset password']);
+  const { look: bare } = await open('<div>Card number <input readonly value="4111 1111 1111 1111"></div><input readonly name="cardnumber" value="4111 1111 1111 1111">');
+  assert.ok(!JSON.stringify((await bare()).controls).includes('4111'));
 });
 
 it('words about a password next to a field do not make it a secret one', async () => {
@@ -453,6 +460,8 @@ it('words about a password next to a field do not make it a secret one', async (
   assert.deepEqual((await look()).controls.map(c => c.password), [true, false]);
   const { look: other } = await open('<label>Card number <input value="4111"></label><label>Email for a new password <input type="email" value="a@b.example"></label>');
   assert.deepEqual((await other()).controls.map(c => [c.password, c.value]), [[true, '••••'], [false, 'a@b.example']]);
+  const { look: login } = await open('<label>Username <input> <span>Forgot your password?</span></label><label>New password <input></label><label>Password <input> Forgot password?</label><label>Логин <input> Забыли пароль?</label><div role="search"><input aria-label="Search passwords"></div>');
+  assert.deepEqual((await login()).controls.map(c => c.password), [false, true, true, false, false]);
   await page.evaluate(() => DexterityPage.guard(0, true));
   await page.focus('#mail'); await page.keyboard.type('hunter2'); // the page moved the focus
   assert.deepEqual(await page.evaluate(() => [DexterityPage.guard(-1), document.querySelector('#mail').value]), [true, '']);
