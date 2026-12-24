@@ -7,13 +7,13 @@ import { showPerformance } from './performance.js';
 import { TEMPLATES, SCENARIOS, endRuleFor, linesOf } from './scenarios.js';
 import { scriptLine } from './lines.js';
 import { DANCES } from './fun.js';
-import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, setSync, pull } from './data.js';
-import { MODEL, isFirstFile, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
+import { DEFAULTS, loadSettings, saveSettings, loadScenarios, saveScenarios, loadHistory, clearHistory, HIDDEN, hideSecrets, setSync, pull } from './data.js';
+import { MODEL, PLANNER, isFirstFile, mb, checkDevice, checkStorage, stored, partial, download, copyFile, finish, remove } from './weights.js';
 const api = globalThis.browser ?? globalThis.chrome;
 const sidebar = !!api.runtime.getManifest().sidebar_action;
-let engineInfo = null, lastSample = null;
+let engineInfo = null, lastSample = null, plannerInfo = null;
 function renderPerformance() {
-  if (!$('settings').hidden) showPerformance(engineInfo, lastSample, running);
+  if (!$('settings').hidden) showPerformance(engineInfo, lastSample, running, plannerInfo);
 }
 let firefoxRun = null;
 let localEngine = null; // Firefox keeps the model alive while the sidebar is open.
@@ -21,7 +21,7 @@ let localEngine = null; // Firefox keeps the model alive while the sidebar is op
 const GESTURES = ['up', 'hold', 'click', 'double click', 'right click', 'scroll up', 'scroll down'];
 const $ = id => document.getElementById(id);
 const send = msg => api.runtime.sendMessage(msg);
-let running = false, loaded = false;
+let running = false, loaded = false, stopped = false;
 let settings = { ...DEFAULTS };
 
 function log(text) {
@@ -68,6 +68,7 @@ function applySettings(s) {
   preview.setSize(s.size);
   dexterOnly();
   previewGlide();
+  showMode();
 }
 for (const k of FIELDS) $(k).addEventListener('change', async () => { settings = await saveSettings({ [k]: read($(k)) }); if (k === 'cursor') dexterOnly(); if (k === 'keepHistory') renderHistory(); });
 $('sync').addEventListener('change', async () => {
@@ -224,7 +225,10 @@ function updateControls() {
   $('unload').hidden = !loaded;
   $('unload').disabled = $('file').disabled = $('download').disabled = $('weights-update').disabled = locked;
   $('load').disabled = $('delete').disabled = $('delete-yes').disabled = locked || !hasWeights;
-  $('start').disabled = !running && locked;
+  $('start').disabled = !running && (locked || (goalMode() && !hasPlanner));
+  for (const id of ['planner-download', 'planner-download-2', 'planner-delete', 'planner-from-url', 'planner-file', 'planner-delete-yes']) $(id).disabled = locked;
+  for (const r of document.querySelectorAll('#modes input')) r.disabled = running;
+  if (locked) $('planner-confirm').hidden = true;
   if (locked) $('delete-confirm').hidden = true;
   $('model-note').textContent = running ? 'Stop the run to manage the model.'
     : loaded ? 'Unload frees memory and keeps the file on this device.'
@@ -242,6 +246,7 @@ function modelError(message) {
   $('model-error').hidden = false;
 }
 
+const progressText = (done, total, rate) => `${mb(done)} of ${total ? mb(total) : '?'}${rate ? ` · ${(rate / 1e6).toFixed(1)} MB/s` : ''}${rate && total ? ` · ${Math.max(0, Math.round((total - done) / rate))} s left` : ''}`;
 async function getWeights(source, strict) {
   if (busy || changingModel || running) return;
   const onboarding = !$('onboarding').hidden;
@@ -255,7 +260,7 @@ async function getWeights(source, strict) {
   danceWhileDownloading(true);
   const show = (done, total, rate) => {
     bar.value = total ? done / total : 0;
-    status.textContent = `${mb(done)} of ${total ? mb(total) : '?'}${rate ? ` · ${(rate / 1e6).toFixed(1)} MB/s` : ''}${rate && total ? ` · ${Math.max(0, Math.round((total - done) / rate))} s left` : ''}`;
+    status.textContent = progressText(done, total, rate);
   };
   try {
     if (typeof source === 'string') await download(source, { onProgress: show, signal: busy.signal });
@@ -285,6 +290,89 @@ $('ob-cancel').onclick = $('weights-cancel').onclick = () => busy?.abort();
 $('download').onclick = () => { const u = $('url').value.trim(); if (!u) { log('Enter the address of a weights file (.bin), or choose a local file.'); $('url').focus(); return; } getWeights(u, u === MODEL.url); };
 $('weights-update').onclick = () => getWeights(MODEL.url, true);
 $('file').onchange = () => { const f = $('file').files[0]; if (f) getWeights(f, false); };
+
+// ---------- The planner ----------
+let hasPlanner = false;
+const plannerParts = kind => document.querySelectorAll(`.planner-${kind}`); // on the Run tab and in Settings
+async function plannerStored() {
+  const w = sidebar ? null : await stored(PLANNER), part = w || sidebar ? 0 : await partial(PLANNER);
+  hasPlanner = !!w;
+  $('planner-get').hidden = $('planner-download-2').hidden = hasPlanner;
+  $('planner-delete').hidden = !hasPlanner;
+  $('planner-weights').textContent = w ? `${PLANNER.name} · ${mb(w.bytes)} on disk` : 'Not downloaded.';
+  $('planner-download').textContent = $('planner-download-2').textContent = part ? `Go on with the download (${mb(PLANNER.bytes - part)} left)` : `Download the planner (${mb(PLANNER.bytes)})`;
+  showMode();
+  return w;
+}
+async function getPlanner(source, strict) {
+  if (busy || changingModel || running) return;
+  for (const p of plannerParts('error')) p.hidden = true;
+  for (const p of plannerParts('progress')) p.hidden = false;
+  const status = text => { for (const p of plannerParts('progress')) p.querySelector('span').textContent = text; };
+  const show = (done, total, rate) => {
+    for (const p of plannerParts('progress')) p.querySelector('progress').value = total ? done / total : 0;
+    status(progressText(done, total, rate));
+  };
+  status('');
+  lockWeights();
+  busy = new AbortController();
+  updateControls();
+  danceWhileDownloading(true);
+  try {
+    if (typeof source === 'string') {
+      const disk = await checkStorage(), need = PLANNER.bytes - await partial(PLANNER);
+      if (disk.quota && disk.quota - disk.usage < need) throw new Error(`not enough storage: ${mb(disk.quota - disk.usage)} free, the planner needs ${mb(need)}`);
+      await download(source, { onProgress: show, signal: busy.signal }, PLANNER);
+    } else await copyFile(source, { onProgress: show }, PLANNER);
+    status('Checking the file…');
+    const got = await finish({ strict, ...(typeof source === 'string' && { url: source }) }, PLANNER);
+    log(`planner stored: ${mb(got.bytes)}${got.verified ? ', SHA-256 checked' : ''}`);
+    if (plannerInfo) await releaseEngine(); // the next run loads the new file
+    danceWhileDownloading(false);
+    react('dab', 2400);
+  } catch (e) {
+    const stopped = e.name === 'AbortError', msg = stopped ? 'Download stopped. Start it again to go on from where it stopped.' : `Download failed: ${e.message || e}`;
+    for (const p of plannerParts('error')) { p.textContent = msg; p.hidden = false; }
+    log(msg);
+    danceWhileDownloading(false);
+    if (!stopped) react('facepalm', REACT_MS);
+  } finally {
+    busy = null; changingModel = false;
+    for (const p of plannerParts('progress')) p.hidden = true;
+    await plannerStored();
+  }
+}
+$('planner-download').onclick = $('planner-download-2').onclick = () => getPlanner(PLANNER.url, true);
+$('planner-from-url').onclick = () => { const u = $('planner-url').value.trim(); if (u) getPlanner(u, u === PLANNER.url); };
+$('planner-file').onchange = () => { const f = $('planner-file').files[0]; $('planner-file').value = ''; if (f) getPlanner(f, false); };
+for (const p of plannerParts('progress')) p.querySelector('button').onclick = () => busy?.abort();
+$('planner-delete').onclick = () => { $('planner-confirm').hidden = false; $('planner-delete-no').focus(); };
+$('planner-delete-no').onclick = () => { $('planner-confirm').hidden = true; };
+$('planner-delete-yes').onclick = async () => {
+  if (running || changingModel || busy) return;
+  lockWeights();
+  try {
+    if (plannerInfo) await releaseEngine();
+    await remove(PLANNER);
+    log('planner deleted');
+  } catch (e) { modelError(`Delete failed. ${e.message || e}`); }
+  finally { changingModel = false; await plannerStored(); }
+};
+$('planner-url').value = PLANNER.url;
+$('planner-base').href = PLANNER.base;
+
+// ---------- A goal or commands ----------
+const goalMode = () => !sidebar && (settings.mode ?? (hasPlanner ? 'goal' : 'lines')) === 'goal';
+function showMode() {
+  const goal = goalMode();
+  for (const r of document.querySelectorAll('#modes input')) r.checked = r.value === (goal ? 'goal' : 'lines');
+  $('goal-box').hidden = !goal; $('lines-box').hidden = goal;
+  updateControls();
+}
+for (const r of document.querySelectorAll('#modes input')) r.onchange = async () => { settings = await saveSettings({ mode: r.value }); $('plan').hidden = $('task-state').hidden = $('run-error').hidden = true; showMode(); };
+$('goal').addEventListener('change', () => api.storage.local.set({ goal: hideSecrets($('goal').value) }));
+// Enter starts, Shift+Enter gives a new line.
+$('goal').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!running && !$('start').disabled) $('start').click(); } });
 
 async function weightsInfo() {
   const w = await stored();
@@ -329,7 +417,7 @@ $('delete').onclick = () => { $('delete-confirm').hidden = false; $('delete-no')
 $('delete-no').onclick = () => { $('delete-confirm').hidden = true; };
 function setLoaded(on) {
   loaded = on;
-  if (!on) { engineInfo = null; lastSample = null; }
+  if (!on) { engineInfo = null; lastSample = null; plannerInfo = null; }
   renderPerformance();
   $('engine').textContent = on ? 'Model ready' : 'Not loaded';
   $('engine').title = '';
@@ -456,6 +544,17 @@ function showPlan(lines) {
   ol.replaceChildren(...lines.map(l => { const li = document.createElement('li'); li.textContent = l.text; if (l.endRule === 'status') li.title = 'ends when the model reports done'; return li; }));
   ol.hidden = false;
 }
+// a goal: the plan grows by the actions that the planner picks
+function showAction({ n, label, state, note, by }) {
+  const ol = $('plan'), li = [...ol.children].find(x => x.value === n + 1) ?? ol.appendChild(document.createElement('li'));
+  ol.hidden = false;
+  li.value = n + 1; // the panel can open in the middle of a run
+  li.textContent = `${label}${note ? ` (${note})` : ''}`;
+  li.title = by === 'person' ? 'your choice' : '';
+  li.className = state;
+}
+function taskState(text, ask = false) { $('task-state').textContent = text; $('task-state').hidden = !text; $('task-state').classList.toggle('ask', ask); }
+
 function markPlan(index, state) {
   const items = $('plan').children;
   for (let i = 0; i < items.length; i++) {
@@ -463,6 +562,8 @@ function markPlan(index, state) {
     else if (i === index) items[i].className = state;
   }
 }
+
+function runError(text) { $('run-error').textContent = text; $('run-error').hidden = false; }
 
 function setRunning(on) {
   running = on;
@@ -475,20 +576,24 @@ function setRunning(on) {
 $('start').onclick = async () => {
   if (running) {
     if (sidebar) firefoxRun?.abort();
-    else send({ to: 'background', type: 'stop' });
+    else { stopped = true; send({ to: 'background', type: 'stop' }); }
     return;
   }
-  const lines = linesOf(box.value);
+  const goal = goalMode() ? $('goal').value.trim() : null;
+  if (goal === '') { $('goal').focus(); return; }
+  if (goal?.includes(HIDDEN)) { runError(`The password of this goal was not kept. Type it again in place of ${HIDDEN}.`); $('goal').focus(); return; }
+  const lines = goal ? [goal] : linesOf(box.value);
   if (!lines.length) { log('enter a command first'); return; }
   const instructions = lines.map(text => ({ text, endRule: endRuleFor(text, settings.endRule) }));
   const [tab] = await api.tabs.query(sidebar ? { active: true, currentWindow: true } : { active: true, lastFocusedWindow: true });
   if (running || changingModel) return;
   if (!tab) { log('no active tab'); return; }
-  lastSample = null;
+  lastSample = null; stopped = false;
   setRunning(true);
   for (const id of ['s-steps', 's-ms', 's-gesture', 's-status']) $(id).textContent = '–';
-  showPlan(instructions);
-  log(`start: ${lines.length > 1 ? `${lines.length} lines` : `"${lines[0]}"`}`);
+  $('run-error').hidden = true; taskState('');
+  showPlan(goal ? [] : instructions);
+  log(`start: ${goal ? 'a goal' : lines.length > 1 ? `${lines.length} lines` : `"${lines[0]}"`}`); // a goal can hold a password
   const s = settings;
   const options = { instruction: lines[0], instructions, endRule: instructions[0].endRule, cursor: s.cursor,
     theme: s.theme, size: s.size, motion: s.motion, inference: s.inference, maxSeconds: Number(s.maxSeconds) || 30 };
@@ -506,9 +611,21 @@ $('start').onclick = async () => {
     } finally { firefoxRun = null; }
     return;
   }
-  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, ...options, lock: s.lock,
+  if (goal) {
+    // both models before the tab is taken: loading them takes seconds
+    api.storage.local.set({ goal: hideSecrets(goal) });
+    if (!plannerInfo) taskState('Loading the planner…');
+    const ready = await send({ to: 'background', type: 'ensure-offscreen' });
+    const [dexter, planner] = ready?.ok ? await Promise.all([send({ to: 'offscreen', type: 'load' }), send({ to: 'offscreen', type: 'load-planner' })]) : [ready, ready];
+    const error = dexter?.error || planner?.error || (dexter?.ok && planner?.ok ? '' : 'the engine did not answer');
+    if (stopped) { taskState('Stopped.'); setRunning(false); return; } // while the models loaded
+    if (error) { taskState(''); runError(`Start failed. ${error}`); setRunning(false); return; }
+    taskState('Looking at the page…');
+  }
+  const answer = await send({ to: 'background', type: 'start', tabId: tab.id, ...options, goal, lock: s.lock,
     capture: s.capture, frames: s.frames });
-  if (!answer?.ok) { log(`start failed: ${answer?.error}`); setRunning(false); markPlan(0, 'failed'); }
+  if (answer?.ok && stopped) send({ to: 'background', type: 'stop' }); // pressed before the run could hear it
+  if (!answer?.ok) { log(`start failed: ${answer?.error}`); setRunning(false); markPlan(0, 'failed'); if (goal) { taskState(''); runError(`Start failed. ${answer?.error}`); } }
 };
 
 // ---------- History ----------
@@ -520,12 +637,13 @@ async function renderHistory() {
   $('clear-history').hidden = !runs.length;
   $('runs').replaceChildren(...runs.map(r => {
     const li = document.createElement('li');
-    const ok = r.done >= r.lines.length;
+    const ok = r.goal ? r.reason === 'goal reached' : r.done >= r.lines.length;
     const head = document.createElement('div'); head.className = 'run-head';
     const when = document.createElement('time'); when.dateTime = new Date(r.at).toISOString(); when.textContent = new Date(r.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
     const site = document.createElement('span'); site.className = 'site'; site.textContent = r.title || host(r.url); site.title = r.url;
-    const res = document.createElement('span'); res.className = `result ${ok ? 'ok' : 'stopped'}`; res.textContent = `${Math.min(r.done, r.lines.length)}/${r.lines.length}`; res.title = r.reason || '';
+    const res = document.createElement('span'); res.className = `result ${ok ? 'ok' : 'stopped'}`; res.textContent = r.goal ? (ok ? 'reached' : 'not reached') : `${Math.min(r.done, r.lines.length)}/${r.lines.length}`; res.title = r.reason || '';
     head.append(when, site, res);
+    const goal = document.createElement('p'); goal.className = 'run-goal'; goal.textContent = r.goal ?? ''; goal.hidden = !r.goal;
     const lines = document.createElement('ol'); lines.className = 'run-lines';
     for (const [i, l] of r.lines.entries()) { const x = document.createElement('li'); x.textContent = l; if (i < r.done) x.className = 'done'; lines.append(x); }
     const foot = document.createElement('div'); foot.className = 'run-foot';
@@ -533,8 +651,15 @@ async function renderHistory() {
     info.textContent = [r.steps != null && `${r.steps} steps`, r.seconds != null && `${r.seconds} s`, r.reason].filter(Boolean).join(' · ');
     const use = document.createElement('button'); use.type = 'button'; use.textContent = 'Use these lines';
     use.onclick = () => { showTab('run'); insert(r.lines.join('\n'), 0, box.value.length); $('scenario').value = ''; };
+    if (!sidebar) use.addEventListener('click', () => $('modes').querySelector('[value=lines]').click());
+    use.hidden = !r.lines.length;
     foot.append(info, use);
-    li.append(head, lines, foot);
+    if (r.goal && !sidebar) {
+      const again = document.createElement('button'); again.type = 'button'; again.textContent = 'Use this goal';
+      again.onclick = () => { showTab('run'); $('modes').querySelector('[value=goal]').click(); $('goal').value = r.goal; $('goal').focus(); };
+      foot.append(again);
+    }
+    li.append(head, goal, lines, foot);
     return li;
   }));
 }
@@ -566,6 +691,19 @@ function onPanelMessage(msg) {
       log(`model loaded in ${msg.ms} ms, GPU ${msg.gpuMB} MB${msg.adapter ? `, ${msg.adapter}` : ''}`);
       weightsInfo();
       break;
+    case 'planner-loaded':
+      plannerInfo = { ms: msg.ms, gpuMB: msg.gpuMB };
+      $('engine').textContent = loaded ? 'Model ready' : 'Loading…';
+      log(`planner loaded in ${msg.ms} ms, GPU ${msg.gpuMB} MB`);
+      renderPerformance();
+      break;
+    case 'looking': taskState('Looking at the page…'); break;
+    case 'action':
+      showAction(msg); taskState(msg.state === 'now' ? 'Working…' : 'Looking at the page…');
+      if (msg.state === 'now') log(`${msg.label}${msg.by === 'person' ? ' (your choice)' : ` (${Math.round(100 * msg.p)}% of ${msg.controls} controls, ${msg.ms} ms)`}`);
+      break;
+    case 'question': taskState('A question waits for you on the page.', true); mood('wait'); break;
+    case 'answer': taskState('Working…'); mood('think'); break;
     case 'unloaded':
       if (!sidebar) setLoaded(false);
       break;
@@ -578,6 +716,7 @@ function onPanelMessage(msg) {
     case 'preview': $('preview').src = msg.url; break;
     case 'summary': log(`${msg.steps} steps, median ${msg.medianMs ?? '–'} ms${msg.motion === 'smooth' ? `, smooth (a row takes ${msg.tickMs} ms)` : ''}, ${msg.seconds} s, waits for a clean frame: median ${msg.deferMedianMs ?? '–'} ms, max ${msg.deferMaxMs ?? '–'} ms`); break;
     case 'instruction': {
+      if (msg.open) { mood(scriptLine(msg.text)?.kind === 'type' ? 'typing' : 'think'); break; }
       markPlan(msg.index, 'now'); if (msg.total > 1) log(`line ${msg.index + 1} of ${msg.total}: "${msg.text}"`);
       const kind = scriptLine(msg.text)?.kind;
       mood(kind === 'type' || kind === 'press' ? 'typing' : kind === 'wait' || kind === 'dance' ? 'wait' : 'think');
@@ -586,6 +725,10 @@ function onPanelMessage(msg) {
     case 'pose': react(msg.clip, msg.ms); break;
     case 'ended': {
       log(`ended: ${msg.reason}`); setRunning(false);
+      if (!$('task-state').hidden) {
+        const text = msg.reason.replace(/^goal/, 'Goal');
+        if (/^(goal reached|stopped by the user)/.test(msg.reason)) taskState(text === 'Goal reached' ? 'Goal reached.' : 'Stopped.'); else { taskState(''); runError(`${text}.`); }
+      }
       const now = [...$('plan').children].findIndex(li => li.className === 'now');
       if (now >= 0) markPlan(now, /^(clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/.test(msg.reason) ? 'done' : 'failed');
       mood('wait');
@@ -621,8 +764,10 @@ setupUpdates(api, $('updates'));
     return showApp();
   }
   const status = await send({ to: 'offscreen', type: 'status' }).catch(() => null);
-  engineInfo = status?.info; lastSample = status?.sample;
   setLoaded(!!status?.loaded);
+  engineInfo = status?.info; lastSample = status?.sample; plannerInfo = status?.planner ?? null;
+  $('goal').value = (await api.storage.local.get('goal')).goal ?? '';
+  await plannerStored();
   if (await weightsInfo()) showApp(); else showOnboarding();
   send({ to: 'background', type: 'state' }).then(s => setRunning(!!s?.running)).catch(() => {});
 })();

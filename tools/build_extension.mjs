@@ -18,12 +18,13 @@ const tokenizer = join(root, '.cache/web/tokenizer.json');
 if (!firefox && !existsSync(tokenizer)) throw new Error(`${tokenizer} is missing: run tools/export_tokenizer.py first`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const omit = firefox ? ['manifest.firefox.json', 'offscreen.js', 'offscreen.html']
+const omit = firefox ? ['manifest.firefox.json', 'offscreen.js', 'offscreen.html', 'task.js', 'planner.js', 'page.js']
   : ['manifest.firefox.json', 'firefox.js', 'firefox-input.js'];
 cpSync(src, out, { recursive: true, filter: path => !omit.includes(basename(path)) });
 if (firefox) cpSync(join(src, 'manifest.firefox.json'), join(out, 'manifest.json'));
-// decision.js runs the experimental planner of bench/planner; the extension does not use it.
-cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true, filter: path => basename(path) !== 'decision.js' });
+// Goals (the planner) are in the Chromium build only: in Firefox the grant for a page ends when the page
+// changes.
+cpSync(join(root, 'runtime/src'), join(out, 'runtime'), { recursive: true, filter: path => !firefox || basename(path) !== 'decision.js' });
 if (existsSync(tokenizer)) {
   mkdirSync(join(out, 'assets'), { recursive: true });
   const dest = join(out, 'assets/tokenizer.json');

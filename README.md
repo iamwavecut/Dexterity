@@ -73,6 +73,18 @@ The model does one concrete action per instruction best, so a task is a list of 
 | `Wait 2 s` | Pauses, so that the page can load before the next line. From 1.5 s on, the Dexterity mouse stands up as the mascot and waits. |
 | `Dance`, `Dance floss`, `Dance the carlton for 5 s` | The mascot dances for 3 s, or as long as the line says: floss, bee's knees, cha-cha, carlton, hype, dab, horse, banana, take the L. Without a name it picks one. |
 
+### Goals
+
+In the Chromium build the Run tab also takes a goal in plain words, such as `Search for "Ada Lovelace" and open the page history`, in English or Russian. A second model, the planner, turns the goal into actions one at a time. It reads the page as a list of controls with their names, picks the next one, and Dexter-1 moves the mouse to it and clicks. Both models run on this device. The first goal offers the planner's download.
+
+- Give the exact text to type in quotes. The planner picks from a list and writes no text of its own.
+- When the planner is in doubt, a card on the page shows its best three actions. Pick one, or show the right place on the page.
+- A click on a control such as Delete, Pay or Send needs your permission every time, and so does a confirmation dialog.
+- When nothing on the page would send a typed text, the planner asks before it presses Enter.
+- The history does not keep a text that went into a password field.
+- The run ends when the planner finds that every part of the goal is done. Check the result on the page.
+- A run stays in one tab. The planner does not see canvas content, embedded frames or closed shadow roots.
+
 Click commands use the captured pixels, including commands such as `Click the "Sync" button`. Quotes are part of the model prompt. The model also sees canvas and WebGL content. You can describe an action without the exact label, for example `Click to open the list of items I own`. Each new line starts with fresh pointer history. In Fast mode, three idle predictions on a release-ended command switch the rest of the run to Full detail. It can miss small or similar targets. A button release ends the line with the default settings. It does not confirm that the intended action succeeded.
 
 In Chromium, keys go through the debugger (`Input.dispatchKeyEvent`), so the page gets trusted events and the browser inserts the text itself; a `KeyboardEvent` made by a script inserts nothing. Click a field first, for example with a model line "Click the "Search" box".

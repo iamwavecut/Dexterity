@@ -8,12 +8,26 @@
 //        history [run, newest first, at most KEEP_RUNS]
 // sync:  'settings', 'list:<name>' { name, lines, updatedAt }, 'run:<id>' run
 // run: { id, at (epoch ms), url, title, lines: [text], done (lines finished), reason, steps,
-//        seconds, medianMs }
+//        seconds, medianMs, goal (the lines are then those that the planner chose) }
 
 export const DEFAULTS = {
   cursor: 'dexter', theme: 'pink', size: 2.5, motion: 'smooth', inference: 'full', endRule: 'release', lock: true,
+  mode: null, // 'goal' or 'lines'; until the person chooses: a goal when the planner is stored
   capture: 'tab', frames: 'jpeg50', maxSeconds: 30, keepHistory: true, sync: false,
 };
+// A goal can hold a password. Where the goal is kept, the part that names one loses its text. A text that
+// the planner types into a password field is taken out after that too (background.js).
+export const HIDDEN = '•••';
+const PARTS = /(\s*[,;.]\s+|\s+(?:and|then|и|потом|затем)\s+)/i, SECRET = /passw|passcode|passphrase|парол|pin.?code|пин.?код|\bcv[vc]2?\b/i;
+export function hideSecrets(goal) {
+  const quotes = [], plain = goal.replace(/["“”„«][^"“”„«»]*["“”»]/g, q => `\u0001${quotes.push(q) - 1}\u0001`);
+  return plain.split(PARTS).map(part => {
+    if (!SECRET.test(part)) return part;
+    if (part.includes('\u0001')) return part.replace(/\u0001(\d+)\u0001/g, (_, i) => quotes[i][0] + HIDDEN + quotes[i].at(-1));
+    return part.replace(/^(.*?(?:^|\s)(?:type|enter|write|введи|введите|впиши|впишите|напиши|напишите)\s+).+$/i, `$1${HIDDEN}`).replace(/((?:with|using)(?: the| my| a)? passw\S*|с паролем|^парол\S*|^(?:the |my )?passw\S*)\s+\S+$/i, `$1 ${HIDDEN}`);
+  }).join('').replace(/\u0001(\d+)\u0001/g, (_, i) => quotes[i]);
+}
+
 const KEEP_RUNS = 300, SYNC_RUNS = 60, MAX_LINE = 300;
 const { local, sync } = (globalThis.browser ?? globalThis.chrome).storage;
 

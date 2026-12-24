@@ -158,7 +158,7 @@ if (args['check-unload']) {
   await panel.waitForSelector('#load:enabled');
   if ((await status()).loaded !== false) throw new Error('The engine is still loaded.');
   const after = await file();
-  if (after.bytes !== size || after.modified !== before.modified) throw new Error('Unload changed the weights file.');
+  if (after.bytes !== before.bytes || after.modified !== before.modified) throw new Error('Unload changed the weights file.');
   await panel.click('#load');
   await panel.waitForSelector('#unload:enabled', { timeout: 60000 });
   if (!(await status()).loaded) throw new Error('Reload failed.');

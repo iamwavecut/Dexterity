@@ -200,7 +200,22 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 #plan li.done::marker { content: "✓ "; color: var(--accent); }
 #plan li.failed { color: var(--danger); }
 
+/* goal or commands */
+.modes { display: flex; gap: 3px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.modes label { flex: 1; position: relative; text-align: center; border-radius: 9px; padding: 5px; color: var(--muted); font-weight: 550; cursor: pointer; }
+.modes label:hover { color: var(--fg); }
+.modes label:has(:checked) { color: var(--accent); background: var(--active); box-shadow: var(--lift); }
+.modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.modes label:has(:disabled) { opacity: .55; cursor: default; }
+.modes input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.callout { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.callout p { margin-bottom: 8px; }
+.callout > button { width: 100%; color: var(--accent); }
+.task-state { font-weight: 600; }
+.task-state.ask { color: var(--accent); }
+
 /* history */
+.run-goal { margin: 0 0 4px; }
 .runs { list-style: none; margin: 0 0 10px; padding: 0; }
 .runs > li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .run-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
@@ -211,8 +226,8 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .result.stopped { color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
 .run-lines { margin: 0 0 6px; padding-left: 20px; font-size: 12px; color: var(--muted); }
 .run-lines li.done { color: var(--fg); }
-.run-foot { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; }
-.run-foot .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; justify-content: space-between; font-size: 12px; }
+.run-foot .muted { flex: 1 1 130px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-foot button { font-size: 12px; padding: 2px 8px; }
 
 @media (prefers-color-scheme: dark) {

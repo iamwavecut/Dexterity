@@ -1,11 +1,14 @@
-// A decision model on WebGPU: the text decoder of Qwen3.5 with the readout of d3.1-nano. It reads a
+// A decision model on WebGPU: the text decoder of Qwen3.5 with a readout of answer codes. It reads a
 // state and a question with coded options, and gives each option a probability. It writes no text.
-// The bundle comes from tools/export_planner.py.
+// The bundle comes from tools/export_planner.py and names the prompt and the attention of its model:
 //
-// The attention has two blocks ("prefix_bidir"). The tokens of the state see the whole state, and the
-// tokens of a question see the state and their own question, in both directions. Gated DeltaNet scans
-// forward. So the state does not depend on the question: it runs once, and each question continues from
-// its keys, values and recurrent states. The next request with the same state starts from them too.
+//   tdecision  T-Decision-1. "bidir": every token sees the whole prompt, so each question is one pass.
+//   d3         d3.1-nano. "prefix_bidir": the tokens of the state see the whole state, and the tokens of
+//              a question see the state and their own question, in both directions. So the state does not
+//              depend on the question: it runs once, and each question continues from its keys, values and
+//              recurrent states. The next request with the same state starts from them too.
+//
+// Gated DeltaNet scans forward in both.
 import { RowTable } from './codec.js';
 import { Program } from './gpu.js';
 import * as K from './kernels.js';
@@ -18,21 +21,37 @@ const SCORES = 64 * 1024 * 1024; // bytes of attention scores at a time
 const GROW = 256; // rows
 const WORK = 12288; // rows times layers in one submission, so that a slow GPU stays responsive
 
+// The texts of a prompt, as its model was trained on them: [before the end of the state, after it].
+const END = '<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n';
+const PROMPTS = {
+  tdecision: {
+    no: 'False', yes: 'True', option: (key, text) => text || key,
+    text: (state, instructions, options) => [`<|im_start|>user\nDecide using the state below. Return only the label of the best option.\nState:\n${JSON.stringify(state)}`, `\nQuestion:\n${instructions}\nOptions:\n${options}${END}`],
+  },
+  saif: {
+    no: 'No / false', yes: 'Yes / true', option: (key, text) => text ?? key,
+    text: (state, instructions, options) => [`<|im_start|>system\nYou are a decision engine. Read the state, then answer the question by replying with exactly one option key from the list. Do not explain.<|im_end|>\n<|im_start|>user\nState:\n${state || '(empty)'}`, `\n\nQuestion:\n${instructions || 'Choose the best matching option.'}\n\nOptions:\n${options}\n\nReply with exactly one option key.${END}`],
+  },
+  d3: {
+    no: 'No / false', yes: 'Yes / true', option: (key, text) => (text == null ? key : `${key}: ${text}`),
+    text: (state, instructions, options) => [`<|im_start|>system\n${SYSTEM}<|im_end|>\n<|im_start|>user\nState:\n${state || '(empty)'}`, `\n\nQuestion:\n${instructions || 'Choose the best matching option.'}\n\nOptions:\n${options}\n\nReply with only the code of the best option.${END}`],
+  },
+};
+
 // Keys and texts of the options, in the order of the prompt.
-function optionsOf({ type, criteria }) {
-  if (type === 'noul') return [['false', 'true'], [criteria?.false || 'No / false', criteria?.true || 'Yes / true']];
+function optionsOf({ type, criteria }, style) {
+  if (type === 'noul') return [['false', 'true'], [criteria?.false || style.no, criteria?.true || style.yes]];
   if (type !== 'choice' || !criteria) throw new Error(`Unsupported question type: ${type}`);
   const keys = Object.keys(criteria);
-  return [keys, keys.map(k => (criteria[k] == null ? k : `${k}: ${criteria[k]}`))];
+  return [keys, keys.map(k => style.option(k, criteria[k]))];
 }
 
-// The prompt of one question, and where its state block ends. The model expects exactly this text.
-export function renderQuestion(state, question, codes) {
-  const [keys, texts] = optionsOf(question);
+// The prompt of one question, and where its state block ends.
+export function renderQuestion(state, question, codes, prompt = 'd3') {
+  const style = PROMPTS[prompt], [keys, texts] = optionsOf(question, style);
   if (!keys.length || keys.length > codes.length) throw new Error(`A question takes 1 to ${codes.length} options, not ${keys.length}`);
   if ([state, question.instructions ?? '', ...texts].some(t => typeof t !== 'string')) throw new Error('The state, the instructions and the options must be text');
-  const front = `<|im_start|>system\n${SYSTEM}<|im_end|>\n<|im_start|>user\nState:\n${state || '(empty)'}`;
-  const back = `\n\nQuestion:\n${question.instructions || 'Choose the best matching option.'}\n\nOptions:\n${texts.map((t, i) => `${codes[i]}: ${t}`).join('\n')}\n\nReply with only the code of the best option.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n`;
+  const [front, back] = style.text(state, question.instructions ?? '', texts.map((t, i) => `${codes[i]}: ${t}`).join('\n'));
   return { keys, text: front + back, end: front.length };
 }
 
@@ -44,6 +63,7 @@ export class DecisionModel {
   static async load(gpu, bundle, tokenizer, options = {}) {
     const { meta } = bundle;
     if (meta.kind !== 'decision') throw new Error('This bundle does not hold a decision model');
+    if (!PROMPTS[meta.prompt ?? 'd3']) throw new Error(`Unknown prompt: ${meta.prompt}`);
     const { weights, packed, shapes } = await loadWeights(gpu, bundle, options);
     const model = Object.assign(new DecisionModel(gpu, meta, weights), { packed, shapes, tokenizer });
     model.embedding = new RowTable(bundle, meta.codec.embedding, 8192);
@@ -66,7 +86,7 @@ export class DecisionModel {
     const answers = {};
     let tokens = 0, reused = true;
     for (const [name, question] of Object.entries(questions)) {
-      const { keys, text, end } = renderQuestion(state, question, this.meta.codes);
+      const { keys, text, end } = renderQuestion(state, question, this.meta.codes, this.meta.prompt);
       const { ids, count } = this.tokenizer.encodeSplit(text, end);
       const { logits, hit } = await this.plan.run(ids.slice(0, count), ids.slice(count));
       tokens += ids.length - count + (hit ? 0 : count);
@@ -148,15 +168,16 @@ export class DecisionPlan extends Layers {
     this.passes = { state: { bindings: [] }, question: { bindings: [] } };
   }
 
-  // Logits of the answer codes after `question`, which follows `state` (token ids).
+  // Logits of the answer codes after `question`, which follows `state` (token ids). A model whose state
+  // sees the question takes both in one pass.
   async run(state, question) {
     if (!state.length || !question.length) throw new Error('The state and the question need at least one token');
-    const { gpu: g } = this, S = state.length, Q = question.length;
-    await this.reserve(Math.max(S, Q), S + Q);
-    const key = state.join(), hit = this.savedState === key;
+    const { gpu: g } = this, S = state.length, Q = question.length, joint = this.model.meta.attention === 'bidir';
+    await this.reserve(joint ? S + Q : Math.max(S, Q), S + Q);
+    const key = joint ? null : state.join(), hit = !joint && this.savedState === key;
     this.savedState = null;
-    if (!hit) this.submit('state', state, 0);
-    const pass = this.submit('question', question, S);
+    if (!joint && !hit) this.submit('state', state, 0);
+    const pass = joint ? this.submit('question', [...state, ...question], 0) : this.submit('question', question, S);
     const encoder = g.device.createCommandEncoder();
     encoder.copyBufferToBuffer(this.logits, 0, this.readback, 0, 256 * 4);
     g.device.queue.submit([encoder.finish()]);
@@ -190,7 +211,7 @@ export class DecisionPlan extends Layers {
   // One pass over M rows that follow `start` earlier ones. ends holds the step after each layer.
   build(name, start, M, bindings) {
     const m = this.model, { gpu: g, kernels: k, w, text: t } = m, s = this.s, H = t.hidden_size;
-    const total = start + M, padded = Math.ceil(total / 16) * 16, question = start > 0, eps = F(t.rms_norm_eps);
+    const total = start + M, padded = Math.ceil(total / 16) * 16, question = name === 'question', resume = Number(start > 0), eps = F(t.rms_norm_eps);
     // Both passes keep uniforms of their own: one can change while the other stays.
     this.uniforms = new Map();
     this.uniformSlots = this.passes[name].slots ??= [];
@@ -204,9 +225,9 @@ export class DecisionPlan extends Layers {
       norm(w[p + 'in_norm'], M, 0);
       if (kind === 'linear_attention') {
         this.linear(prog, 'f32', { M, x: s.x, w: w[p + 'in_proj.w'], y: s.S }, 'lm:gdn.proj');
-        const cut = question ? 0 : M; // the state pass saves its end, a question resumes from it
-        prog.add(k.conv, [s.S, w[p + 'conv.w'], s.P, layer.history, this.params([M, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), cut, Number(question)]), w[p + 'A_log'], w[p + 'dt_bias']], [M, 48], 'lm:gdn.conv');
-        prog.add(k.rec, [s.P, s.S, s.qkv, layer.state, this.params([M, 6144, this.projW, 8208, 8192, 2048, 4096, 16, cut, Number(question)])], [g.subgroups ? 32 : 16, 16], 'lm:gdn.rec');
+        const cut = question ? 0 : M; // the state pass saves its end, a question after it resumes from it
+        prog.add(k.conv, [s.S, w[p + 'conv.w'], s.P, layer.history, this.params([M, this.projW, 6144, 32, 16, F(1 / Math.sqrt(128)), cut, resume]), w[p + 'A_log'], w[p + 'dt_bias']], [M, 48], 'lm:gdn.conv');
+        prog.add(k.rec, [s.P, s.S, s.qkv, layer.state, this.params([M, 6144, this.projW, 8208, 8192, 2048, 4096, 16, cut, resume])], [g.subgroups ? 32 : 16, 16], 'lm:gdn.rec');
         prog.add(k.gdnNorm, [s.qkv, s.S, w[p + 'gdn_norm'], s.x, this.params([M, 16, this.projW, 6144, eps, 0, 0, 0])], [M, 16], 'lm:gdn.norm');
         this.linear(prog, 'add_f32', { M, x: s.x, w: w[p + 'out_proj.w'], y: s.h }, 'lm:gdn.out');
       } else {

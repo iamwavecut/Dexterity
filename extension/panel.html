@@ -49,6 +49,24 @@
   <!-- Run: the commands and the run -->
   <div role="tabpanel" id="run" aria-labelledby="tab-run">
     <section>
+      <div id="modes" class="modes" role="radiogroup" aria-label="What you give" data-chromium>
+        <label><input type="radio" name="mode" value="goal"><span>Goal</span></label>
+        <label><input type="radio" name="mode" value="lines"><span>Commands</span></label>
+      </div>
+      <div id="goal-box" hidden>
+        <textarea id="goal" rows="3" aria-label="Goal" placeholder="Search for &quot;Ada Lovelace&quot; and open the page history"></textarea>
+        <p class="hint">Start on the page where the work begins. Put text to type in quotes. Dexterity asks you on the page when it is not sure, and before it deletes, pays, sends or publishes.</p>
+        <div id="planner-get" class="callout" hidden>
+          <p>Goals need a second model, the planner. It reads the names of the page's controls and picks each action on this device.</p>
+          <button id="planner-download" type="button"></button>
+          <div class="planner-progress progress" hidden>
+            <progress max="1" value="0"></progress>
+            <div class="row"><span class="hint" role="status"></span><button type="button">Cancel</button></div>
+          </div>
+          <p class="planner-error error" role="alert" hidden></p>
+        </div>
+      </div>
+      <div id="lines-box">
       <label class="field">Scenario <select id="scenario"><option value="">Choose a scenario…</option></select></label>
       <p id="task-link" class="hint" hidden>A ComponentBench task: <a id="task-url" target="_blank" rel="noopener">open its live page</a>, then start on that tab.</p>
       <div class="editor-title">
@@ -59,7 +77,10 @@
       <textarea id="instruction" rows="5" spellcheck="false" placeholder="Click the &quot;Sort by&quot; dropdown&#10;Click &quot;Price&quot; in the Sort by menu"></textarea>
       <p class="hint">One action per line. Use the names you see in the tab.</p>
       <div class="row"><input id="scenario-name" type="text" spellcheck="false" placeholder="Scenario name" aria-label="Scenario name"><button id="save">Save</button><button id="forget" class="danger-quiet" hidden>Delete</button></div>
+      </div>
       <ol id="plan" hidden></ol>
+      <p id="task-state" class="task-state" role="status" hidden></p>
+      <p id="run-error" class="error" role="alert" hidden></p>
       <p id="sidebar-note" class="hint" hidden>Click the Dexterity toolbar button on the target tab first. Keep the tab active. Some sites ignore simulated input.</p>
       <button id="start" class="primary">Start on this tab</button>
     </section>
@@ -121,6 +142,30 @@
         <div class="row"><span id="weights-status" class="hint" role="status"></span><button id="weights-cancel" type="button">Cancel</button></div>
       </div>
     </section>
+    <section data-chromium id="planner-settings" aria-labelledby="planner-title">
+      <h2 id="planner-title">Planner</h2>
+      <p id="planner-weights">Checking storage…</p>
+      <p class="hint">The planner picks the actions for a goal. It loads when you start one and takes about 1 GB of GPU memory. Unload model frees it too.</p>
+      <div class="row model-actions">
+        <button id="planner-download-2" type="button" hidden></button>
+        <button id="planner-delete" type="button" class="danger-quiet" hidden>Delete planner</button>
+      </div>
+      <div id="planner-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="planner-delete-q">
+        <span id="planner-delete-q">Delete the planner from this computer? Commands keep working.</span>
+        <div class="row"><button id="planner-delete-yes" type="button" class="danger">Delete</button><button id="planner-delete-no" type="button">Keep</button></div>
+      </div>
+      <div class="planner-progress progress" hidden>
+        <progress max="1" value="0"></progress>
+        <div class="row"><span class="hint" role="status"></span><button type="button">Cancel</button></div>
+      </div>
+      <p class="planner-error error" role="alert" hidden></p>
+      <details class="other">
+        <summary>Other source</summary>
+        <div class="row"><input id="planner-url" type="url" spellcheck="false" aria-label="Address of a planner file"><button id="planner-from-url" type="button">Download</button></div>
+        <label class="file">Choose a local file…<input id="planner-file" type="file" accept=".bin"></label>
+      </details>
+      <p class="hint">A 4-bit quantization of <a id="planner-base" target="_blank" rel="noopener">t-tech/T-Decision-1-2B</a>, Apache 2.0.</p>
+    </section>
     <section class="performance" aria-labelledby="perf-title">
       <div class="perf-heading"><h2 id="perf-title">Performance</h2><span id="perf-state"></span></div>
       <p class="hint" id="perf-empty">Start a run to see inference activity.</p>
@@ -141,6 +186,7 @@
       <dl class="perf-values">
         <div><dt>GPU weights</dt><dd id="perf-gpu"></dd></div>
         <div><dt>CPU weights</dt><dd id="perf-cpu"></dd></div>
+        <div data-chromium><dt>Planner, GPU</dt><dd id="perf-planner"></dd></div>
       </dl>
       <p class="hint" id="perf-device"></p>
       <details class="other">

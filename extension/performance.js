@@ -44,12 +44,13 @@ export class RunMeter {
 }
 
 // Render only when Settings is visible. The last report stays in memory.
-export function showPerformance(info, sample, running) {
+export function showPerformance(info, sample, running, planner = null) {
   const put = (id, value) => { document.getElementById('perf-' + id).textContent = value ?? '–'; };
   put('state', running ? 'Live' : sample ? 'Last run' : info ? 'Ready' : 'Not loaded');
   put('empty', running ? 'Collecting the first sample…' : 'Start a run to see inference activity.');
   put('gpu', info && info.gpuMB + ' MB');
   put('cpu', info && info.cpuMB + ' MB');
+  put('planner', planner && planner.gpuMB + ' MB');
   put('device', info ? [info.adapter || 'WebGPU', info.half ? 'FP16' : 'FP32', 'Loaded in ' + info.ms + ' ms'].join(' · ') : 'Load a model to see weight memory.');
   const chart = document.getElementById('perf-chart');
   chart.hidden = !sample;

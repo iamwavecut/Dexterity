@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { needsClickCheck, confirmClick, aimPress, StepGesture } from '../runtime/src/heads.js';
+import { needsClickCheck, confirmClick, aimPress, clickAt, StepGesture } from '../runtime/src/heads.js';
 import { PROFILES, frameSize, prepareFrames } from '../runtime/src/preprocess.js';
 import { StepBuilder } from '../runtime/src/step.js';
 import { Program } from '../runtime/src/gpu.js';
@@ -92,4 +92,11 @@ test('a press outside a known control moves to its nearest inside point', () => 
   assert.equal(aimPress(move, false, box, 1000, 500).read, move);
   // a held button is released on the control too
   assert.equal(aimPress(move, true, box, 1000, 500).offsetPx > 0, true);
+});
+
+test('a click owed at a known control presses once in its middle', () => {
+  const read = { pointer: [0.5, 0.5], gesture: StepGesture.UP, done: null, rows: Array(4).fill([0.5, 0.5, 0, 0, 0]) };
+  const click = clickAt(read, [100, 40, 20, 10], 1000, 500);
+  assert.deepEqual(click.rows, [[0.11, 0.09, 1, 0, 0], [0.11, 0.09, 0, 0, 0], [0.11, 0.09, 0, 0, 0], [0.11, 0.09, 0, 0, 0]]);
+  assert.equal(click.gesture, StepGesture.CLICK);
 });

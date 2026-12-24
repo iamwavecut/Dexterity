@@ -1,8 +1,8 @@
-"""Export the text part of d3.1-nano for the browser runtime (runtime/src/decision.js).
+"""Export the text part of a decision model for the browser runtime (runtime/src/decision.js): T-Decision-1, Saif or d3.1-nano.
 
 The matrices are trellis-coded like those of Dexter-1 (tools/export_tcq.py): input side rotated, each
 fused runtime matrix coded whole. The embedding table is coded by rows. The bundle also holds the
-readout of the 255 answer codes; the vision tower of the model is left out.
+readout of the answer codes; the vision tower of the model is left out.
 
 Bits come from --bits, e.g. "3" or "3,re:^l3\\.=4,re:out_proj=4" (later entries win).
 The Hessians come from tools/planner_hessians.py.
@@ -42,6 +42,29 @@ def bits_rule(spec: str):
     return lambda name: next((b for pattern, b in reversed(rules) if pattern.search(name)), int(default))
 
 
+def decision_model(root: Path, get) -> tuple[dict, np.ndarray]:
+    """What the runtime must know about the model, and the readout of its answer codes."""
+    read = lambda name: json.loads((root / name).read_text())  # noqa: E731
+    if (root / "new256-profile.json").exists():
+        profile = read("new256-profile.json")
+        meta = {"prompt": "tdecision", "attention": "bidir", "codes": profile["labels"], "temperature": 1,
+                "source": {"model": "t-tech/T-Decision-1-2B", "base": profile["model_id"]}}
+        return meta, get("lm_head.weight")[profile["token_ids"]].numpy()
+    if not (root / "decision_config.json").exists():  # Saif: the codes are the letters and pairs that are one token
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(root)
+        letters = [chr(65 + i) for i in range(26)]
+        coded = [(n, i[0]) for n in letters + [a + b for a in letters for b in letters] if len(i := tok(n, add_special_tokens=False)["input_ids"]) == 1][:255]
+        meta = {"prompt": "saif", "attention": "bidir", "codes": [c for c, _ in coded], "temperature": 1, "source": {"model": "GyrTech/saif-0.8b-r3", "base": "Qwen/Qwen3.5-0.8B"}}
+        return meta, get("embed_tokens.weight")[[i for _, i in coded]].numpy()
+    decision = read("decision_config.json")
+    if decision["attention_mode"] != "prefix_bidir" or decision["prompt"] != "d3":
+        raise ValueError("the runtime does not support this model")
+    meta = {"prompt": "d3", "attention": "prefix_bidir", "codes": decision["codes"], "temperature": decision["temperature"],
+            "source": {"model": "vllm-sr/d3.1-nano", "base": decision["base_model"]}}
+    return meta, safe_open(root / "readout.safetensors", "pt").get_tensor("weight").float().numpy()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model", type=Path)
@@ -51,12 +74,13 @@ def main() -> None:
     parser.add_argument("--embed-bits", type=int, default=3)
     args = parser.parse_args()
     bits_of = bits_rule(args.bits)
-    text = json.loads((args.model / "config.json").read_text())["text_config"]
-    decision = json.loads((args.model / "decision_config.json").read_text())
-    if decision["attention_mode"] != "prefix_bidir" or decision["prompt"] != "d3":
-        raise ValueError("the runtime supports the d3 prompt with prefix_bidir attention only")
-    weights, hessians = safe_open(args.model / "model.safetensors", "pt"), safe_open(args.hessians, "pt")
-    get = lambda name: weights.get_tensor(f"language_model.{name}").float()  # noqa: E731
+    text = json.loads((args.model / "config.json").read_text())
+    text = text.get("text_config", text)
+    files = [safe_open(f, "pt") for f in sorted(args.model.glob("model*.safetensors"))]
+    where = {key.split("language_model.")[-1].removeprefix("model."): (f, key) for f in files for key in f.keys()}
+    get = lambda name: where[name][0].get_tensor(where[name][1]).float()  # noqa: E731
+    model, readout = decision_model(args.model, get)
+    hessians = safe_open(args.hessians, "pt")
     vec = lambda name: get(name).numpy().astype(np.float32)  # noqa: E731
     lut = gaussian_lut(L_STATE).numpy()
     tensors, coded = {"tcq.lut": lut.astype(np.float32)}, {}
@@ -91,7 +115,6 @@ def main() -> None:
             total += W.numel()
             print(f"{time.perf_counter() - started:5.0f}s {name} {k} bits, relative error {float((r['deq'] - W).norm() / W.norm()):.3f}", flush=True)
     tensors["norm"] = vec("norm.weight")
-    readout = safe_open(args.model / "readout.safetensors", "pt").get_tensor("weight").float().numpy()
     tensors["readout"] = readout
     E = get("embed_tokens.weight")
     r = tcq_codec.encode_rows(E, args.embed_bits, L_STATE, 0, lut)
@@ -99,8 +122,7 @@ def main() -> None:
     tensors |= {"emb.bits": tcq_codec.pack(r["states"], L_STATE, args.embed_bits), "emb.scale": r["scale"]}
     codec = {"lut": "tcq.lut", "tensors": coded, "embedding": {"rows": E.shape[0], "cols": E.shape[1], "bits": args.embed_bits, "L": L_STATE, "seed": 0,
              "lut": "tcq.lut", "data": {"bits": "emb.bits", "scale": "emb.scale"}}}
-    meta = {"kind": "decision", "text_config": text, "codes": decision["codes"], "temperature": decision["temperature"],
-            "source": {"model": "vllm-sr/d3.1-nano", "base": decision["base_model"]}, "codec": codec, "codec_bits": args.bits}
+    meta = {"kind": "decision", "text_config": text, **model, "codec": codec, "codec_bits": args.bits}
     size = write_bundle(args.out, tensors, meta)
     print(f"coded {total / 1e6:.1f}M weights at {total_bits / total:.3f} bits, embeddings at {args.embed_bits} (relative MSE {r['rel_mse']:.4f}); wrote {args.out} {size / 1e6:.1f} MB in {time.perf_counter() - started:.0f}s")
 

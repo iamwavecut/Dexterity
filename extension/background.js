@@ -3,15 +3,15 @@
 // and the 30 Hz play loop. Messages carry `to` ('background' | 'offscreen' | 'panel') and `type`.
 // It also keeps the run history and brings the person's synced data in (data.js).
 
-import { addRun, pull, onSyncChanged } from './data.js';
+import { HIDDEN, addRun, hideSecrets, pull, onSyncChanged } from './data.js';
 import { keysOf, keyEvents, scriptLine, WHEEL_LINE_PX } from './lines.js';
 import { pickDance } from './fun.js';
 const api = globalThis.browser ?? globalThis.chrome;
 
 const LINE_PX = 40; // CSS pixels per scroll tick (one wheel line)
 // the reasons with which the last line of a run ends done; the ends that make the mouse facepalm
-const LINE_DONE = /^(clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/;
-const LINE_FAILED = /^(time limit|failed|line \d+ failed|model status: impossible)/;
+const LINE_DONE = /^(goal reached|clicked|complete|typed|key pressed|scrolled|waited|danced|model status: complete)/;
+const LINE_FAILED = /^(goal not reached|time limit|failed|line \d+ failed|model status: impossible)/;
 // the content scripts of the overlay, in order (one file per executeScript call: with two files in
 // one call Chrome ran only the last one)
 const OVERLAY_FILES = ['mouse.js', 'mascot.js', 'overlay.js'];
@@ -147,18 +147,21 @@ const FRAME_FORMATS = { jpeg50: { format: 'jpeg', quality: 50, mime: 'image/jpeg
 // lock: tint the tab edges and ignore the person's input during the run.
 // target: [x, y, width, height] in CSS px of the control that the line is about, when the caller
 // knows it (the planner). A press outside it moves to its nearest inside point.
+// goal: a task in the person's words instead of lines. The offscreen document runs the planner (task.js),
+// which looks at the page through the 'page' message and performs its lines one by one, for at most
+// `limit` actions.
 // debugFrames: send the model's input frames of every step to the panel (tests).
-async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', inference = 'full', lock = true, debugFrames = false, target = null }) {
+async function start({ tabId, instruction, instructions = null, capture = 'tab', frames = 'jpeg50', endRule = 'release', maxSeconds = 60, cursor = 'dexter', theme = 'pink', size = 2.5, motion = 'smooth', inference = 'full', lock = true, debugFrames = false, target = null, goal = null, limit = 20 }) {
   // Reject unsupported runs before touching the tab or setting any run state.
   if (!api.debugger?.attach) throw new Error('Tab control requires trusted input. This browser has no debugger API. See issue #7.');
   if (run) throw new Error('a run is already active');
   if (!CURSORS.includes(cursor)) throw new Error(`cursor must be one of ${CURSORS.join(', ')}`);
   const tab = await api.tabs.get(tabId);
   const fmt = FRAME_FORMATS[frames] || FRAME_FORMATS.jpeg50;
-  const lines = (instructions?.length ? instructions.map(i => i.text) : [instruction]).filter(Boolean);
+  const lines = goal ? [] : (instructions?.length ? instructions.map(i => i.text) : [instruction]).filter(Boolean);
   if (lines.length && lines.every(line => scriptLine(line))) capture = 'none';
   // the entry of the run history (data.js); the offscreen document's messages fill in the rest
-  const record = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), url: tab.url || '', title: tab.title || '', lines, done: 0 };
+  const record = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), url: tab.url || '', title: tab.title || '', lines, done: 0, ...(goal && { goal: hideSecrets(goal) }) };
   run = { tabId, capture, cursor, lock, mime: fmt.mime, mouse: { left: false, right: false }, queue: Promise.resolve(), record };
   try {
     await api.debugger.attach({ tabId }, '1.3');
@@ -201,13 +204,38 @@ async function start({ tabId, instruction, instructions = null, capture = 'tab',
     const shown = overlay ? await api.tabs.sendMessage(tabId, { type: 'dexter-cursor', mode: cursor === 'hidden' ? 'none' : cursor, theme, size, x: startXY[0], y: startXY[1], tint }).catch(() => null) : null;
     if (tint && !shown?.view) log('the tint did not show (no overlay in this page)');
     if (overlay) Object.assign(run, { show: { mode: cursor === 'hidden' ? 'none' : cursor, theme, size, tint: shown?.view ? tint : null }, pointer: startXY });
-    const answer = await api.runtime.sendMessage({ to: 'offscreen', type: 'run', runId: record.id, instruction, instructions, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames, target });
+    const answer = await api.runtime.sendMessage({ to: 'offscreen', type: 'run', runId: record.id, instruction, instructions, goal, limit, lock, width, height, streamId, capture, endRule, maxSeconds, start: startXY, cursor, motion, inference: inference === 'fast' ? 'fast' : 'full', tint: shown?.view ? tint : null, view: shown?.view ?? null, debugFrames, target });
     if (!answer?.ok) throw new Error(answer?.error || 'the offscreen document did not answer');
     blinkIcon(true);
   } catch (e) {
     await cleanup(`start failed: ${e.message || e}`);
     throw e;
   }
+}
+
+// ---------- The planner's hands on the page (page.js) ----------
+async function pageCall(op, args) {
+  const target = { tabId: run.tabId };
+  const call = async () => (await api.scripting.executeScript({ target, args: [op, args],
+    func: (op, args) => (globalThis.DexterityPage ? { value: globalThis.DexterityPage[op](...args) ?? null } : null) }))[0]?.result;
+  const first = await call();
+  if (first) return first.value;
+  await api.scripting.executeScript({ target, files: ['page.js'] });
+  const second = await call();
+  if (!second) throw new Error('the page did not answer');
+  return second.value;
+}
+// A click can start a navigation: give it a moment, then wait for the tab to load.
+async function settle() {
+  const r = run;
+  await pause(500);
+  for (let i = 0; i < 150 && run === r && (await api.tabs.get(r.tabId)).status !== 'complete'; i++) await pause(100);
+  await pause(300);
+}
+// While a question waits, the page takes the person's input.
+async function setLock(on) {
+  run.lock = on;
+  await cdp('Input.setIgnoreInputEvents', { ignore: on });
 }
 
 async function cleanup(reason) {
@@ -218,6 +246,7 @@ async function cleanup(reason) {
   const dance = ok ? await pickDance({ win: true }).catch(() => 'floss') : null;
   await run.queue.catch(() => {});
   try {
+    if (run.record?.goal) await pageCall('arm', [-1]).catch(() => {}); // the next press is the person's
     if (lock) await cdp('Input.setIgnoreInputEvents', { ignore: false }).catch(() => {});
     const m = run.mouse;
     for (const [key, name] of [['left', 'left'], ['right', 'right']]) if (m[key]) await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 0, y: 0, button: name, buttons: 0, clickCount: 1 }).catch(() => {});
@@ -288,7 +317,11 @@ if (api.debugger?.onDetach) api.debugger.onDetach.addListener((source, reason) =
 api.runtime.onMessage.addListener((msg, sender, reply) => {
   // the offscreen document's reports to the panel also fill in the history entry of the run
   if (msg.to === 'panel' && run?.record) {
-    if (msg.type === 'instruction') run.record.done = msg.index;
+    if (msg.type === 'instruction') { run.record.done = msg.index; if (run.record.goal) run.record.lines[msg.index] = msg.text; }
+    if (msg.type === 'secret' && run.record.goal) { // a text of the goal went into a password field
+      run.record.goal = run.record.goal.replaceAll(msg.text, HIDDEN);
+      api.storage.local.get('goal').then(({ goal }) => goal && api.storage.local.set({ goal: goal.replaceAll(msg.text, HIDDEN) }));
+    }
     if (msg.type === 'summary') Object.assign(run.record, { steps: msg.steps, seconds: msg.seconds, medianMs: msg.medianMs });
   }
   if (msg.to !== 'background') return;
@@ -298,6 +331,12 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'keys') {
     if (!run) { reply({ ok: false, error: 'no run' }); return; }
     runLine(msg.action).then(() => reply({ ok: true }), e => reply({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
+  if (['page', 'settle', 'lock'].includes(msg.type)) {
+    if (!run) { reply({ ok: false, error: 'no run' }); return; }
+    const job = msg.type === 'page' ? pageCall(msg.op, msg.args) : msg.type === 'settle' ? settle() : setLock(msg.on);
+    job.then(value => reply({ ok: true, value }), e => reply({ ok: false, error: String(e.message || e) }));
     return true;
   }
   // a Wait or Dance line: the mouse stands up at the pointer from `from` to `until` (epoch ms)

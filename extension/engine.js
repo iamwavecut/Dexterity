@@ -4,7 +4,7 @@ import { Bundle } from './runtime/bundle.js';
 import { DexterModel } from './runtime/model.js';
 import { Tokenizer } from './runtime/tokenizer.js';
 import { StepBuilder } from './runtime/step.js';
-import { WEIGHTS_FILE } from './weights.js';
+import { MODEL, PLANNER } from './weights.js';
 
 async function readAsset(name) {
   try {
@@ -23,12 +23,38 @@ export async function readTokenizer() {
   return new Tokenizer(data);
 }
 
+const openFile = async model => (await (await navigator.storage.getDirectory()).getFileHandle(model.store)).getFile();
+
+// The planner: a GPU device of its own, so that unloading it frees everything it took.
+export async function createPlanner(toPanel) {
+  const t0 = performance.now();
+  const gpu = await createDevice();
+  try {
+    const file = await openFile(PLANNER);
+    toPanel('load', { stage: 'read', bytes: file.size });
+    const [{ DecisionModel }, bundle, tokenizer] = await Promise.all([import('./runtime/decision.js'), Bundle.fromFile(file), readTokenizer()]);
+    for (const kind of ['validation', 'out-of-memory']) gpu.device.pushErrorScope(kind);
+    const model = await DecisionModel.load(gpu, bundle, tokenizer, { onProgress: (i, n) => { if (i % 50 === 0 || i === n) toPanel('load', { stage: 'upload', done: i, total: n }); } });
+    await gpu.checkPipelines();
+    const ask = async (state, questions) => { const start = performance.now(), { answers } = await model.ask(state, questions); return { answers, ms: Math.round(performance.now() - start) }; };
+    await ask('warm-up', { a: { type: 'noul', instructions: 'Is this a warm-up?' } });
+    const errors = [await gpu.device.popErrorScope(), await gpu.device.popErrorScope()];
+    if (errors[0]) throw new Error('There is not enough GPU memory for the planner.');
+    if (errors[1]) throw new Error(errors[1].message);
+    const info = { ms: Math.round(performance.now() - t0), gpuMB: Math.round(gpu.allocated / 1e6) };
+    toPanel('planner-loaded', info);
+    return { gpu, ask, info };
+  } catch (error) {
+    gpu.device.destroy();
+    throw error;
+  }
+}
+
 export async function createEngine(toPanel) {
   const t0 = performance.now();
   const gpu = await createDevice();
   try {
-    const root = await navigator.storage.getDirectory();
-    const file = await (await root.getFileHandle(WEIGHTS_FILE)).getFile();
+    const file = await openFile(MODEL);
     toPanel('load', { stage: 'read', bytes: file.size });
     const [bundle, tokenizer] = await Promise.all([Bundle.fromFile(file), readTokenizer()]);
     if (!bundle.meta.codec?.embedding) throw new Error('the weights bundle has no token embedding table (export it with tools/export_tcq.py --embed-bits)');

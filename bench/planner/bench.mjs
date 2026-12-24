@@ -1,12 +1,12 @@
 // Multi-step scenarios for the planner alone: Playwright performs its actions, without Dexter.
 // Usage: node bench/planner/bench.mjs MODEL [dev|test] [--trace]
-// MODEL is a bundle of tools/export_planner.py, or a directory of the original (then set PLANNER_PYTHON).
+// MODEL is a bundle of tools/export_planner.py, or DIR#STYLE for an original model (then set PLANNER_PYTHON).
 // A run passes when the page state is right and the planner ended the run itself. The person of the
 // approval rule is simulated: they accept only what the scenario lists.
 import http from 'node:http';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
-import { Planner, observe, startModel } from './planner.mjs';
+import { Planner, controlOf, observe, startModel } from './planner.mjs';
 
 const [modelDir, set = 'test', trace] = process.argv.slice(2);
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -43,7 +43,7 @@ for (const [li, lang] of ['en', 'ru'].entries()) for (const s of SETS[set]) {
     if (a.ms) times.push(a.ms);
     if (trace) console.log('   ', JSON.stringify({ kind: a.kind, by: a.by, parts: a.parts, top: a.top }));
     if (a.kind === 'done' || a.kind === 'stop') { end = a.kind; break; }
-    const at = page.locator(`[data-planner="${a.control.i}"]`);
+    const at = await controlOf(page, a.control.i);
     if (a.kind === 'type') { await at.fill(a.text); if (a.enter) await at.press('Enter'); }
     else await at.click({ timeout: 2000 });
   }

@@ -26,6 +26,19 @@ test('the prompt of a question is the text that the model was trained on', () =>
   assert.throws(() => renderQuestion('', { type: 'score', criteria: [] }, ['A']), /Unsupported question type/);
 });
 
+test('T-Decision has a prompt of its own', () => {
+  const choice = renderQuestion('Page: "A"\nText', { type: 'choice', instructions: 'What next?', criteria: { a: 'click', b: null } }, ['A', 'B', 'C'], 'tdecision');
+  assert.equal(choice.text, '<|im_start|>user\nDecide using the state below. Return only the label of the best option.\nState:\n"Page: \\"A\\"\\nText"\nQuestion:\nWhat next?\nOptions:\nA: click\nB: b<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n');
+  assert.ok(choice.text.slice(0, choice.end).endsWith('\\nText"'));
+  assert.match(renderQuestion('', { type: 'noul' }, ['A', 'B'], 'tdecision').text, /State:\n""\nQuestion:\n\nOptions:\nA: False\nB: True</);
+});
+
+test('Saif reads the options without their keys', () => {
+  const choice = renderQuestion('Page: A', { type: 'choice', instructions: 'What next?', criteria: { a: 'click', b: null } }, ['A', 'B', 'C'], 'saif');
+  assert.match(choice.text, /State:\nPage: A\n\nQuestion:\nWhat next\?\n\nOptions:\nA: click\nB: b\n\nReply with exactly one option key\.<\|im_end\|>/);
+  assert.match(renderQuestion('', { type: 'noul' }, ['A', 'B'], 'saif').text, /A: No \/ false\nB: Yes \/ true\n/);
+});
+
 test('a token across the end of the state belongs to the question', () => {
   const t = tokenizer();
   for (const [state, own] of [['ab', 2], ['ab.', 2], ['ab ', 3], ['é', 2], ['e\u0301', 2], ['a<|x|>', 2], ['', 0]]) {

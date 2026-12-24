@@ -102,6 +102,12 @@ export function aimPress(read, leftHeld, box, width, height) {
   return { read: { ...read, pointer, rows: read.rows.map(row => [...pointer, ...row.slice(2)]) }, offsetPx: Math.round(Math.hypot(to[0] - x, to[1] - y)) };
 }
 
+// A model that does not press at all: the click it owes, at the middle of the known control.
+export function clickAt(read, box, width, height) {
+  const pointer = [(box[0] + box[2] / 2) / width, (box[1] + box[3] / 2) / height];
+  return { ...read, pointer, gesture: StepGesture.CLICK, done: null, rows: read.rows.map((_, r) => [...pointer, r === 0 ? 1 : 0, 0, 0]) };
+}
+
 export function confirmClick(first, zoom, width, height, crop) {
   const distance = Math.hypot((zoom.pointer[0] - first.pointer[0]) * width,
     (zoom.pointer[1] - first.pointer[1]) * height);

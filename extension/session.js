@@ -26,7 +26,7 @@
 
 import { RunMeter } from './performance.js';
 import { scriptLine } from './lines.js';
-import { needsClickCheck, confirmClick, aimPress, StepGesture, TaskStatus } from './runtime/heads.js';
+import { needsClickCheck, confirmClick, aimPress, clickAt, StepGesture, TaskStatus } from './runtime/heads.js';
 import { PROFILES } from './runtime/preprocess.js';
 import { GpuPixels } from './runtime/pixels.js';
 import { readStep } from './runtime/step.js';
@@ -46,6 +46,7 @@ const LAND_MS = 35;
 const DEFER_MAX_MS = 150;
 const FAST_TICK_MS = 150;
 const STALL_STEPS = 3, STALL_PX = 12;
+const OWED_STEPS = 6; // with a known target: after so many idle steps the extension clicks it
 const TICK_MS = [160, 400], TICK_START_MS = 220, TICK_MARGIN_MS = 40, ARRIVE = 0.4, MOVE_PX = 8;
 const FRAME_MS = 1000 / CONTROL_HZ;
 const GLIDE_PIN_MS = 30; // mouse.js: still this long after the gliding mouse stops
@@ -252,10 +253,15 @@ export class Session {
     // instructions: [{ text, endRule }], one after another on the same stream (as the Dexter client
     // takes the next prompt from its planner); each ends at its first button release ('release')
     // or when the model reports done ('status')
-    this.instructions = opts.instructions?.length ? opts.instructions : [{ text: opts.instruction, endRule: opts.endRule }];
-    this.index = 0;
+    // open: no lines yet. perform() gives them one by one, and the session rests between them.
+    this.open = !!opts.open;
+    this.instructions = this.open ? [] : opts.instructions?.length ? opts.instructions : [{ text: opts.instruction, endRule: opts.endRule }];
+    this.index = this.open ? -1 : 0;
+    this.resting = this.open;
+    this.job = null; // open: the line being performed { resolve, press }
     this.smooth = opts.motion === 'smooth' && opts.cursor === 'dexter';
     this.idleSteps = 0;
+    this.owedSteps = 0;
     this.fast = opts.inference === 'fast';
     this.tick = this.smooth ? (this.fast ? FAST_TICK_MS : (eng?.tickMs || TICK_START_MS)) : FRAME_MS; // smooth: a frame of a travelling step
     this.clock = []; // [{ frame, at (performance ms), tick }]: from `frame` on, frames start every `tick` ms
@@ -264,7 +270,7 @@ export class Session {
     this.timers = new Set(); // smooth: commands that wait for the mouse
     this.closing = null; // smooth: the reason to end once the last commands went out
     this.lastFrame = -1; this.ticking = -1;
-    this.player = new StepPlayer({ width, height, endRule: this.current.endRule, actionOffset: this.smooth ? 3 : ACTION_OFFSET, output: {
+    this.player = new StepPlayer({ width, height, endRule: this.current?.endRule, actionOffset: this.smooth ? 3 : ACTION_OFFSET, output: {
       apply: command => (this.smooth ? this.applySmooth(command) : this.apply(command)),
       position: () => this.pointer,
     } });
@@ -287,6 +293,7 @@ export class Session {
       this.pointer = [command.x, command.y];
     }
     const left = !!command.left, right = !!command.right, h = this.held;
+    if (this.job && ((left && !h.left) || (right && !h.right))) this.job.press = [command.x, command.y];
     if (dexter && ((left && !h.left) || (right && !h.right))) command.popUntil = t + POP_MS;
     if (dexter && ((!left && h.left) || (!right && h.right))) command.burstUntil = t + BURST_MS;
     this.held = { left, right };
@@ -310,6 +317,7 @@ export class Session {
       this.moves.push({ t: at, xy: [command.x, command.y], clearAt: at });
       this.pointer = [command.x, command.y];
     }
+    if (this.job && press) this.job.press = [command.x, command.y];
     if (press) command.popUntil = at + POP_MS;
     if (release) command.burstUntil = at + BURST_MS;
     this.held = { left: !!command.left, right: !!command.right };
@@ -439,8 +447,7 @@ export class Session {
     if (this.eng) this.eng.sample = null;
     this.toPanel('performance', { sample: null });
     this.clock = [{ frame: 0, at: this.clock0, tick: FRAME_MS }]; // the mouse waits for the first step
-    this.announce();
-    this.script();
+    if (!this.open) { this.announce(); this.script(); }
     this.loop().catch(e => this.end(`failed: ${e.message || e}`));
   }
 
@@ -484,20 +491,20 @@ export class Session {
     this.player.tick(frame);
     if (this.player.released) return this.finish('clicked (button released)');
     const { state, request } = this.player.observe(frame);
-    if (this.source) {
+    if (this.source && !this.resting) {
       const shot = this.capture(frame);
       this.history.append(state, frame, t, shot);
       if (request) this.request();
     }
     if (this.ending && frame + 1 >= this.endingFrame) return this.finish(`model status: ${this.ending}`);
-    if (performance.now() - this.since > this.opts.maxSeconds * 1000) return this.end(`time limit ${this.opts.maxSeconds} s`);
+    if (!this.resting && performance.now() - this.since > this.opts.maxSeconds * 1000) return this.fail(`time limit ${this.opts.maxSeconds} s`);
   }
 
   // A finished step: its rows play from `frame` on (or after the steps before it). Smooth motion: a
   // step that travels and has no step before it to follow starts a slow frame later, so that the
   // mouse has more than a tick to glide to its first row.
   take(r, frame) {
-    if (r.index !== this.index) return; // a step for the instruction before
+    if (this.resting || r.index !== this.index) return; // a step for the instruction before
     if (this.smooth && this.player.steps.every(s => s.end <= frame)) {
       let [x, y] = this.pointer, travel = 0;
       for (const [u, v] of r.rows) { const [px, py] = normToScreen(u, v, this.width, this.height); travel += Math.hypot(px - x, py - y); [x, y] = [px, py]; }
@@ -550,8 +557,8 @@ export class Session {
       this.post({ to: 'background', type: 'keys', action }).then(answer => {
         if (!this.running || this.index !== index) return;
         if (answer?.ok) this.finish(DONE_AS[action.kind]);
-        else this.end(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
-      }, e => { if (this.running && this.index === index) this.end(`line ${index + 1} failed: ${e.message || e}`); });
+        else this.fail(`line ${index + 1} failed: ${answer?.error || 'no answer'}`);
+      }, e => { if (this.running && this.index === index) this.fail(`line ${index + 1} failed: ${e.message || e}`); });
       return;
     }
     const [[x1, y1], [x2, y2]] = [action.from, action.to];
@@ -566,7 +573,10 @@ export class Session {
   }
 
   get current() { return this.instructions[this.index]; }
-  announce() { this.toPanel('instruction', { index: this.index, total: this.instructions.length, text: this.current.text, at: Date.now() }); }
+  announce() { this.toPanel('instruction', { index: this.index, total: this.instructions.length, text: this.current.shown ?? this.current.text, open: this.open, at: Date.now() }); }
+
+  // A line that did not go through ends the run, but an open session goes on: its caller decides.
+  fail(reason) { return this.open ? this.finish(reason) : this.end(reason); }
 
   // The current instruction ended: the run ends with the last one (or when the model reports the
   // task impossible); otherwise the next one starts on the same stream.
@@ -586,10 +596,15 @@ export class Session {
   }
 
   advance(reason) {
+    if (this.open) return this.rest(reason);
     if (this.index === this.instructions.length - 1 || /impossible/.test(reason)) return this.end(reason);
     this.log(`instruction ${this.index + 1} of ${this.instructions.length}: ${reason}`);
     this.previousClick = reason.startsWith('clicked') && !this.scripted ? this.current.text : null;
     this.index++;
+    this.begin();
+  }
+
+  begin() {
     // A previous click can bias a new instruction toward the same spot.
     // Start its visual history at the current pointer, keeping the live stream.
     this.history = new History();
@@ -598,6 +613,36 @@ export class Session {
     this.since = performance.now();
     this.announce();
     this.script();
+  }
+
+  // Open session: perform one line on the stream. target: see background.js. Resolves to { reason,
+  // press }, the place of its last press.
+  perform(text, { endRule = 'release', target = null, shown = text } = {}) {
+    if (!this.running || this.job) return Promise.resolve({ reason: this.endedReason ?? 'busy', press: null });
+    return new Promise(resolve => {
+      this.job = { resolve, press: null };
+      this.opts.target = target;
+      this.owedSteps = 0;
+      this.instructions.push({ text, shown, endRule });
+      this.index++;
+      this.resting = false;
+      this.begin();
+    });
+  }
+  rest(reason) {
+    const { job } = this;
+    this.log(`line ${this.index + 1}: ${reason}`);
+    this.previousClick = reason.startsWith('clicked') && !this.scripted ? this.current.text : null;
+    this.resting = true; this.job = null;
+    this.results.length = 0; this.waiting = null; this.ending = null; this.endingFrame = null;
+    this.player.next();
+    // a line that ran out of time can leave a button down
+    if (this.held.left || this.held.right) {
+      this.player.policy.reset();
+      this.held = { left: false, right: false };
+      this.post({ to: 'background', type: 'mouse', command: { x: this.pointer[0], y: this.pointer[1], left: false, right: false, scrollTicks: 0, glide: this.smooth } });
+    }
+    job.resolve({ reason, press: job.press });
   }
 
   capture(frame) {
@@ -659,7 +704,7 @@ export class Session {
   }
 
   request() {
-    if (this.scripted) return; // the line plays its own rows
+    if (this.scripted || this.resting) return; // the line plays its own rows
     // after a switch of instruction the step for the one before may still run: the model's buffers
     // take one step at a time, so the request goes out at a later frame
     if (this.inflight) { this.player.requestDropped(); return; }
@@ -763,10 +808,20 @@ export class Session {
       if (this.opts.target) ({ read, offsetPx: aimedPx } = aimPress(read, step.readout.leftHeld, this.opts.target, this.width, this.height));
       const now = performance.now(), ms = now - t0;
       this.meter.finish(now);
+      const [x, y, left, right] = w.states.at(-1);
+      const idle = !left && !right && read.gesture === StepGesture.UP && read.done === null &&
+        Math.hypot((read.pointer[0] - x) * this.width, (read.pointer[1] - y) * this.height) < STALL_PX;
+      let owed = false;
+      if (this.opts.target && index === this.index && !this.resting) {
+        this.owedSteps = idle ? this.owedSteps + 1 : 0;
+        if (this.owedSteps >= OWED_STEPS) {
+          this.owedSteps = 0;
+          owed = true;
+          read = clickAt(read, this.opts.target, this.width, this.height);
+          this.log('The pointer stalled, but the control is known: the extension clicks it.');
+        }
+      }
       if (index === this.index && profile === PROFILES.fast && this.current.endRule === 'release') {
-        const [x, y, left, right] = w.states.at(-1);
-        const idle = !left && !right && read.gesture === StepGesture.UP && read.done === null &&
-          Math.hypot((read.pointer[0] - x) * this.width, (read.pointer[1] - y) * this.height) < STALL_PX;
         this.idleSteps = idle ? this.idleSteps + 1 : 0;
         if (this.idleSteps === STALL_STEPS) this.log('The pointer stalled. Using Full detail for the rest of this run.');
       }
@@ -774,7 +829,7 @@ export class Session {
       if (this.smooth) { if (!this.closing) this.take({ ...read, index }, this.lastFrame + 1); }
       else this.results.push({ ...read, index });
       this.toPanel('step', {
-        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, decoderHit: out.decoderHit, promptHit: out.promptHit, refined, probeHit, aimedPx,
+        n: this.steps, prefixHit: out.prefixHit, visionHits: out.visionHits, decoderHit: out.decoderHit, promptHit: out.promptHit, refined, probeHit, aimedPx, owed,
         ms: Math.round(ms), hostMs: +hostMs.toFixed(1), medianMs: Math.round(median(this.stepTimes)), deferMs,
         pointer: read.pointer.map(v => +v.toFixed(4)), gesture: read.gesture, status: read.status.map(v => +v.toFixed(3)), usedFovea: read.usedFovea,
         frame: w.frameId, cursor: this.pointer, tickMs: Math.round(this.tick), at: Date.now(),
@@ -808,6 +863,8 @@ export class Session {
   end(reason) {
     if (!this.running && this.endedReason) return;
     this.running = false; this.endedReason = reason;
+    this.job?.resolve({ reason, press: this.job.press });
+    this.job = null;
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
     if (this.eng && this.smooth && !this.fast) this.eng.tickMs = this.tick;

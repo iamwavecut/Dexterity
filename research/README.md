@@ -291,44 +291,45 @@ With the Hessians of full inputs only, an earlier, unreleased version of the new
 
 ### Planner model on the same runtime
 
-d3.1-nano (2.2B parameters, a decision model on the Qwen3.5 decoder) is the experimental planner of `bench/planner`: it reads a list of the page's controls and picks the next action. `runtime/src/decision.js` runs its text part on the same kernels and the same packed weights as Dexter-1. The extension does not use it yet.
+[T-Decision-1-2B](https://huggingface.co/t-tech/T-Decision-1-2B) (2.2B parameters, a decision model on the Qwen3.5 decoder, Apache 2.0) is the planner: it reads a list of the page's controls and picks the next action. `runtime/src/decision.js` runs its text part on the same kernels and the same packed weights as Dexter-1. [planner.md](planner.md) says how we chose it.
 
-- The model answers questions about a state. The attention shows the state only itself, and a question the state and itself, so the state runs once: a question continues from its keys, values and recurrent states, and so does the next request about the same page.
-- `tools/planner_hessians.py` collects the Hessians, `tools/export_planner.py` codes the text layers and embeddings, and `tools/planner_answers.py` gives reference answers in PyTorch from the original weights or from a coded bundle.
-- Calibration: 185 planner requests in English and Russian, from the development scenarios and from two decisions for each of 59 goals on 18 pages of 16 sites (`bench/planner/calibration.json`). The recorded test requests and the test scenarios use other pages. Six of the 19 live tasks start on a page that is also in the calibration, with other goals or close variants of them.
-- Check of the port: on 77 recorded test requests (83 questions) the browser and PyTorch in float32 with the same 3-bit weights choose the same answer every time; the probabilities differ by 0.016 at most. The original model in bf16 differs from its float32 version by up to 0.019.
+- The model answers typed questions about a state. Its attention shows the whole prompt to every token, so each question is one pass over the state and the question. The runtime also runs Saif 0.8B and d3.1-nano; the attention of the latter lets several questions share one pass over the state (`meta.attention` of the bundle).
+- `tools/planner_hessians.py` collects the Hessians, `tools/export_planner.py` codes the text layers, the embeddings and the rows of the vocabulary head for the answer codes. `tools/planner_answers.py` gives reference answers in MLX from the original weights or from a coded bundle.
+- Calibration: 185 planner requests in English and Russian, from the development scenarios and from two decisions for each of 59 goals on 18 pages of 16 sites (`bench/planner/calibration.json`). The recorded test requests and the test scenarios use other pages. Six of the live tasks start on a page that is also in the calibration, with other goals or close variants of them.
+- Check of the port: on 77 recorded test requests (83 questions) the tokens are the same, and the browser and MLX in float32 with the same 4-bit weights choose the same answer every time. The probabilities differ by 0.009 at most.
 
-| | Original, bf16 | 4 bits | 3 bits |
-|---|---|---|---|
-| Bundle | 4.43 GB (with the vision tower) | 892 MB | 722 MB |
-| GPU memory, weights and buffers for 2310 tokens | | 1038 MB | 866 MB |
-| Choices, same as float32 | 64 of 64 | 64 of 64 | 60 of 64 |
-| Yes/no answers, same as float32 | 19 of 19 | 19 of 19 | 19 of 19 |
-| Probability of a choice, median / largest difference from float32 | 0.002 / 0.019 | 0.020 / 0.133 | 0.028 / 0.168 |
-| Development scenarios, right final state | 12 of 12 | 12 of 12 | 12 of 12 |
-| Test scenarios, right final state / clean finish | 10 / 8 of 12 | 10 / 8 of 12 | 10 / 9 of 12 |
-| Live tasks with the question card | 17 of 19 | 18 of 19 | 17 of 19 |
-
-The embeddings have 3 bits in both variants. The live tasks of the bf16 column ran in PyTorch before the fixes below, so that number is not comparable to the last digit.
-
-4 bits are the default of `bench/planner/live.mjs`: the answers are those of the float32 model, and a question takes the same time, because the products and not the memory limit the speed here. With 4 bits one live task failed in the series: the page of OpenStreetMap stayed empty. Three repeats passed. With 3 bits two live tasks fail: a Russian Wikipedia task with three steps, and the labels page of a GitHub repository, where the planner does not see that the goal is reached.
-
-The live runs also showed three faults outside the model, now fixed:
-- The harness looked at a page before it was drawn and stopped with nothing to do.
-- A press on the outermost pixel of a known control passed as inside, but the rounding to whole pixels put it next to the control. The outermost pixel now counts as outside (`aimPress`).
-- The harness did not notice when a typed text had not arrived. It now checks the field, and a failed action is offered once more.
-
-npm shows a page that asks to verify that a person is there when the browser has no window. `live.mjs --headed` opens a window and waits for you to do it. In a window npm did not ask, and the task passed; both columns count that run.
-
-Time of one question on the M2 Max, the best of three (`bench/decision-test.html`):
-
-| State and question, tokens | New state | State reused |
+| T-Decision-1-2B | Original | 4 bits |
 |---|---|---|
-| 47 and 45 | 76 ms | 40 ms |
-| 119 and 144 | 150 ms | 84 ms |
-| 149 and 2310, a page with 120 controls | 1078 ms | 981 ms |
+| Bundle | 6.5 GB (float32, with the vision tower) | 892 MB |
+| GPU memory, weights and buffers | | 1008 MB |
+| Choices, same as float32 | | 62 of 64 |
+| Yes/no answers, same as float32 | | 19 of 19 |
+| Probability of a choice, median / largest difference from float32 | | 0.013 / 0.164 |
+| One request on the M2 Max, median / longest | | 152 / 1034 ms |
+| One question over a page of 1950 tokens | | 963 ms |
+| Development scenarios, right final state / clean finish | | 12 / 12 of 12 |
+| Test scenarios, right final state / clean finish | | 11 / 11 of 12 |
 
-These are the times with 4 bits; 3 bits differ by less than 5%. Without `shader-f16` a question takes 15–20% longer, and with default WebGPU limits and no optional features 11–24% longer; both give the same answers. Default limits take up to 4080 tokens in one question, this GPU 8191. A longer text, or one that does not fit in memory, gives an error and leaves the next answer intact.
+In both choices that differ, the first option of the original has a probability of 0.55 and 0.56, so the planner asks the person there. The embeddings have 3 bits. We did not make a 3-bit variant of this model: with d3.1-nano 3 bits saved 170 MB, changed 4 of 64 choices and were not faster, because the products and not the memory limit the speed here.
+
+### Goals in the extension
+
+`extension/task.js` runs in the offscreen document next to the pointer model. `extension/page.js` lists the controls of the page, `extension/planner.js` turns the list and the goal into questions, and the pointer model clicks the chosen control. The live tasks showed faults outside the model, now fixed:
+
+- A checkbox that the page draws itself is transparent, so the list missed it. It is now listed through itself or its label. A dropdown without a label is listed by its name attribute, its id or its options.
+- A text field without a button next to it needs Enter. The planner presses it when the page has no button and no other field, and the field does not look like a message. In a search field it presses Enter too, unless that would press a button that needs permission.
+- One action seldom does two parts of a goal. A part after the first open one counts as done only above a probability of 0.8; in a Russian Wikipedia task the planner skipped the talk page before that.
+- The run ends when the model is sure of every part. It asks again after the next action about a part that it was not sure of.
+- A press on the outermost pixel of a control passed as inside, but the rounding to whole pixels put it next to the control. The outermost pixel now counts as outside (`aimPress`).
+
+A review of the rules found cases where a goal could commit something without permission. They are now closed, each with a test in `tests/planner.test.mjs` or `tests/page.test.mjs`:
+
+- Enter in a form with a Donate or a disabled Delete button. The page reader now names the button that Enter presses.
+- Confirmations with other words ("Yes, I'm sure", "Proceed"). In a dialog with a way out and no field, every other button needs permission.
+- A press on the wrong control after the layout moved. The page reader keeps it from the page, and the action counts as missed.
+- "Create" or "Add" buttons that have nothing to do with the changed field, pressed at the end as if they saved it.
+
+npm shows a page that asks to verify that a person is there when the browser has no window. The planner answers no such page: it ends the run. `live.mjs --headed` opens a window and waits for you.
 
 ### Literature (December 2026)
 

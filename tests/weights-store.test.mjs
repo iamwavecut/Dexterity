@@ -1,7 +1,7 @@
 // The storage of the weights with an in-memory file system and server.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { copyFile, download, finish, partial, partName, MODEL, stored } from '../extension/weights.js';
+import { copyFile, download, finish, partial, partName, MODEL, PLANNER, remove, stored } from '../extension/weights.js';
 
 function storage() {
   const files = new Map();
@@ -25,7 +25,13 @@ function storage() {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => dir } } });
   return files;
 }
-const bundle = fill => { const b = new Uint8Array(200).fill(fill); b.set(new TextEncoder().encode('DXTBNDL1')); return b; };
+const bundle = (fill, meta = {}) => {
+  const b = new Uint8Array(200).fill(fill), header = new TextEncoder().encode(JSON.stringify({ tensors: {}, meta }));
+  b.set(new TextEncoder().encode('DXTBNDL1'));
+  new DataView(b.buffer).setUint32(8, header.length, true);
+  b.set(header, 12);
+  return b;
+};
 // Serves `data`, honours Range, and can break off after `limit` bytes.
 function serve(data, limit = Infinity) {
   globalThis.fetch = async (_, { headers = {} } = {}) => {
@@ -88,4 +94,21 @@ test('a wrong file leaves the stored weights alone', async () => {
   await assert.rejects(finish({ strict: true, url: MODEL.url }), /SHA-256/);
   assert.deepEqual([...files], [['dexter.bin', working]]);
   assert.equal((await stored()).bytes, 200);
+});
+
+test('the two models keep apart: files, parts and kinds', async () => {
+  const files = storage(), dexter = bundle(1), planner = bundle(2, { kind: 'decision' });
+  files.set('dexter.bin', dexter);
+  serve(dexter, 80);
+  await assert.rejects(download('https://a/w.bin'), /stopped/);
+  serve(planner);
+  await download('https://a/w.bin', {}, PLANNER); // the same address, another model
+  await finish({ strict: false, url: 'https://a/w.bin' }, PLANNER);
+  assert.deepEqual([...files.keys()].sort(), ['dexter.bin', 'planner.bin', partName('https://a/w.bin')].sort());
+  assert.deepEqual(files.get('planner.bin'), planner);
+  await assert.rejects(copyFile(new File([planner], 'p.bin')), /not a Dexterity weights file/);
+  await assert.rejects(copyFile(new File([dexter], 'd.bin'), {}, PLANNER), /not a Dexterity weights file/);
+  await remove(PLANNER);
+  assert.deepEqual([...files.keys()].sort(), ['dexter.bin', partName('https://a/w.bin')].sort());
+  assert.equal(await stored(PLANNER), null);
 });
