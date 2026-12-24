@@ -20,6 +20,9 @@ function byteToUnicode() {
   return map;
 }
 
+// Text from outside (a page, a command): the special tokens of a prompt that are written in it stay text.
+export const plainText = s => s.replace(/<(?=\|\w+\|>|\/?(?:think|tool_call|tool_response)>)/g, '< ');
+
 export class Tokenizer {
   constructor({ vocab, merges, added = [] }) {
     this.ids = new Map(vocab.map((t, i) => [t, i]));

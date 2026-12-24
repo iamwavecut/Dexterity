@@ -83,11 +83,21 @@ export class Gpu {
     if (!this.half) code = code.replace(/enable f16;\n?/g, '').replace(/\bf16\b/g, 'f32');
     let entry = this.pipelines.get(code);
     if (!entry) {
-      const module = this.device.createShaderModule({ code, label });
-      entry = { module, pipeline: this.device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label }), label, code };
+      const module = this.device.createShaderModule({ code, label }), descriptor = { layout: 'auto', compute: { module, entryPoint: 'main' }, label };
+      entry = { module, pipeline: null, label, code };
+      if (this.jobs) this.jobs.push(this.device.createComputePipelineAsync(descriptor).then(p => { entry.pipeline = p; }));
+      else entry.pipeline = this.device.createComputePipeline(descriptor);
       this.pipelines.set(code, entry);
     }
     return entry;
+  }
+
+  // The kernels that `make` asks for are compiled side by side. One by one, a first start would hold the
+  // GPU process, and with it the whole browser, for seconds. They work when this has resolved.
+  async compile(make) {
+    const jobs = this.jobs = [];
+    try { make(); } finally { this.jobs = null; }
+    await Promise.all(jobs);
   }
 
   async checkPipelines() {

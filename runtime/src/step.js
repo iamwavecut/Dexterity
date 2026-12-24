@@ -5,6 +5,7 @@
 //            normalized as 2s - 1, xy mapped to pixels around pixel_mean_xy / pixel_scale_px
 //   rows     embeddings of the text, state and head slots (image slots come from the vision tower)
 
+import { plainText } from './tokenizer.js';
 import { buildLayout, foveaBox, rowTimestamps, Segment } from './layout.js';
 import { textRopeTables } from './model.js';
 import { frameSize, PATCH, pixelTable, prepareFrames, PROFILES } from './preprocess.js';
@@ -16,7 +17,7 @@ export const PIXEL_SCALE_PX = 296.3851072094528;
 const f = Math.fround;
 
 export function promptText(instruction, width, height, device = 'pc') {
-  return `Device: ${device}. Screen: ${width}x${height}. Task: ${instruction}\n`;
+  return `Device: ${device}. Screen: ${width}x${height}. Task: ${plainText(instruction)}\n`;
 }
 
 // Float32Array(states.length * 5) of the state_proj inputs.

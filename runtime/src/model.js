@@ -46,6 +46,10 @@ export async function loadWeights(gpu, bundle, { onProgress, onDecode, expand = 
   return { weights, packed, shapes };
 }
 
+// Layers in one submission. The driver resets a GPU that works on one for too long (2 s on Windows), and the
+// browser cannot draw meanwhile.
+const SUBMIT_LAYERS = 6;
+
 const matmul = (gpu, opts) => gpu.pipeline(K.matmulKernel(opts), `matmul ${JSON.stringify(opts)}`);
 
 // The kernels of Layers.linear() for the given [epilogue, bias] pairs.
@@ -114,7 +118,7 @@ export class DexterModel {
     const model = Object.assign(new DexterModel(gpu, bundle.meta, weights), { host, packed, shapes });
     // Token embeddings: row-coded table decoded on the CPU per prompt token.
     model.embedding = bundle.meta.codec?.embedding ? new RowTable(bundle, bundle.meta.codec.embedding) : null;
-    model.compileKernels();
+    await gpu.compile(() => model.compileKernels());
     await gpu.device.queue.onSubmittedWorkDone();
     return model;
   }
@@ -499,7 +503,7 @@ export class Plan extends Layers {
     const total = this.shape.L, L = total - start, H = t.hidden_size, Lp = this.Lp;
     const cut = this.compare && !suffix ? this.shape.foveaRow : 0;
     const offset = start * H;
-    const prog = new Program(g, this.bindings[path]);
+    const prog = Object.assign(new Program(g, this.bindings[path]), { ends: [] }); // where a submission ends
     if (!start) prog.add(k.scatter, [s.h, s.src, s.rows, this.params([this.shape.scatterRows, H, 0, 0])], Math.ceil(this.shape.scatterRows * H / 256), 'lm:embed');
     const rmsU = this.params([H, offset, H, 0, H, F(t.rms_norm_eps), 0, 0]);
     // When only the frame changed, attention keeps the prompt K/V. GDN
@@ -534,6 +538,7 @@ export class Plan extends Layers {
       prog.add(k.rms16, [s.h, w[p + 'post_norm'], s.x, rmsU], this.rows(L), 'lm:norm');
       this.linear(prog, 'silu_mul', { M: L, x: s.x, w: w[p + 'gate_up.w'], y: s.mlp }, 'lm:mlp.up');
       this.linear(prog, 'add_f32', { M: L, x: s.mlp, w: w[p + 'down.w'], y: s.h, yOff: offset }, 'lm:mlp.down');
+      if (i % SUBMIT_LAYERS === SUBMIT_LAYERS - 1) prog.ends.push(prog.steps.length);
     });
     // The pointer head still reads the final hidden rows of the prefix.
     const finalU = start ? this.params([H, offset, H, offset, H, F(t.rms_norm_eps), 0, 0]) : rmsU;
@@ -627,8 +632,14 @@ export class Plan extends Layers {
     return { reuse: [frame === 0, crop === 0], data };
   }
 
+  // A submission per image and per SUBMIT_LAYERS layers. Returns the encoder for what follows.
   encode(encoder, probe = false, { resume = false, reuse = [false, false], indirect } = {}) {
-    const { language, frame, suffix, vision, heads } = this.programs;
+    const { language, frame, suffix, vision, heads } = this.programs, { device } = this.gpu;
+    const cut = () => { device.queue.submit([encoder.finish()]); encoder = device.createCommandEncoder(); };
+    const decode = (program, from, skip) => {
+      for (const end of program.ends) { program.encode(encoder, from, end, skip); cut(); from = end; }
+      program.encode(encoder, from, undefined, skip);
+    };
     language.encode(encoder, 0, 1);
     // For indirect dispatch, preload the saved features. Only a changed
     // image overwrites them. A direct hit skips the corresponding pass.
@@ -640,18 +651,20 @@ export class Plan extends Layers {
       if (!reuse[i]) {
         vision[i].encode(encoder, 0, undefined, indirect);
         if (features) encoder.copyBufferToBuffer(this.l.h, offset, features, 0, features.size);
+        cut();
       }
     }
-    if (hit) suffix.encode(encoder);
+    if (hit) decode(suffix, 0);
     else if (indirect && resume) {
       // The GPU chooses the frame or crop path. It skips both on an
       // exact repeat. A new prompt always runs the full decoder.
-      if (frame) frame.encode(encoder, 0, undefined, indirect);
-      else language.encode(encoder, 1, undefined, indirect);
-      suffix.encode(encoder, 0, undefined, indirect);
-    } else if (resume && frame) frame.encode(encoder);
-    else language.encode(encoder, 1);
+      if (frame) decode(frame, 0, indirect);
+      else decode(language, 1, indirect);
+      decode(suffix, 0, indirect);
+    } else if (resume && frame) decode(frame, 0);
+    else decode(language, 1);
     heads.encode(encoder);
+    return encoder;
   }
 
   async run(pre = []) {
@@ -696,9 +709,8 @@ export class Plan extends Layers {
   }
 
   async finish(encoder, { key, probe = false, resume = false, reuse = [false, false], indirect, repeat = false }) {
-    this.encode(encoder, probe, { resume, reuse, indirect });
     const I = this.shape.imageRows.length;
-    const readback = this.stage(encoder, true, indirect);
+    const readback = this.stage(this.encode(encoder, probe, { resume, reuse, indirect }), true, indirect);
     await readback.mapAsync(GPUMapMode.READ);
     const data = new Float32Array(readback.getMappedRange().slice(0));
     readback.unmap();

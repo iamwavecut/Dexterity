@@ -298,6 +298,7 @@ export class PackedWeights {
     await gpu.device.queue.onSubmittedWorkDone();
     gpu.allocated -= source.size;
     source.destroy();
+    this.bundle = null; // the model keeps this object for its tables, not the bytes of the file
     return out;
   }
 }
