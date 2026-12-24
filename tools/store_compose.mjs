@@ -166,7 +166,7 @@ const SHOTS_DEF = {
     const d = data('onboarding'), m = d.moments[0];
     const gpu = box(d, m.name, '#ob-gpu'), disk = box(d, m.name, '#ob-disk'), prog = box(d, m.name, '#ob-progress');
     const s = 0.98, px = 820, py = 24;
-    const at = b => [px + (b[2][0] + 6) * s, py + (b[2][1] + b[2][3] / 2) * s];
+    const at = b => [px + (b[2][0] - 9) * s, py + (b[2][1] + b[2][3] / 2) * s];
     return `stage.style.background = CREAM;
       html('<h1 style="position:absolute;left:64px;top:70px;width:680px;font-size:64px;color:${NAVY}">No cloud.<br>No account.<br>No API key.</h1>');
       html('<div class="sub" style="position:absolute;left:66px;top:300px;width:600px;font-size:22px;color:${NAVY}">The models download once, 338 MB and 892 MB for goals, and run on your GPU through WebGPU. The frames and the text of the tab stay on this computer.</div>');

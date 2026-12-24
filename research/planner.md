@@ -93,14 +93,44 @@ The built extension with 4-bit models, two of them on the same sites at the same
 | GPU memory | 1008 MB | 1038 MB | | 1008 MB | 530 MB |
 | One request, median / longest | 152 / 1034 ms | | | 152 / 1034 ms | 100 / 793 ms |
 
-"Passed" depends on how much the person helps, so the runs without a question say more about the planner. In the first series some pages still held a cart or a list from an earlier run; `live.mjs` now clears the data of the site first. The rules around the model changed after both series (see [README.md](README.md#goals-in-the-extension)). With the final rules we ran T-Decision once more on 12 of the English and mixed tasks (12 passed, 8 of them without a question) and 4 with Russian goals (3 passed).
+"Passed" depends on how much the person helps, so the runs without a question say more about the planner. In the first series some pages still held a cart or a list from an earlier run; `live.mjs` now clears the data of the site first. The rules around the model changed after both series (see [README.md](README.md#goals-in-the-extension)). The next section has the results with the rules of 0.3.0.
 
 Runs whose page did not load are not counted.
 
+### The rules of 0.3.0 on the known tasks
+
+`bench/planner/drive.mjs all` runs the goal loop with T-Decision alone on the live pages, and Playwright clicks in the place of Dexter-1. On 24 December 2026, with nearly the final rules:
+
+| | Passed | Without a question | Page did not load |
+|---|---|---|---|
+| English and mixed tasks | 44 of 53 | 26 | 2 |
+| Russian goals | 19 of 20 | 10 | 0 |
+
+These numbers flatter the planner: we wrote the rules while we watched these tasks. The sites with a check for robots (npm, PyPI, Cambridge Dictionary) count as failed.
+
+### Goals that the rules had not seen
+
+To measure without that help, agents that knew neither the code nor the rules wrote 36 goals for sites of their own choice: 12 in English, 12 in Russian and 12 for web apps, with the controls that lead to the goal and what the page must show at the end. We ran them once, on 24 December, with the built extension, both models and a simulated person. One page did not load.
+
+| | Passed | Without a question |
+|---|---|---|
+| English sites | 6 of 12 | 2 |
+| Russian sites | 7 of 12 | 3 |
+| Web apps | 6 of 11 | 4 |
+| **All** | **19 of 35** | **9** |
+
+Dexter-1 hit the chosen control in 112 of 113 clicks, so the failures are choices of the planner or gaps of the page reader:
+
+- The text to type was not in quotes and not after "search for": an order number, "по слову Safari". A rule for named numbers and words came after this run.
+- Controls without words: cups drawn as pictures, boxes without labels, languages shown as flags.
+- 7 runs ended as reached although the page did not show the result. "The shortest books first, 48 on a page" stopped after the first half.
+- A picker of the page's own for dates, and arithmetic ("7 times 8" on a calculator).
+
 ### What still fails
 
+- Goals that need knowledge about the site, or several steps that the goal does not name.
+
 - The model does not always see that its last action finished the goal, so it asks or goes on. MDN opens the first result of a search by itself, and the planner then looks for a result to open.
-- "Go to the next page" on Hacker News: the link there says "More", and the planner is not sure.
 - With a Russian goal on an English page it is less sure than with an English one.
 
 ## What could come next

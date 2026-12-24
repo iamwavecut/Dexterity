@@ -1,4 +1,4 @@
-Dexterity: Dexter-1 0.8B in 3 bits
+Dexterity: Dexter-1 0.8B in 3 bits and T-Decision-1-2B in 4 bits
 
 This repository contains a modified version of the Dexter-1-0.8B model weights by
 Steelman Labs (https://huggingface.co/SteelmanLabs/Dexter-1-0.8B), licensed under the
@@ -7,4 +7,14 @@ Apache License, Version 2.0.
 Changes: the weights are quantized to about 3 bits per weight with trellis-coded
 quantization and Hessian-based error correction (LDLQ), and stored in the bundle format
 of the Dexterity WebGPU runtime (https://github.com/iamwavecut/Dexterity). There is no
+fine-tuning.
+
+It also contains a modified version of the T-Decision-1-2B model weights by T-Tech
+(https://huggingface.co/t-tech/T-Decision-1-2B), licensed under the Apache License,
+Version 2.0, which are made from Qwen3.5-2B by the Qwen team
+(https://huggingface.co/Qwen/Qwen3.5-2B), licensed under the Apache License, Version 2.0.
+
+Changes: the vision tower is removed, the text decoder is quantized to about 4 bits and
+the token embeddings to 3 bits with the same method, the vocabulary head keeps only the
+rows of the answer codes, and the file is stored in the same bundle format. There is no
 fine-tuning.

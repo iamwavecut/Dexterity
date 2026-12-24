@@ -1,5 +1,7 @@
 # Browser inference engines and Dexterity
 
+These measurements were made with releases up to 0.2.1, which expanded the weights to float16 at load. From 0.3.0 the weights stay packed; see [Products on packed weights](README.md#products-on-packed-weights).
+
 On December 13, 2026, we compared Dexterity with `54439a2` on an Apple M2 Max running macOS. The clearest gains were in model loading and memory use. We found no consistent speedup on a changing screen. [Measurements](raw/webgpu-engines.json) include the slower runs.
 
 ## What transfers to this model
@@ -11,7 +13,7 @@ Each observation includes a frame, a crop and a history of pointer actions. A ch
 | [WebLLM and MLC](https://arxiv.org/html/2412.15803v1#S2) | Compile specialized kernels and fuse operations across graph boundaries. | Combine the last weight permutation, conversion and interleaved write. This removes one GPU dispatch per coded part. |
 | [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html) | Capture static graphs, bind persistent GPU data and control readback. | Dexterity already records dispatch lists and reuses bindings. Return the change flags and previous outputs in one read when all CPU inputs match. |
 | [TensorFlow.js WebGPU](https://github.com/tensorflow/tfjs/blob/master/tfjs-backend-webgpu/src/matmul_packed_webgpu.ts) | Vary the tile depth and work per thread. Check whether each tile fits. | Test multiple shapes from the actual projections, including small crops. Reject changes that lose time at the step level. |
-| [LlamaWeb](https://arxiv.org/html/2605.20706v1#S3) and [llama.cpp WebGPU](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-webgpu/ggml-webgpu.cpp) | Read weights from OPFS, specialize shaders by device capability and batch GPU work. | Separate the embedding table at the file boundary and choose between subgroup and shared-memory transforms. Keep TCQ decoding at load time because these matrices serve many rows per step. |
+| [LlamaWeb](https://arxiv.org/html/2605.20706v1#S3) and [llama.cpp WebGPU](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-webgpu/ggml-webgpu.cpp) | Read weights from OPFS, specialize shaders by device capability and batch GPU work. | Separate the embedding table at the file boundary and choose between subgroup and shared-memory transforms. Keep TCQ decoding at load time because these matrices serve many rows per step. (0.3.0 changed this: the weights stay packed.) |
 | [TensorFlow.js WASM](https://blog.tensorflow.org/2020/09/supercharging-tensorflowjs-webassembly.html) and [wllama](https://github.com/ngxson/wllama) | Use SIMD and workers to perform CPU inference in the browser. | Host preparation took less than 1 ms in both profiles on this fixture. Remove repeated trigonometry in JS. Moving model layers to a worker would also require transferring intermediate data. |
 | [GPU Goldmines](https://arxiv.org/html/2610.17321#S6) | Measure kernel choices across shapes, devices and browsers. | Keep device features optional. A local win on one projection is insufficient evidence to change the universal matrix kernel. |
 

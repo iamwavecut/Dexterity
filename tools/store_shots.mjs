@@ -57,7 +57,10 @@ const server = http.createServer((req, res) => {
   const file = path.join(root, decodeURIComponent(req.url.split('?')[0]));
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Length': fs.statSync(file).size, 'Access-Control-Allow-Origin': '*' });
-  fs.createReadStream(file).pipe(res);
+  const stream = fs.createReadStream(file, { highWaterMark: 1 << 20 });
+  if (!req.url.endsWith('?slow')) { stream.pipe(res); return; }
+  // the first start: about 20 MB a second, so that the picture shows a download at work
+  (async () => { for await (const part of stream) { res.write(part); await new Promise(r => setTimeout(r, 50)); } res.end(); })();
 }).listen(0);
 const base = `http://localhost:${server.address().port}`;
 
@@ -157,15 +160,12 @@ for (const run of RUNS) {
     data.moments.push({ name, at, boxes });
   };
   if (run.fresh) {
-    // the first run: the model downloads (from the local server, throttled so the progress shows)
+    // the first run: the model downloads (from the local server, slowly)
     await panel.waitForSelector('#onboarding:not([hidden])');
     await panel.waitForSelector('#ob-gpu[data-state="ok"]', { timeout: 20000 });
-    const cdp = await context.newCDPSession(panel);
-    await cdp.send('Network.enable');
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 4e6, uploadThroughput: 1e6 });
     const stop = recording ? await record(context, panel, path.join(dir, 'panel'), data.panel) : null;
     await panel.waitForTimeout(1200);
-    await panel.evaluate(url => { document.getElementById('ob-url').value = url; document.getElementById('ob-from-url').click(); document.querySelector('details.other').open = false; }, `${base}/${weights}`);
+    await panel.evaluate(url => { document.getElementById('ob-url').value = url; document.getElementById('ob-from-url').click(); document.querySelector('details.other').open = false; }, `${base}/${weights}?slow`);
     await panel.waitForTimeout(recording ? 9000 : 6500);
     await pair('download');
     await panel.click('#ob-progress button');
@@ -174,6 +174,7 @@ for (const run of RUNS) {
   } else if (run.settings) {
     await panel.waitForSelector('#app:not([hidden])', { timeout: 20000 });
     await panel.click('#tab-settings');
+    await panel.evaluate(() => document.querySelector('#themes').closest('section').scrollIntoView());
     await panel.waitForTimeout(1200);
     await pair('settings');
   } else {
